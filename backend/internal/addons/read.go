@@ -356,6 +356,11 @@ func planChunk(ctx context.Context, a *Addon, target string, subjects []PlanSubj
 		out.Current = decoded.Current != nil && *decoded.Current
 		out.Truncated = decoded.Truncated == nil || *decoded.Truncated
 		out.Stale = decoded.Stale
+		if err := staleInvariant(resp.Body); err != nil {
+			// Two answers about one read, as on /subjects: never a live plan.
+			log.Printf("[ADDON] %s/plan: %v; the plan is not current", target, err)
+			out.Current, out.Truncated = false, true
+		}
 		for _, o := range decoded.Outcomes {
 			if o.Effect == nil {
 				out.Outcome, out.Err = OutcomeIndeterminate, fmt.Errorf("addon %s: a plan outcome for %s names no effect", target, o.Subject)
@@ -458,12 +463,9 @@ type SubjectsResult struct {
 	// Stale is why the read is not current, as the add-on said it (present
 	// exactly when Current is false on a reply that kept the invariant).
 	Stale *Stale
-	// RetryAfter is a fresh read refused inside the add-on's cooldown with
-	// nothing to serve (cooldownOf).
+	// RetryAfter is the add-on's Retry-After on a refusal, as sent (as
+	// ReadReply's); CooledDown reads it with Code through Unread.
 	RetryAfter int
-	// retryAfter is the add-on's Retry-After on any refusal, for Unread (as
-	// ReadReply's): CooledDown reads RetryAfter alone.
-	retryAfter int
 	// Code and Detail are the add-on's own answer to a read it refused (a
 	// problem's `code` and `detail`, RFC 9457 §3.1): STORE_UNREADABLE says the
 	// add-on's records failed while the target may be fine. Detail is the
@@ -525,14 +527,9 @@ func (r SubjectsResult) Halt() (reason, detail string, halted bool) {
 }
 
 // reply is the CallResponse Unread reads, from what a SubjectsResult keeps of
-// it: RetryAfter is set only for a cooldown (cooldownOf), retryAfter for any
-// refusal the add-on timed.
+// it.
 func (r SubjectsResult) reply() CallResponse {
-	resp := CallResponse{Outcome: r.Outcome, Status: r.Status, Err: r.Err, Code: r.Code, RetryAfter: max(r.RetryAfter, r.retryAfter)}
-	if r.RetryAfter > 0 && r.Code == "" {
-		resp.Code = codeFreshReadCooldown
-	}
-	return resp
+	return CallResponse{Outcome: r.Outcome, Status: r.Status, Err: r.Err, Code: r.Code, RetryAfter: r.RetryAfter}
 }
 
 // Read is this read's `read` (design §13.3): an outdated add-on has nothing
@@ -595,8 +592,8 @@ func Attribution(ctx context.Context, target string) (outdated bool, why string)
 // cooldown: refused with nothing to serve, or answered with its last read
 // (stale.reason cooldown). retryAfter is the seconds until it may.
 func (r SubjectsResult) CooledDown() (retryAfter int, ok bool) {
-	if r.RetryAfter > 0 {
-		return r.RetryAfter, true
+	if why := Unread(r.reply()); why.Reason == ReasonCooldown {
+		return why.RetryAfter, true
 	}
 	if r.Stale != nil && r.Stale.Reason == StaleCooldown {
 		if r.Stale.RetryAfter != nil {
@@ -654,7 +651,7 @@ func Subjects(ctx context.Context, target string, fresh bool) SubjectsResult {
 		return SubjectsResult{Outcome: OutcomeUnreached, Err: err}
 	}
 
-	out := SubjectsResult{Outcome: resp.Outcome, Status: resp.Status, Err: resp.Err, RetryAfter: cooldownOf(resp), retryAfter: resp.RetryAfter}
+	out := SubjectsResult{Outcome: resp.Outcome, Status: resp.Status, Err: resp.Err, RetryAfter: resp.RetryAfter}
 	if resp.Outcome != OutcomeSucceeded {
 		out.Code, out.Detail = resp.Code, problemDetail(resp.Body)
 		log.Printf("[ADDON] %s/subjects outcome=%s status=%d err=%v", target, out.Outcome, out.Status, out.Err)

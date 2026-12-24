@@ -605,10 +605,12 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, intent db.Entitlemen
 	// says so in `truncated`. A fingerprint from either describes something
 	// other than the target's live state, and dispatching against it converges
 	// a subject onto a set computed from a read that could not see them.
-	// An unchecked plan is read through a function the add-on's app changed:
-	// not the mirror, and named apart from it, whatever `current` says (9g).
+	// A plan Read refuses is read through a function the add-on's app
+	// changed: not the mirror, and named apart from it, whatever `current`
+	// says (9g). Read is the one judge of a plan, as the drift sweep asks it.
+	_, unread := answer.Read()
 	switch {
-	case answer.Stale != nil && answer.Stale.Reason == addons.ReasonUnchecked:
+	case unread != nil:
 		res.persistErr(intent.OutboxID, "re-read state",
 			fmt.Errorf("the app changed how it answers a function this plan reads; an unchecked fingerprint cannot gate an apply"))
 		return "", true

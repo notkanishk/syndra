@@ -265,11 +265,18 @@ func TestOnlyBoundSubjectsAreConverged(t *testing.T) {
 // not a licence to act on a plan that is not (task 9g).
 func TestAPlanNothingMayConcludeFromQueuesNothing(t *testing.T) {
 	at := currentRead().TakenAt
-	for name, plan := range map[string]addons.PlanResult{
-		"unchecked":             {Current: false, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}},
-		"current but unchecked": {Current: true, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}},
-		"kept, app unreachable": {Current: false, Stale: &addons.Stale{Reason: "unreachable"}},
+	// Each halts in its own word, never findings_unrecorded: unchecked waits
+	// on the add-on being updated, a kept copy on the app (design-version-check
+	// §6.1, SubjectsResult.Halt's words).
+	for name, tc := range map[string]struct {
+		plan addons.PlanResult
+		want string
+	}{
+		"unchecked":             {addons.PlanResult{Current: false, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}}, db.UnreconciledAddonOutdated},
+		"current but unchecked": {addons.PlanResult{Current: true, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}}, db.UnreconciledAddonOutdated},
+		"kept, app unreachable": {addons.PlanResult{Current: false, Stale: &addons.Stale{Reason: "unreachable"}}, db.UnreconciledStaleRead},
 	} {
+		plan := tc.plan
 		t.Run(name, func(t *testing.T) {
 			plan.Outcome, plan.TakenAt = addons.OutcomeSucceeded, at
 			plan.Outcomes = []addons.SubjectOutcome{{Subject: "u1", Effect: db.PlanEffectApply}}
@@ -285,6 +292,9 @@ func TestAPlanNothingMayConcludeFromQueuesNothing(t *testing.T) {
 			}
 			if res.Queued != 0 || len(h.converged) != 0 {
 				t.Errorf("a plan nothing may conclude from queued %d: %+v", res.Queued, h.converged)
+			}
+			if res.Reason != tc.want || len(h.marked) != 1 || h.marked[0] != tc.want {
+				t.Errorf("halts as %s: reason %q, marked %v", tc.want, res.Reason, h.marked)
 			}
 		})
 	}

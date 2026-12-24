@@ -122,6 +122,9 @@ type way struct {
 	// notKept is the no-copy reason of a row that may not show a kept copy,
 	// when it is not reason itself.
 	notKept string
+	// wait is the add-on's own Retry-After, which every answer carries as
+	// sent, when it set one.
+	wait string
 }
 
 // downThenUp is an add-on that answers an uncoded 500 until up is called,
@@ -225,17 +228,26 @@ func ways() []way {
 			return stubServer(t, secret, problem503(code)).URL
 		}})
 	}
-	// The add-on's own version code (design-version-check §7): behind its app,
-	// timed by the add-on. addon_outdated, and its Retry-After goes through.
-	ws = append(ws, way{name: "coded 503 " + addons.CodeTargetVersionUnsupported, reason: addons.ReasonAddonOutdated,
-		serve: func(t *testing.T, secret string) string {
-			return stubServer(t, secret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "application/problem+json")
-				w.Header().Set("Retry-After", "30")
-				w.WriteHeader(http.StatusServiceUnavailable)
-				fmt.Fprintf(w, `{"type":"urn:syndra:addon:error:%[1]s","title":"Not yet","status":503,"code":%[1]q,"retry":"after"}`, addons.CodeTargetVersionUnsupported)
+	// Timed by the add-on: its Retry-After goes through as sent, not Syndra's
+	// probe interval. The add-on's own version code (design-version-check §7)
+	// behind its app, a busy app, the app down, and a read refused.
+	for code, w := range map[string]way{
+		addons.CodeTargetVersionUnsupported: {reason: addons.ReasonAddonOutdated, wait: "30"},
+		"TARGET_BUSY":                       {reason: addons.ReasonBusy, wait: "7"},
+		"TARGET_UNREACHABLE":                {reason: addons.ReasonAppUnreachable, wait: "11"},
+		"TARGET_CHANGED":                    {reason: addons.ReasonReadRefused, wait: "13"},
+	} {
+		w.name = "timed 503 " + code
+		w.serve = func(t *testing.T, secret string) string {
+			return stubServer(t, secret, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				rw.Header().Set("Content-Type", "application/problem+json")
+				rw.Header().Set("Retry-After", w.wait)
+				rw.WriteHeader(http.StatusServiceUnavailable)
+				fmt.Fprintf(rw, `{"type":"urn:syndra:addon:error:%[1]s","title":"Not yet","status":503,"code":%[1]q,"retry":"after"}`, code)
 			})).URL
-		}})
+		}
+		ws = append(ws, w)
+	}
 	return ws
 }
 
@@ -323,6 +335,9 @@ func TestEveryReadAnswersOneWay(t *testing.T) {
 					if rr.Code != http.StatusOK || read["state"] != addons.ReadNone || read["reason"] != w.reason || fmt.Sprint(read["cause"]) != orNil(w.cause) {
 						t.Fatalf("no copy beside Syndra's records: want 200 read none %s/%s, got %d %s", w.reason, w.cause, rr.Code, rr.Body)
 					}
+					if w.wait != "" && fmt.Sprint(read["retry_after"]) != w.wait {
+						t.Errorf("no copy carries the add-on's wait %s, got %v", w.wait, read["retry_after"])
+					}
 					holder := got
 					if sys := firstSystem(got); sys != nil {
 						holder = sys
@@ -338,6 +353,9 @@ func TestEveryReadAnswersOneWay(t *testing.T) {
 					assertNotRead(t, rr, got, w.notKept, w.cause, false)
 				default:
 					assertNotRead(t, rr, got, w.reason, w.cause, true)
+					if w.wait != "" && rr.Header().Get("Retry-After") != w.wait {
+						t.Errorf("Retry-After is the add-on's %s, got %q", w.wait, rr.Header().Get("Retry-After"))
+					}
 				}
 			})
 		}

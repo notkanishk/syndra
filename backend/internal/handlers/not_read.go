@@ -29,7 +29,9 @@ func writeNotRead(w http.ResponseWriter, message string, why addons.Why) {
 // read with no copy (TARGET_NOT_READ) or a write where nothing went out
 // (NOTHING_SENT). details carry {reason, cause}; Retry-After is the add-on's,
 // else the monitor's next probe, when Syndra next learns whether it answers.
-// An outdated add-on is not fixed by waiting: no time to try again at.
+// An outdated add-on is not fixed by waiting, so Syndra adds no probe time
+// of its own; the add-on's TARGET_VERSION_UNSUPPORTED may still carry its own
+// wait (design-version-check §7), and that goes through as sent.
 func unavailable(code, message string, why addons.Why) (ErrorResponse, int) {
 	retry := why.RetryAfter
 	if retry < 1 && why.Reason != addons.ReasonAddonOutdated {

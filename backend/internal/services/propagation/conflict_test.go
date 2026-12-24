@@ -198,7 +198,7 @@ func TestAReplanBlockedOnAConflictRaisesTheSameFinding(t *testing.T) {
 	c := numberHeld()
 	t.Cleanup(swap(&subjectEmail, func(context.Context, string) string { return "" }))
 	t.Cleanup(swap(&planOne, func(context.Context, string, []addons.PlanSubject) addons.PlanResult {
-		return addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, Outcomes: []addons.SubjectOutcome{{
+		return addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: time.Now().UTC(), Outcomes: []addons.SubjectOutcome{{
 			Subject: "sub-1", Effect: db.PlanEffectBlocked, Detail: c.Detail, Consequence: c.Next, Conflict: c,
 		}}}
 	}))

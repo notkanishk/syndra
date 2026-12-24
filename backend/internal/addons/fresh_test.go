@@ -239,7 +239,8 @@ func TestACooldownWithNothingToServeReachesEveryView(t *testing.T) {
 	}
 	// Any other refusal is not a cooldown.
 	addonServingStatus(t, http.StatusServiceUnavailable, contractFixture(t, "error_target_unreachable.json"))
-	if r := Subjects(context.Background(), "truenas", true); r.RetryAfter != 0 {
+	r := Subjects(context.Background(), "truenas", true)
+	if _, cooled := r.CooledDown(); cooled {
 		t.Errorf("an unreachable target read as a cooldown: %+v", r)
 	}
 }
