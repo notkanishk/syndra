@@ -5,7 +5,7 @@ import "testing"
 // The waiting-removals count is the people a target's unsent removal rows are
 // for (slice 9g): pending or in flight, withdraw-only, on that target. Not a
 // row that gives, a removal already sent, or another target's.
-func TestLiveTheCountEqualsTheHeldRemovalRows(t *testing.T) {
+func TestLiveTheCountIsThePeopleWithWaitingRemovals(t *testing.T) {
 	ctx := liveDB(t)
 	seedAddonTarget(t, ctx)
 	seed := func(user, target, status string, withdraws bool) {

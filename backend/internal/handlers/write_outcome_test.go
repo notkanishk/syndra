@@ -305,7 +305,7 @@ func TestEveryReasonSaysItsSection13Sentence(t *testing.T) {
 		{"addon_outdated", addons.Why{Reason: addons.ReasonAddonOutdated},
 			"Ringside NAS's add-on doesn't offer this. Update the add-on.", "Ringside NAS can't do this right now. Ask makerspace staff."},
 		{"addon_outdated, functions named", addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update, user.query"},
-			"TrueNAS answers user.update, user.query differently from what Ringside NAS's add-on expects. Nothing was read. Update the add-on.",
+			"TrueNAS answers user.update, user.query differently from what Ringside NAS's add-on expects. Update the add-on.",
 			"Ringside NAS can't do this right now. Ask makerspace staff."},
 		{"cooldown", addons.Why{Reason: addons.ReasonCooldown, RetryAfter: 5},
 			"Ringside NAS was read moments ago. Read it again in 5 s.", "Ringside NAS was read moments ago. Read it again in 5 s."},
@@ -321,6 +321,23 @@ func TestEveryReasonSaysItsSection13Sentence(t *testing.T) {
 		if !c.why.Unreachable() && strings.Contains(got, "Try again when") {
 			t.Errorf("%s is not an outage, so it is not waited out: %q", c.name, got)
 		}
+	}
+}
+
+// A held write names the functions and says nothing went out, never that
+// nothing was read; a held read says the same functions (slice 9g).
+func TestAHeldWriteSaysNothingWentOutNotNothingWasRead(t *testing.T) {
+	why := addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update"}
+	write := nothingSent(&notLanded{System: "Ringside NAS", Product: "TrueNAS", Outcome: addons.OutcomeUnreached, Why: why})
+	if strings.Contains(write, "Nothing was read") || !strings.Contains(write, "user.update") || !strings.HasPrefix(write, "Nothing went out.") {
+		t.Errorf("a held write: %q", write)
+	}
+	stubNames(t)
+	rr := httptest.NewRecorder()
+	writeUnread(rr, httptest.NewRequest(http.MethodGet, "/", nil), "truenas", why)
+	var got ErrorResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || got.Error != codeTargetNotRead || !strings.Contains(got.Message, "user.update") {
+		t.Errorf("a held read names the functions: %s", rr.Body)
 	}
 }
 

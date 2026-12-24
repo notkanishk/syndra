@@ -163,7 +163,7 @@ func TestAVersionHoldSpendsNoAttemptLive(t *testing.T) {
 	t.Cleanup(swap(&countPendingFor, db.CountPendingForTarget))
 	t.Cleanup(swap(&markSending, db.MarkPropagationSending))
 	t.Cleanup(swap(&addonState, func(string) addons.HealthState {
-		return addons.HealthState{State: addons.StateAnswering, Held: true}
+		return addons.HealthState{State: addons.StateAnswering, HoldsApply: true}
 	}))
 	for range 3 {
 		if res, err := DrainRevocations(ctx); err != nil || res.Reason != addons.ReasonAddonOutdated {

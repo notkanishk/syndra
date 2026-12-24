@@ -175,6 +175,7 @@ func ways() []way {
 				return stubServer(t, secret, keptCopiesHandler(t, addons.ReasonUnchecked)).URL
 			},
 			skip: map[string]string{
+				"GET /api/v1/targets/{target}/inventory":       "a kept inventory reads bindings from Postgres: drift's TestTheInventorySaysHowFreshItsReadIs",
 				"GET /api/v1/targets/{target}/health":          "/health is the add-on's account of itself, not a read through an app function",
 				"GET /api/v1/targets/{target}/mappable-values": "its schema carries no taken_at, so no stale reason (design-version-check §6.1)",
 				"GET /api/v1/targets/{target}/settings":        "its schema carries no taken_at, so no stale reason (design-version-check §6.1)",
@@ -247,7 +248,7 @@ func TestEveryReadAnswersOneWay(t *testing.T) {
 	for _, w := range ways() {
 		for route, row := range rows {
 			t.Run(w.name+"/"+route, func(t *testing.T) {
-				if w.kept && !row.keeps && row.keptSkip != "" {
+				if w.kept && w.notKept == "" && !row.keeps && row.keptSkip != "" {
 					t.Skip(row.keptSkip)
 				}
 				if why := w.skip[route]; why != "" {
@@ -322,23 +323,25 @@ func TestEveryReadAnswersOneWay(t *testing.T) {
 					}
 					noEmptyValue(t, "", read)
 				case w.notKept != "":
-					assertNotRead(t, rr, got, w.notKept, w.cause)
+					// Unchecked: waiting does not end it, so no Retry-After.
+					assertNotRead(t, rr, got, w.notKept, w.cause, false)
 				default:
-					assertNotRead(t, rr, got, w.reason, w.cause)
+					assertNotRead(t, rr, got, w.reason, w.cause, true)
 				}
 			})
 		}
 	}
 }
 
-// assertNotRead is §13.3's no copy: 503, Retry-After, TARGET_NOT_READ in the
-// one envelope with details {reason, cause}, and no data member at all. An
-// outdated add-on is not fixed by waiting, so it has no Retry-After.
-func assertNotRead(t *testing.T, rr *httptest.ResponseRecorder, got map[string]any, reason, cause string) {
+// assertNotRead is §13.3's no copy: 503, TARGET_NOT_READ in the one envelope
+// with details {reason, cause}, and no data member at all; Retry-After exactly
+// when timed. Read through a changed function is not ended by waiting, so it
+// is untimed; an add-on's own TARGET_VERSION_UNSUPPORTED (§7) may still carry
+// one, which is why addon_outdated alone does not decide it.
+func assertNotRead(t *testing.T, rr *httptest.ResponseRecorder, got map[string]any, reason, cause string, timed bool) {
 	t.Helper()
-	timed := rr.Header().Get("Retry-After") != ""
-	if rr.Code != http.StatusServiceUnavailable || timed == (reason == addons.ReasonAddonOutdated) || got["error"] != codeTargetNotRead {
-		t.Fatalf("no copy: want 503 TARGET_NOT_READ with Retry-After, got %d %q %s", rr.Code, rr.Header().Get("Retry-After"), rr.Body)
+	if rr.Code != http.StatusServiceUnavailable || (rr.Header().Get("Retry-After") != "") != timed || got["error"] != codeTargetNotRead {
+		t.Fatalf("no copy: want 503 TARGET_NOT_READ, Retry-After %v, got %d %q %s", timed, rr.Code, rr.Header().Get("Retry-After"), rr.Body)
 	}
 	details, _ := got["details"].(map[string]any)
 	if details["reason"] != reason || fmt.Sprint(details["cause"]) != orNil(cause) {
@@ -631,6 +634,7 @@ func keptCopiesHandler(t *testing.T, stale string) http.Handler {
 		"/subjects":                  kept("subjects_stale.json", false),
 		"/reach":                     kept("reach.json", false),
 		"/homes":                     kept("homes.json", false),
+		"/plan":                      kept("plan_response.json", false),
 		"/operations/storage.status": kept("operation_response_result.json", true),
 		"/operations/activity.get":   kept("operation_response_activity_result.json", true),
 	}
@@ -728,8 +732,8 @@ func stubRehearsalOverPipe(t *testing.T) {
 	t.Cleanup(func() { svcRehearseEntitlements = orig })
 	svcRehearseEntitlements = func(ctx context.Context, req services.EntitlementRehearsal) (services.EntitlementPlan, error) {
 		answer := addons.Plan(ctx, req.Target, []addons.PlanSubject{{Subject: "u1"}})
-		if answer.Outcome != addons.OutcomeSucceeded {
-			return services.EntitlementPlan{}, fmt.Errorf("%w: %w", services.ErrTargetUnplannable, addons.NotRead{Why: answer.Why})
+		if _, err := answer.Read(); err != nil {
+			return services.EntitlementPlan{}, fmt.Errorf("%w: %w", services.ErrTargetUnplannable, err)
 		}
 		return services.EntitlementPlan{}, fmt.Errorf("a plan was answered on a way that has none")
 	}

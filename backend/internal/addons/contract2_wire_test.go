@@ -237,12 +237,12 @@ func TestACohortLargerThanAPlanIsPlannedInChunks(t *testing.T) {
 		for _, s := range req.Subjects {
 			outcomes = append(outcomes, map[string]any{"subject": s.Subject, "effect": "no_change", "detail": "Already."})
 		}
-		taken := "2026-11-10T09:30:00Z"
+		taken, stale := "2026-11-10T09:30:00Z", "unreachable"
 		if len(sizes) == 2 {
-			taken = "2026-11-10T09:29:00Z"
+			taken, stale = "2026-11-10T09:29:00Z", ReasonUnchecked
 		}
 		body, _ := json.Marshal(map[string]any{"outcomes": outcomes, "current": len(sizes) != 3, "taken_at": taken, "truncated": false,
-			"stale": map[string]any{"reason": "unreachable"}})
+			"stale": map[string]any{"reason": stale}})
 		w.Header()["Date"] = nil // dated as sent (clock_age_test.go has the Date)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(body)
@@ -264,6 +264,11 @@ func TestACohortLargerThanAPlanIsPlannedInChunks(t *testing.T) {
 	}
 	if r.Current || !r.TakenAt.Equal(time.Date(2026, 11, 10, 9, 29, 0, 0, time.UTC)) {
 		t.Errorf("one plan is current only if every chunk was, dated by the oldest: %+v", r)
+	}
+	// One chunk read through a changed function makes the whole plan one,
+	// whichever chunk said it (task 9g).
+	if r.Stale == nil || r.Stale.Reason != ReasonUnchecked {
+		t.Errorf("a plan with an unchecked chunk is unchecked: %+v", r.Stale)
 	}
 }
 

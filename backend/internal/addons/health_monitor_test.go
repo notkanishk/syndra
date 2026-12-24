@@ -295,15 +295,15 @@ func TestTheMonitorKeepsAVersionHoldOnApply(t *testing.T) {
 	}
 	m := newHealthMonitor()
 	observeSeq(m, "truenas", t0, held("password.set"))
-	if m.state("truenas", t0).Held {
+	if m.state("truenas", t0).HoldsApply {
 		t.Fatal("a hold on an operation alone does not hold the send")
 	}
 	observeSeq(m, "truenas", t0, held("apply", "password.set"), probeNoAns)
-	if st := m.state("truenas", t0); !st.Held || !st.Answering() {
+	if st := m.state("truenas", t0); !st.HoldsApply || !st.Answering() {
 		t.Fatalf("a function holding apply holds the send, through a single miss: %+v", st)
 	}
 	m.observe("truenas", probeOK, t0.Add(time.Minute))
-	if m.state("truenas", t0).Held {
+	if m.state("truenas", t0).HoldsApply {
 		t.Fatal("an answer with nothing held ends the hold")
 	}
 }

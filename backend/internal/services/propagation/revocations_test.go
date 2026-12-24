@@ -381,7 +381,7 @@ func TestAVersionHoldWaitsUnsentAndLandsWhenItEnds(t *testing.T) {
 	h := stubAddonDrain(t, addonRow("o1"))
 	held := true
 	t.Cleanup(swap(&addonState, func(string) addons.HealthState {
-		return addons.HealthState{State: addons.StateAnswering, Held: held}
+		return addons.HealthState{State: addons.StateAnswering, HoldsApply: held}
 	}))
 	t.Cleanup(swap(&registeredAddons, func() []addons.Registration { return []addons.Registration{{Target: "truenas"}} }))
 	queued := true
@@ -434,9 +434,9 @@ func TestHaltReasonReadsTheVersionHold(t *testing.T) {
 		st   addons.HealthState
 		want string
 	}{
-		{addons.HealthState{State: addons.StateAnswering, Held: true}, addons.ReasonAddonOutdated},
-		{addons.HealthState{State: addons.StateAnswering, Held: true, Lifecycle: "draining"}, addons.ReasonAddonOutdated},
-		{addons.HealthState{State: addons.StateAppUnreachable, Held: true}, string(addons.StateAppUnreachable)},
+		{addons.HealthState{State: addons.StateAnswering, HoldsApply: true}, addons.ReasonAddonOutdated},
+		{addons.HealthState{State: addons.StateAnswering, HoldsApply: true, Lifecycle: "draining"}, addons.ReasonAddonOutdated},
+		{addons.HealthState{State: addons.StateAppUnreachable, HoldsApply: true}, string(addons.StateAppUnreachable)},
 		{addons.HealthState{State: addons.StateAnswering}, ""},
 	} {
 		if got := haltReason(tc.st); got != tc.want {
@@ -447,7 +447,7 @@ func TestHaltReasonReadsTheVersionHold(t *testing.T) {
 
 // The waiting-removals count is asked only while the pass halts for the
 // version hold, and is then the outbox's count (slice 9g).
-func TestHeldRemovalsCountsOnlyWhileTheHoldHalts(t *testing.T) {
+func TestWaitingRemovalsCountsOnlyWhileTheHoldHalts(t *testing.T) {
 	stubAddonDrain(t)
 	asked := 0
 	t.Cleanup(swap(&countRemovals, func(_ context.Context, target string) (int, error) { asked++; return 3, nil }))
@@ -455,14 +455,13 @@ func TestHeldRemovalsCountsOnlyWhileTheHoldHalts(t *testing.T) {
 		st   addons.HealthState
 		want int
 	}{
-		{addons.HealthState{State: addons.StateAnswering, Held: true}, 3},
+		{addons.HealthState{State: addons.StateAnswering, HoldsApply: true}, 3},
 		{addons.HealthState{State: addons.StateAnswering}, 0},
 		{addons.HealthState{State: addons.StateAnswering, Lifecycle: "read_only"}, 0},
-		{addons.HealthState{State: addons.StateAddonUnreachable, Held: true}, 0},
+		{addons.HealthState{State: addons.StateAddonUnreachable, HoldsApply: true}, 0},
 	} {
 		asked = 0
-		t.Cleanup(swap(&addonState, func(string) addons.HealthState { return tc.st }))
-		n, err := HeldRemovals(context.Background(), "truenas")
+		n, err := WaitingRemovals(context.Background(), tc.st, "truenas")
 		if err != nil || n != tc.want || (asked == 1) != (tc.want > 0) {
 			t.Errorf("%+v: got %d (%v), asked %d times, want %d", tc.st, n, err, asked, tc.want)
 		}

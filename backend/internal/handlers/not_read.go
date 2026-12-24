@@ -136,9 +136,11 @@ func whySentence(system, product string, why addons.Why, member bool) string {
 		return name + " is busy right now. Try again in " + strconv.Itoa(max(1, why.RetryAfter)) + " s."
 	case addons.ReasonAddonOutdated:
 		// The detail is the functions the add-on is behind on, when it named
-		// them (TARGET_VERSION_UNSUPPORTED, design-version-check §7).
+		// them (TARGET_VERSION_UNSUPPORTED, design-version-check §7). Shared
+		// by reads and held writes, so it says neither "read" nor "sent":
+		// TARGET_NOT_READ and NOTHING_SENT say that.
 		if fns := strings.TrimSpace(why.Detail); fns != "" {
-			return product + " answers " + fns + " differently from what " + system + "'s add-on expects. Nothing was read. Update the add-on."
+			return product + " answers " + fns + " differently from what " + system + "'s add-on expects. Update the add-on."
 		}
 		return system + "'s add-on doesn't offer this. Update the add-on."
 	case addons.ReasonReadRefused:

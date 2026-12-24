@@ -134,16 +134,34 @@ type PlanResult struct {
 	// Truncated says the read hit the add-on's cap. The add-on already blocks
 	// the outcomes that would have concluded an absence from it; this is carried
 	// so the surface can say why a cohort came back mostly blocked.
-	Truncated bool    `json:"truncated"`
-	Outcome   Outcome `json:"-"`
-	Status    int     `json:"-"`
-	Err       error   `json:"-"`
+	Truncated bool `json:"truncated"`
+	// Stale is why the plan is not current, as the add-on said it; nil when
+	// it is.
+	Stale   *Stale  `json:"-"`
+	Outcome Outcome `json:"-"`
+	Status  int     `json:"-"`
+	Err     error   `json:"-"`
 	// LifecycleRefusal is the add-on declining while draining or read-only. A
 	// plan is a read and is not gated by lifecycle state on this add-on, so it
 	// is carried for completeness rather than expected.
 	LifecycleRefusal bool `json:"-"`
 	// Why is Unread of a plan that is not one: who is down, and why.
 	Why Why `json:"-"`
+}
+
+// Read is the plan's `read`, or NotRead when no plan may be issued from it:
+// none was answered (the add-on's why), or it was read through a function the
+// add-on's app changed, shown and never concluded from (addon_outdated,
+// design-version-check §6.1, task 9g).
+func (r PlanResult) Read() (ReadState, error) {
+	if r.Outcome != OutcomeSucceeded {
+		return ReadOf(nil, r.Why), NotRead{Why: r.Why}
+	}
+	read := ReadOf(&Observation{TakenAt: r.TakenAt, Current: r.Current, Stale: r.Stale}, Why{})
+	if read.State == ReadNone || read.Reason == ReasonUnchecked {
+		return read, NotRead{Why: read.Why()}
+	}
+	return read, nil
 }
 
 // planEnvelope is the wire body. There is no acknowledgement on it: contract 2
@@ -172,6 +190,7 @@ type planWire struct {
 	Current   *bool   `json:"current"`
 	TakenAt   *string `json:"taken_at"`
 	Truncated *bool   `json:"truncated"`
+	Stale     *Stale  `json:"stale"`
 }
 
 // clockSkew is how far ahead of this backend's clock an add-on's taken_at may
@@ -294,6 +313,11 @@ func Plan(ctx context.Context, target string, subjects []PlanSubject) PlanResult
 		out.Outcomes = append(out.Outcomes, part.Outcomes...)
 		out.Current = out.Current && part.Current
 		out.Truncated = out.Truncated || part.Truncated
+		// Unchecked wins: one chunk read through a changed function makes the
+		// whole plan one.
+		if part.Stale != nil && (out.Stale == nil || part.Stale.Reason == ReasonUnchecked) {
+			out.Stale = part.Stale
+		}
 		if part.TakenAt.Before(out.TakenAt) {
 			out.TakenAt = part.TakenAt
 		}
@@ -331,6 +355,7 @@ func planChunk(ctx context.Context, a *Addon, target string, subjects []PlanSubj
 		}
 		out.Current = decoded.Current != nil && *decoded.Current
 		out.Truncated = decoded.Truncated == nil || *decoded.Truncated
+		out.Stale = decoded.Stale
 		for _, o := range decoded.Outcomes {
 			if o.Effect == nil {
 				out.Outcome, out.Err = OutcomeIndeterminate, fmt.Errorf("addon %s: a plan outcome for %s names no effect", target, o.Subject)

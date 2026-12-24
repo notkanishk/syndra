@@ -415,11 +415,12 @@ func BusyHalted(target string) *time.Time {
 	return &run.since
 }
 
-// HeldRemovals is how many people still hold access on target because their
-// removals wait on a version hold (design-version-check §6): zero, and no
-// read, unless the pass halts for the hold now (haltReason, the one rule).
-func HeldRemovals(ctx context.Context, target string) (int, error) {
-	if haltReason(addonState(target)) != addons.ReasonAddonOutdated {
+// WaitingRemovals is how many people still hold access on target because
+// their removals wait on a version hold (design-version-check §6): zero, and
+// no read, unless the pass halts for the hold in st, the monitor's state the
+// caller already read (haltReason, the one rule).
+func WaitingRemovals(ctx context.Context, st addons.HealthState, target string) (int, error) {
+	if haltReason(st) != addons.ReasonAddonOutdated {
 		return 0, nil
 	}
 	return countRemovals(ctx, target)

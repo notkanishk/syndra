@@ -238,6 +238,14 @@ func handleTargetHealth(w http.ResponseWriter, r *http.Request) {
 		// said out loud rather than rendered as "no finding".
 		log.Printf("[TARGETS] could not read %s's log anchor: %v (non-fatal)", target, err)
 	}
+	// Syndra's own record, outside `read` like the anchor: someone who left
+	// still has access while the version hold stands (design-version-check
+	// §6, §9), whether or not the add-on answered this read. From the
+	// monitor's state above, read once.
+	waiting, err := propagationWaitingRemovals(r.Context(), state, target)
+	if err != nil {
+		log.Printf("[TARGETS] could not count %s's waiting removals: %v (non-fatal)", target, err)
+	}
 
 	if health.Outcome != addons.OutcomeSucceeded {
 		// The add-on's account of itself was not read: `read` none, with the
@@ -256,6 +264,9 @@ func handleTargetHealth(w http.ResponseWriter, r *http.Request) {
 		if anchored && anchor.Compromised() {
 			body["log_anchor"] = anchor
 		}
+		if waiting > 0 {
+			body["waiting_removals"] = waiting
+		}
 		jsonResponse(w, http.StatusOK, body)
 		return
 	}
@@ -263,16 +274,9 @@ func handleTargetHealth(w http.ResponseWriter, r *http.Request) {
 	// Merged rather than nested under a second request, because the operator's
 	// question is one question: is this target all right.
 	merged := targetHealthWithAnchor{TargetHealth: health, Read: addons.ReadOf(&addons.Observation{TakenAt: takenAt, Current: true}, addons.Why{}),
-		Health: state, Status: string(state.State), Live: live}
+		Health: state, Status: string(state.State), Live: live, WaitingRemovals: waiting}
 	if anchored {
 		merged.LogAnchor = &anchor
-	}
-	// Syndra's own record beside the add-on's account: someone who left still
-	// has access while the version hold stands (design-version-check §6, §9).
-	if n, err := propagationHeldRemovals(r.Context(), target); err != nil {
-		log.Printf("[TARGETS] could not count %s's waiting removals: %v (non-fatal)", target, err)
-	} else {
-		merged.HeldRemovals = n
 	}
 	jsonResponse(w, http.StatusOK, merged)
 }
@@ -294,9 +298,10 @@ type targetHealthWithAnchor struct {
 	// Live is a "Check now" answer: the reading above is a live read of the
 	// add-on, and Health and Status are still the monitor's.
 	Live bool `json:"live,omitempty"`
-	// HeldRemovals is how many people's removals wait while the send halts
-	// for the version hold (propagation.HeldRemovals); absent otherwise.
-	HeldRemovals int `json:"held_removals,omitempty"`
+	// WaitingRemovals is how many people's removals wait while the send
+	// halts for the version hold (propagation.WaitingRemovals); absent
+	// otherwise.
+	WaitingRemovals int `json:"waiting_removals,omitempty"`
 }
 
 func describeTarget(ctx context.Context, reg addons.Registration, transport addons.TransportCredential) targetSummary {
