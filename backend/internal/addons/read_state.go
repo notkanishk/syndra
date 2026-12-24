@@ -37,20 +37,33 @@ type ReadState struct {
 // None says there is no data: nothing to show, count or date.
 func (s ReadState) None() bool { return s.State != ReadNow && s.State != ReadKept }
 
-// Why is the state's account of why it is not a reading now.
+// Why is the state's account of why it is not a reading now. An unchecked
+// copy is not one because the add-on is behind its app: addon_outdated, the
+// reason with the next step (design-version-check §6.1), and its note is not
+// a function list, so it is not the detail.
 func (s ReadState) Why() Why {
+	if s.Reason == ReasonUnchecked {
+		return Why{Reason: ReasonAddonOutdated}
+	}
 	return Why{Reason: s.Reason, Cause: s.Cause, Detail: s.Detail, RetryAfter: s.RetryAfter}
 }
 
-// Kept-copy reasons beyond Unread's (design §13.3): the add-on answered from
-// its mirror without being asked for a fresh read.
-const ReasonCached = "cached"
+// Kept-copy reasons beyond Unread's (design §13.3): cached, the add-on
+// answered from its mirror without being asked for a fresh read; unchecked,
+// read now through a function the add-on's app changed (common/stale.json's
+// word, the same in Syndra's), shown and never concluded from.
+const (
+	ReasonCached    = "cached"
+	ReasonUnchecked = "unchecked"
+)
 
 // ReadOf is the one writer of `read`. A reply with no observation, or one
 // dated the zero time, is not a reading (design §13.3 "one date"): none, with
 // why, or a fault when the caller has no better word. A current observation is
 // now; any other is the add-on's kept copy, with the stale reason in Syndra's
-// words (common/stale.json: unreachable is the app's outage).
+// words (common/stale.json: unreachable is the app's outage). An unchecked
+// stale is kept whatever `current` says: a reply that claims both breaks the
+// contract, and current cannot vouch for a function the add-on no longer knows.
 func ReadOf(o *Observation, why Why) ReadState {
 	if o == nil || o.TakenAt.IsZero() {
 		if why.Reason == "" {
@@ -59,7 +72,7 @@ func ReadOf(o *Observation, why Why) ReadState {
 		return ReadState{State: ReadNone, Reason: why.Reason, Cause: why.Cause, Detail: why.Detail, RetryAfter: why.RetryAfter}
 	}
 	at := o.TakenAt
-	if o.Current {
+	if o.Current && (o.Stale == nil || o.Stale.Reason != ReasonUnchecked) {
 		return ReadState{State: ReadNow, TakenAt: &at}
 	}
 	kept := ReadState{State: ReadKept, TakenAt: &at, Reason: ReasonCached}
@@ -67,8 +80,8 @@ func ReadOf(o *Observation, why Why) ReadState {
 		switch s.Reason {
 		case StaleCooldown:
 			kept.Reason = ReasonCooldown
-		case ReasonBusy: // common/stale.json's busy, the same word
-			kept.Reason = ReasonBusy
+		case ReasonBusy, ReasonUnchecked: // common/stale.json's words, the same in Syndra's
+			kept.Reason = s.Reason
 		case staleUnreachable:
 			kept.Reason = ReasonAppUnreachable
 		}

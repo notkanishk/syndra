@@ -124,15 +124,17 @@ func RehearseEntitlements(ctx context.Context, req EntitlementRehearsal) (Entitl
 	}
 
 	answer := addonsPlan(ctx, req.Target, subjects)
-	if answer.Outcome != addons.OutcomeSucceeded {
-		// No state to plan against: the handler answers 503 TARGET_NOT_READ
-		// with the why (design §13.3).
-		return EntitlementPlan{}, fmt.Errorf("%w: %w", ErrTargetUnplannable, addons.NotRead{Why: answer.Why})
+	read, err := answer.Read()
+	if err != nil {
+		// No state to plan against, or state read through a function the app
+		// changed: the handler answers 503 TARGET_NOT_READ with the why
+		// (design §13.3; addon_outdated, design-version-check §6.1).
+		return EntitlementPlan{}, fmt.Errorf("%w: %w", ErrTargetUnplannable, err)
 	}
 
 	plan := EntitlementPlan{
 		BulkPlan:    BulkPlan{Op: EntitlementOp},
-		Read:        addons.ReadOf(&addons.Observation{TakenAt: answer.TakenAt, Current: answer.Current}, addons.Why{}),
+		Read:        read,
 		Provisional: !answer.Current,
 		StateReadAt: answer.TakenAt,
 		Truncated:   answer.Truncated,

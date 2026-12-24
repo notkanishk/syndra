@@ -131,3 +131,52 @@ func TestALiveHealthReadSaysItIsLive(t *testing.T) {
 		}
 	}
 }
+
+// The system page's health read carries the waiting-removals count while the
+// version hold halts the send (slice 9g), whether or not the add-on answered
+// this read: one missed probe leaves the monitor answering and the hold
+// standing. It counts from the monitor's state the route already read, and
+// carries no member when nobody waits.
+func TestTargetHealthCarriesTheWaitingRemovals(t *testing.T) {
+	health, healthOf, anchor, removals := addonsLastHealth, addonsHealthOf, dbGetLogAnchor, propagationWaitingRemovals
+	t.Cleanup(func() {
+		addonsLastHealth, addonsHealthOf, dbGetLogAnchor, propagationWaitingRemovals = health, healthOf, anchor, removals
+	})
+	held := addons.HealthState{State: addons.StateAnswering, HoldsApply: true}
+	dbGetLogAnchor = func(context.Context, string) (db.LogAnchor, bool, error) { return db.LogAnchor{}, false, nil }
+	monitorReads := 0
+	addonsHealthOf = func(string) addons.HealthState { monitorReads++; return held }
+	for _, answered := range []bool{true, false} {
+		addonsLastHealth = func(string) addons.TargetHealth {
+			if !answered {
+				return addons.TargetHealth{Outcome: addons.OutcomeUnreached,
+					Why: addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseNoAnswer}}
+			}
+			return addons.TargetHealth{Reachable: true, Outcome: addons.OutcomeSucceeded}
+		}
+		for _, n := range []int{2, 0} {
+			propagationWaitingRemovals = func(_ context.Context, st addons.HealthState, _ string) (int, error) {
+				if !st.HoldsApply {
+					t.Errorf("counted from %+v, not the state the route read", st)
+				}
+				return n, nil
+			}
+			r := httptest.NewRequest(http.MethodGet, "/api/v1/targets/truenas/health", nil)
+			r.SetPathValue("target", "truenas")
+			rr := httptest.NewRecorder()
+			monitorReads = 0
+			handleTargetHealth(rr, r)
+			if monitorReads != 1 {
+				t.Errorf("answered %v: the monitor was read %d times; once, so the count and the health agree", answered, monitorReads)
+			}
+			var body map[string]any
+			if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			got, present := body["waiting_removals"]
+			if (n > 0) != present || (present && got != float64(n)) {
+				t.Errorf("answered %v, %d waiting: waiting_removals %v (present %t): %s", answered, n, got, present, rr.Body)
+			}
+		}
+	}
+}

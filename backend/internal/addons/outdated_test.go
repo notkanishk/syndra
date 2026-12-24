@@ -120,10 +120,12 @@ func TestHaltSaysWhatTheReplySaysAheadOfTheCooldown(t *testing.T) {
 		{"outdated, its copy inside the cooldown", SubjectsResult{Outcome: OutcomeSucceeded, Outdated: true,
 			Stale: &Stale{Reason: StaleCooldown, RetryAfter: &retry}}, db.UnreconciledAddonOutdated},
 		{"store unreadable", SubjectsResult{Outcome: OutcomeIndeterminate, Code: CodeStoreUnreadable, RetryAfter: 5}, db.UnreconciledReadRefused},
-		{"cooldown, nothing to serve", SubjectsResult{Outcome: OutcomeUnreached, RetryAfter: 20}, db.UnreconciledStaleRead},
+		{"cooldown, nothing to serve", SubjectsResult{Outcome: OutcomeUnreached, Status: 429, Code: codeFreshReadCooldown, RetryAfter: 20}, db.UnreconciledStaleRead},
 		{"busy, nothing to serve", SubjectsResult{Outcome: OutcomeUnreached, Status: 503, Code: codeTargetBusy, RetryAfter: 5}, db.UnreconciledStaleRead},
 		{"not answered", SubjectsResult{Outcome: OutcomeUnreached}, db.UnreconciledAddonUnreachable},
 		{"the app down", SubjectsResult{Outcome: OutcomeUnreached, Status: 503, Code: codeTargetUnreachable}, db.UnreconciledAppUnreachable},
+		{"read through a changed function", SubjectsResult{Outcome: OutcomeSucceeded, TakenAt: time.Now(),
+			Stale: &Stale{Reason: "unchecked"}}, db.UnreconciledAddonOutdated},
 	} {
 		if reason, _, halted := tc.read.Halt(); !halted || reason != tc.want {
 			t.Errorf("%s: got %q (halted %t), want %q", tc.name, reason, halted, tc.want)

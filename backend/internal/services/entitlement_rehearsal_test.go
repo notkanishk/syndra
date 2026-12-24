@@ -151,6 +151,29 @@ func TestAnUnreachableAddonRefusesRatherThanPlanningFromNothing(t *testing.T) {
 	}
 }
 
+// A plan read through a function the app changed is no plan (task 9g,
+// design-version-check §6.1): refused as addon_outdated, never issued as a
+// provisional plan labelled cached.
+func TestAPlanReadThroughAChangedFunctionIsNotIssued(t *testing.T) {
+	f := &resolverFixture{roles: []db.RoleRef{{ProjectID: "pLab", RoleKey: "trained"}}}
+	f.install(t)
+	stubDirectory(t, "charlotte@example.edu")
+	stub := &planStub{result: addons.PlanResult{
+		Outcome: addons.OutcomeSucceeded, Current: false, TakenAt: time.Date(2026, 8, 8, 9, 30, 0, 0, time.UTC),
+		Stale:    &addons.Stale{Reason: addons.ReasonUnchecked},
+		Outcomes: []addons.SubjectOutcome{{Subject: "u1", Effect: EffectApply, Fingerprint: "fp-unchecked"}},
+	}}
+	stub.install(t)
+
+	_, err := RehearseEntitlements(context.Background(), EntitlementRehearsal{
+		Target: "truenas", SubjectIDs: []string{"u1"}, Actor: "op_1",
+	})
+	var nr addons.NotRead
+	if !errors.Is(err, ErrTargetUnplannable) || !errors.As(err, &nr) || nr.Why.Reason != addons.ReasonAddonOutdated {
+		t.Fatalf("want ErrTargetUnplannable with NotRead addon_outdated, got %v", err)
+	}
+}
+
 // A subject the add-on skipped is reported blocked, not dropped. Dropping would
 // silently shrink the cohort the operator selected, and the plan is the record
 // of what they reviewed.

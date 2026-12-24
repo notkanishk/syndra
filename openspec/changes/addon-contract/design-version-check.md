@@ -381,9 +381,9 @@ unchanged, held when any changed.
 **A revocation through a changed function stays held.** Sending
 `user.update` in a shape TrueNAS no longer documents is the risk this exists
 to stop. The notice counts the departed members still waiting to lose
-access, prominently (§9). The count is the system's unsent removal rows in
-the outbox while its pass is halted for the hold (§7); nothing new is
-stored.
+access, prominently (§9). The count is the people whose removals wait
+unsent in the system's outbox, each counted once however many rows are
+theirs, while its pass is halted for the hold (§7); nothing new is stored.
 
 ### 6.1 `unchecked`: one flag, on the path that exists
 
@@ -650,8 +650,8 @@ and 9e: the strict decode's `details.verdict` needs the report.
   waiting-removals count. *Tests:* the reachability table gains an
   `unchecked` stub on every route of `design.md` §13.3 (data shown, dated, no plan, no
   count); a revocation queued while held spends no attempt across passes and
-  lands on the first pass after the hold ends; the count equals the held
-  removal rows.
+  lands on the first pass after the hold ends; the count is the people
+  whose removals wait.
 - **9h UI and copy.** Board first (designer), then the notice with its
   removals line, the function list, the `unchecked` reading through
   `readOf`, and the §19 rows with their guard test. Layout check: the health

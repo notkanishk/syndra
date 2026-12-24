@@ -29,7 +29,9 @@ func writeNotRead(w http.ResponseWriter, message string, why addons.Why) {
 // read with no copy (TARGET_NOT_READ) or a write where nothing went out
 // (NOTHING_SENT). details carry {reason, cause}; Retry-After is the add-on's,
 // else the monitor's next probe, when Syndra next learns whether it answers.
-// An outdated add-on is not fixed by waiting: no time to try again at.
+// An outdated add-on is not fixed by waiting, so Syndra adds no probe time
+// of its own; the add-on's TARGET_VERSION_UNSUPPORTED may still carry its own
+// wait (design-version-check §7), and that goes through as sent.
 func unavailable(code, message string, why addons.Why) (ErrorResponse, int) {
 	retry := why.RetryAfter
 	if retry < 1 && why.Reason != addons.ReasonAddonOutdated {
@@ -135,6 +137,13 @@ func whySentence(system, product string, why addons.Why, member bool) string {
 		}
 		return name + " is busy right now. Try again in " + strconv.Itoa(max(1, why.RetryAfter)) + " s."
 	case addons.ReasonAddonOutdated:
+		// The detail is the functions the add-on is behind on, when it named
+		// them (TARGET_VERSION_UNSUPPORTED, design-version-check §7). Shared
+		// by reads and held writes, so it says neither "read" nor "sent":
+		// TARGET_NOT_READ and NOTHING_SENT say that.
+		if fns := strings.TrimSpace(why.Detail); fns != "" {
+			return product + " answers " + fns + " differently from what " + system + "'s add-on expects. Update the add-on."
+		}
 		return system + "'s add-on doesn't offer this. Update the add-on."
 	case addons.ReasonReadRefused:
 		if why.Cause == addons.CauseNotConfigured {
