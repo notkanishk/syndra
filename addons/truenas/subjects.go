@@ -92,10 +92,14 @@ var errGroupsTruncated = errors.New("the target has more groups than one read re
 // been tested against and as quoted strings on some directory-service rows, and
 // this add-on never does arithmetic on one — it reads an id and hands the same
 // id back. Round-tripping the token means being wrong about which form a given
-// release uses costs nothing.
+// release uses costs nothing. An object, array or bool is refused: it is no
+// id, and taken as one it would be handed back to the NAS by the next write.
 type apiID struct{ raw json.RawMessage }
 
 func (i *apiID) UnmarshalJSON(b []byte) error {
+	if c := b[0]; c != '"' && c != 'n' && c != '-' && (c < '0' || c > '9') {
+		return errors.New("a record id is a number or a string")
+	}
 	i.raw = append(json.RawMessage(nil), b...)
 	return nil
 }

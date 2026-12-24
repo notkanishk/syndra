@@ -319,3 +319,49 @@ func TestAHomeRootCheckReadInAnUnknownFormSaysNothingOfSending(t *testing.T) {
 		t.Errorf("the setting was saved: %q", root)
 	}
 }
+
+// A record id is a number or a string, or null (unknown, known()); anything
+// else is not an id, and handed back to the NAS would be written as one.
+func TestAnAPIIDIsANumberAStringOrNull(t *testing.T) {
+	for _, in := range []string{`{}`, `[]`, `true`, `false`} {
+		if err := json.Unmarshal([]byte(in), new(apiID)); err == nil {
+			t.Errorf("%s was taken as an id", in)
+		}
+	}
+	for _, in := range []string{`17`, `-1`, `"4"`, `null`} {
+		if err := json.Unmarshal([]byte(in), new(apiID)); err != nil {
+			t.Errorf("%s was refused: %v", in, err)
+		}
+	}
+}
+
+// badUserCreate is a NAS whose user.create lands and answers an id that is
+// not one.
+type badUserCreate struct{ *mutatingRPC }
+
+func (n badUserCreate) Call(method string, timeout int64, params any) (json.RawMessage, error) {
+	raw, err := n.mutatingRPC.Call(method, timeout, params)
+	if method == "user.create" && err == nil {
+		return envelope(`{}`), nil
+	}
+	return raw, err
+}
+
+// An adopted orphan group is no write of this attempt, so the user.create is
+// its first: answered with an id that is not one, it went out and may have
+// landed, never the code and never "nothing was sent".
+func TestAUserCreateAnsweredWithANonIDMayHaveLanded(t *testing.T) {
+	s, m := applyServer(t, `[]`)
+	m.refuseGroupCreate = true
+	m.fakeRPC.groups = `[{"id":93,"gid":250000,"group":"charlotte","builtin":false,"users":[]}]`
+	s.nas = newNAS(func() (rpc, error) { return badUserCreate{m}, nil }, []string{"25.04"})
+	s.nas.version, s.nas.probed = "25.04.2", true
+	s.nas.selfName, s.nas.selfUID = "syndra", 3001
+	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.org","desired":{"enabled":true}}`)
+	if len(m.creates) != 1 {
+		t.Fatalf("want exactly one user.create, got %d: calls %v", len(m.creates), m.fakeRPC.calls)
+	}
+	if rr.Code < 500 || problemCode(t, rr) == CodeTargetVersionUnsupported || strings.Contains(rr.Body.String(), "nothing was sent") {
+		t.Fatalf("want a may-have-landed failure, got %d %s", rr.Code, rr.Body.String())
+	}
+}
