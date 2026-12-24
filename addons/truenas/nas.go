@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -612,15 +613,24 @@ func (n *NAS) call(ctx context.Context, method string, params any, out any) erro
 // sendWrite issues one write. Only server.send calls it, inside server.mutate
 // (TestEveryNASWriteGoesThroughTheSeam).
 //
-// A write's own reply that fails its strict decode is a plain error: the write
-// went out, so it is never answered as "nothing was sent" (unexpectedReply).
+// A write's own reply that fails its strict decode is errAnswerUnusable: the
+// write went out, so it is never answered as "nothing was sent"
+// (unexpectedReply), and it may have landed (createAndConverge).
 func (n *NAS) sendWrite(ctx context.Context, method string, params any, out any) error {
 	err := n.roundTrip(ctx, method, params, out)
-	if u := (*unexpectedReply)(nil); errors.As(err, &u) {
-		return errors.New(u.Error())
+	if u := (*unexpectedReply)(nil); errors.As(err, &u) || errors.Is(err, errNoAnswer) {
+		return fmt.Errorf("%w: %s", errAnswerUnusable, err.Error())
 	}
 	return err
 }
+
+// errNoAnswer is a reply with no result where one was wanted: a bare null,
+// or nothing (design-version-check §5).
+var errNoAnswer = errors.New("the target answered with neither a result nor an error")
+
+// errAnswerUnusable is a write that was sent and answered in a form this
+// add-on does not know: it may have landed.
+var errAnswerUnusable = errors.New("the write was sent and its answer could not be read")
 
 // readMethods is every NAS method this add-on reads with.
 var readMethods = map[string]bool{
@@ -665,10 +675,18 @@ func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any)
 	if out == nil {
 		return nil
 	}
-	if len(result) == 0 {
-		return fmt.Errorf("%s: the target answered with neither a result nor an error", method)
+	if len(result) == 0 || string(bytes.TrimSpace(result)) == "null" {
+		// No answer at all (design-version-check §5), as decodeAnswer reads it.
+		return fmt.Errorf("%s: %w", method, errNoAnswer)
 	}
-	if err := compat.Require(result, out); err != nil {
+	return n.require(method, result, out)
+}
+
+// require is the strict decode of a reply, also of one read again into a
+// second type (readACL): a reply that does not hold what out relies on is an
+// unexpectedReply for method.
+func (n *NAS) require(method string, raw json.RawMessage, out any) error {
+	if err := compat.Require(raw, out); err != nil {
 		if fe := (*compat.FieldError)(nil); errors.As(err, &fe) {
 			return &unexpectedReply{method: method, field: fe.Field, problem: fe.Problem, verdict: n.verdictOf(method)}
 		}
@@ -877,7 +895,7 @@ func splitEnvelope(raw json.RawMessage) (json.RawMessage, *rpcError, error) {
 // The purge runs on a credential injected for that single call, so it has no
 // NAS to route through — and it is the one operation that cannot be undone,
 // which makes reading its refusal the least optional of all of them.
-func callOnce(ctx context.Context, c rpc, method string, params any, out any) error {
+func callOnce(ctx context.Context, c rpc, method string, params any) error {
 	secs := seconds(ctx, callTimeout)
 	if secs < 1 {
 		return fmt.Errorf("%s: %w: no time left to ask", method, ErrNotSent)
@@ -886,7 +904,7 @@ func callOnce(ctx context.Context, c rpc, method string, params any, out any) er
 	if err != nil {
 		return fmt.Errorf("%s: %w", method, classifyNASError(err))
 	}
-	result, refusal, err := splitEnvelope(raw)
+	_, refusal, err := splitEnvelope(raw)
 	if err != nil {
 		return fmt.Errorf("%s: %w", method, err)
 	}
@@ -898,13 +916,7 @@ func callOnce(ctx context.Context, c rpc, method string, params any, out any) er
 		}
 		return fmt.Errorf("%s: %w (target error code %d)", method, classified, refusal.Code)
 	}
-	if out == nil {
-		return nil
-	}
-	if len(result) == 0 {
-		return fmt.Errorf("%s: the target answered with neither a result nor an error", method)
-	}
-	return json.Unmarshal(result, out)
+	return nil
 }
 
 // classifyNASError is the one place a NAS failure is classified: the shared

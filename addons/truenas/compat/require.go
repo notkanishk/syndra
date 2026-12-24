@@ -28,27 +28,52 @@ func (e *FieldError) Error() string {
 // reads (jsonFields) is present, at every depth and in every row, unless it
 // is tagged `nas:"optional"`; its JSON kind fits the Go type; and null is
 // taken only by a pointer, slice, map or interface (json.RawMessage is a
-// slice). A reply that breaks one of these is a *FieldError naming the field;
-// one that is not JSON is the decoder's own error. A type that decodes itself
-// (json.Unmarshaler) is held to its own rules at its own key.
+// slice); a number fits its Go type's range. A reply that breaks one of these
+// is a *FieldError naming the field; one that is not JSON (trailing bytes
+// included) is errNotJSON. A type that decodes itself (json.Unmarshaler) is
+// held to its own rules at its own key.
 func Require(raw json.RawMessage, into any) error {
+	t := reflect.TypeOf(into)
+	if t == nil || t.Kind() != reflect.Pointer {
+		return fmt.Errorf("compat.Require needs a pointer, not %v", t)
+	}
+	if !json.Valid(raw) {
+		return errNotJSON // the decoder's own text may quote the reply
+	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
 	var tree any
 	if err := d.Decode(&tree); err != nil {
-		return err
+		return errNotJSON
 	}
-	if err := fits(tree, reflect.TypeOf(into).Elem(), ""); err != nil {
+	if err := fits(tree, t.Elem(), ""); err != nil {
 		return err
 	}
 	if err := json.Unmarshal(raw, into); err != nil {
-		var t *json.UnmarshalTypeError
-		if errors.As(err, &t) {
-			return &FieldError{"/" + strings.ReplaceAll(t.Field, ".", "/"), "is " + t.Value + ", not " + t.Type.String()}
+		// fits has held every kind and range, so this is a case it does not
+		// know (a `,string` tag): named where the decoder says, by kind.
+		var ut *json.UnmarshalTypeError
+		if errors.As(err, &ut) {
+			return &FieldError{pointer(ut.Field), "does not fit " + ut.Type.Kind().String()}
 		}
 		return &FieldError{"", "could not be decoded"} // its text may quote the reply
 	}
 	return nil
+}
+
+var errNotJSON = errors.New("the reply is not JSON")
+
+// pointer is a decoder's dotted path (Go 1.27 keeps indices) as a JSON
+// Pointer.
+func pointer(dotted string) string {
+	if dotted == "" {
+		return ""
+	}
+	steps := strings.Split(dotted, ".")
+	for i, s := range steps {
+		steps[i] = escape(s)
+	}
+	return "/" + strings.Join(steps, "/")
 }
 
 // holdsNull is whether a Go type can take a JSON null without losing it.
@@ -129,18 +154,24 @@ func fits(v any, t reflect.Type, at string) error {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		if n, ok := v.(json.Number); !ok {
 			return wrong("an integer")
-		} else if _, err := n.Int64(); err != nil {
+		} else if i, err := n.Int64(); err != nil {
 			return wrong("an integer")
+		} else if reflect.Zero(t).OverflowInt(i) {
+			return &FieldError{at, "is an integer out of " + t.Kind().String() + "'s range"}
 		}
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		if n, ok := v.(json.Number); !ok {
 			return wrong("an unsigned integer")
-		} else if _, err := strconv.ParseUint(n.String(), 10, 64); err != nil {
+		} else if u, err := strconv.ParseUint(n.String(), 10, 64); err != nil {
 			return wrong("an unsigned integer")
+		} else if reflect.Zero(t).OverflowUint(u) {
+			return &FieldError{at, "is an integer out of " + t.Kind().String() + "'s range"}
 		}
 	case reflect.Float32, reflect.Float64:
-		if _, ok := v.(json.Number); !ok {
+		if n, ok := v.(json.Number); !ok {
 			return wrong("a number")
+		} else if f, err := n.Float64(); err != nil || reflect.Zero(t).OverflowFloat(f) {
+			return &FieldError{at, "is a number out of " + t.Kind().String() + "'s range"}
 		}
 	}
 	return nil

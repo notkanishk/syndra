@@ -3,11 +3,13 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Slice 9e (design-version-check §5): every reply is decoded strictly
@@ -173,5 +175,111 @@ func TestOnlyAReadsReplyIsHeldForItsForm(t *testing.T) {
 	n = recordedNAS(`{"jsonrpc":"2.0","id":1,"result":null}`)
 	if err := n.sendWrite(t.Context(), "group.create", []any{}, &id); err == nil || errors.As(err, new(*unexpectedReply)) {
 		t.Errorf("a write: %v, want a plain failure", err)
+	}
+}
+
+// createWithHome is an apply that creates charlotte with a home folder, on a
+// NAS whose filesystem.stat answers in a form the add-on does not know.
+func createWithHome(t *testing.T) (*server, *mutatingRPC) {
+	t.Helper()
+	s, m := applyServer(t, `[]`)
+	m.folders = []string{homePlace}
+	m.fakeRPC.answers = map[string]string{"filesystem.stat": `{"uid":"3001"}`}
+	if err := s.store.PutSetting(settingHomeRoot, Setting{Value: homePlace}); err != nil {
+		t.Fatal(err)
+	}
+	keepCopy(s, "reach", reachRead{shareRead: shareRead{
+		places: []aclPlace{{path: homePlace, share: "main", folder: "home_dir"}},
+		mounts: datasetMap{at: map[string]string{homePlace: "pool/main/home_dir"}},
+	}}, time.Now())
+	return s, m
+}
+
+const createHomeBody = `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"group":["lab_makers"],"home":["true"]}}`
+
+// nullCreate is a NAS whose group.create lands and answers null.
+type nullCreate struct{ *mutatingRPC }
+
+func (n nullCreate) Call(method string, timeout int64, params any) (json.RawMessage, error) {
+	raw, err := n.mutatingRPC.Call(method, timeout, params)
+	if method == "group.create" && err == nil {
+		return envelope(`null`), nil
+	}
+	return raw, err
+}
+
+// A group.create that went out and answered something unusable may have
+// made the very group the next read adopts: a later read that fails its
+// decode is then after a write, never "nothing was sent".
+func TestACreateWhoseGroupAnswerIsUnusableNeverAnswersNothingSent(t *testing.T) {
+	s, m := createWithHome(t)
+	s.nas = newNAS(func() (rpc, error) { return nullCreate{m}, nil }, []string{"25.04"})
+	s.nas.version, s.nas.probed = "25.04.2", true
+	s.nas.selfName, s.nas.selfUID = "syndra", 3001
+	rr := postApply(t, s, createHomeBody)
+	if m.groupCreates != 1 || !slices.Contains(m.fakeRPC.calls, "filesystem.stat") {
+		t.Fatalf("the group was not made and adopted: calls %v", m.fakeRPC.calls)
+	}
+	if rr.Code < 500 || problemCode(t, rr) == CodeTargetVersionUnsupported || problemCode(t, rr) == CodeTargetUnreachable {
+		t.Fatalf("want a may-have-acted failure, got %d %s", rr.Code, rr.Body.String())
+	}
+	if m.groupDeletes != 0 {
+		t.Error("an adopted group was deleted")
+	}
+}
+
+// A group.create that was never sent wrote nothing: the adopted group is an
+// earlier attempt's, and the same unusable read is the code, never acted's
+// or "unreachable".
+func TestACreateWhoseGroupWasNeverSentAnswersTheCode(t *testing.T) {
+	s, m := createWithHome(t)
+	m.editGroups(func(rows []map[string]any) []map[string]any {
+		return append(rows, map[string]any{"id": 93, "gid": 250000, "group": "charlotte", "builtin": false, "users": []any{}})
+	})
+	failDial := false
+	s.nas = newNAS(func() (rpc, error) {
+		if failDial {
+			failDial = false
+			return nil, errors.New("dial tcp: connection refused")
+		}
+		return m, nil
+	}, []string{"25.04"})
+	s.nas.version, s.nas.probed = "25.04.2", true
+	s.nas.selfName, s.nas.selfUID = "syndra", 3001
+	s.nas.floor = 0
+	// After the read of the highest gid, the session goes, and the dial the
+	// group.create needs fails: it is never sent.
+	m.after = map[string]func(){"group.query": func() {
+		if strings.Contains(fmt.Sprint(m.fakeRPC.params[len(m.fakeRPC.params)-1]), "-gid") {
+			s.nas.drop()
+			failDial = true
+		}
+	}}
+	rr := postApply(t, s, createHomeBody)
+	if m.groupCreates != 0 || !slices.Contains(m.fakeRPC.calls, "filesystem.stat") {
+		t.Fatalf("want group.create unsent and the orphan adopted: calls %v %s", m.fakeRPC.calls, rr.Body.String())
+	}
+	versionUnsupported(t, rr, "filesystem.stat", "/uid", "unchanged")
+}
+
+// A bare null is no answer (§5): TARGET_UNREADABLE's plain failure, never
+// an empty list and never the add-on being behind.
+func TestABareNullReplyIsNoAnswer(t *testing.T) {
+	n := recordedNAS(`{"jsonrpc":"2.0","id":1,"result":null}`)
+	var rows []uidRow
+	err := n.call(t.Context(), "user.query", []any{}, &rows)
+	if err == nil || errors.As(err, new(*unexpectedReply)) {
+		t.Errorf("a bare null: %v, want a plain failure", err)
+	}
+}
+
+// A plain read is not a write: its TARGET_VERSION_UNSUPPORTED never says
+// "so nothing was sent".
+func TestAReadsVersionUnsupportedSaysNothingOfSending(t *testing.T) {
+	s := testServer(t, &fakeRPC{users: charlotte("username"), groups: wholeGroups, verbatim: true})
+	rr := httptest.NewRecorder()
+	s.handleSubjects(rr, httptest.NewRequest(http.MethodGet, "/subjects", nil), nil)
+	if strings.Contains(rr.Body.String(), "nothing was sent") {
+		t.Errorf("a read said it sent nothing: %s", rr.Body.String())
 	}
 }

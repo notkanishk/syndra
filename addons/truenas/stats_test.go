@@ -62,7 +62,7 @@ func (n *statsNAS) Call(method string, timeout int64, params any) (json.RawMessa
 		}
 	}
 	opts := q["query-options"].(map[string]any)
-	var kept []map[string]any
+	kept := []map[string]any{} // never null: TrueNAS answers no rows as []
 	for _, r := range n.rows {
 		if r["message_timestamp"].(int64) >= from {
 			kept = append(kept, r)

@@ -14,7 +14,7 @@ import "syndra/addons/truenas/compat"
 var deps = map[string]compat.Dep{
 	"alert.list":             {Replies: []any{[]nasAlert{}}},
 	"audit.query":            {Replies: []any{[]auditRow{}}},
-	"filesystem.getacl":      {Replies: []any{aclRead{}}},
+	"filesystem.getacl":      {Replies: []any{aclRead{}, nfs4ACL{}}},
 	"filesystem.listdir":     {Replies: []any{[]dirEntry{}}},
 	"filesystem.stat":        {Replies: []any{fileStat{}}},
 	"group.query":            {Replies: []any{[]nasGroup{}, []gidRow{}, []groupMembers{}}},

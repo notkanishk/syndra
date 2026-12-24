@@ -191,7 +191,7 @@ func TestTheFirstEntryThatNamesAPermissionDecidesIt(t *testing.T) {
 	if got := inheritOnly.access(staff); got != accessNone {
 		t.Errorf("an inherit-only entry opened the folder itself: %q", got)
 	}
-	owning := aclPlace{ownerGID: 4000, acl: []aclEntry{{Tag: "group@", ID: -1, Type: "ALLOW", Perms: permRead}}}
+	owning := aclPlace{ownerGID: new(int64(4000)), acl: []aclEntry{{Tag: "group@", ID: -1, Type: "ALLOW", Perms: permRead}}}
 	if got := owning.access(staff); got != accessRead {
 		t.Errorf("group@ did not apply to the folder's own group: %q", got)
 	}
@@ -357,5 +357,41 @@ func TestAShareOutsideTheScopeIsNotConsidered(t *testing.T) {
 	}
 	if describe(out.Groups["staff"]) != "main/quack:change,main/waddle:change" {
 		t.Errorf("staff = %q", describe(out.Groups["staff"]))
+	}
+}
+
+// A POSIX1E folder in an enabled share reads as opening nothing, as before
+// the strict decode: its entries carry tag/id/perms/default, never NFS4's
+// type and flags, and are not held to NFS4's shape. The other places read
+// as ever.
+func TestAPOSIXFolderOpensNothingAndTheOthersReadNormally(t *testing.T) {
+	fake := reachFake()
+	fake.verbatim = true
+	fake.answers["filesystem.getacl /mnt/tank/main/notes"] = `{"path":"/mnt/tank/main/notes","acltype":"POSIX1E","uid":0,"gid":4000,"trivial":false,` +
+		`"acl":[{"tag":"GROUP","id":4000,"perms":{"READ":true,"WRITE":true,"EXECUTE":true},"default":false},` +
+		`{"tag":"OTHER","id":null,"perms":{"READ":true,"WRITE":false,"EXECUTE":true},"default":false}]}`
+	s := testServer(t, fake)
+	rr, out := getReach(t, s)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d (%s)", rr.Code, rr.Body.String())
+	}
+	if got := describe(out.Groups["staff"]); got != "main/quack:change,main/waddle:change" {
+		t.Errorf("staff opens %q", got)
+	}
+}
+
+// A folder with no owning group (gid null) has no group@: it never applies
+// to gid 0, which is root's.
+func TestGroupAtOnAFolderWithNoOwningGroupAppliesToNobody(t *testing.T) {
+	s := testServer(t, &fakeRPC{verbatim: true, answers: map[string]string{
+		"filesystem.getacl /x": `{"acltype":"NFS4","gid":null,"acl":[` +
+			`{"tag":"group@","id":-1,"type":"ALLOW","perms":` + string(mustJSON(t, permRead)) + `,"flags":{}}]}`,
+	}})
+	p, err := s.readACL(t.Context(), "/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.access(principals{0: true}); got != accessNone {
+		t.Errorf("group@ on a folder with no owning group opened it to gid 0: %q", got)
 	}
 }

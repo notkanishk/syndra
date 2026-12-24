@@ -168,7 +168,7 @@ func (s *server) handleOperation(w http.ResponseWriter, r *http.Request, body []
 func (s *server) operateNow(ctx context.Context, w http.ResponseWriter, name string, req OperationRequest) {
 	result, status, err := s.runOperation(ctx, name, req)
 	switch {
-	case writeUnsupported(w, err):
+	case writeUnsupported(w, err, !readOperation(name)):
 		// A reply failed its decode before any write (sendWrite strips one
 		// that came after): nothing was sent.
 		return
@@ -233,7 +233,7 @@ func (s *server) readNow(ctx context.Context, w http.ResponseWriter, name string
 			writeTornRead(w)
 			return
 		}
-		if writeUnsupported(w, of.err) {
+		if writeUnsupported(w, of.err, false) {
 			return
 		}
 		if errors.Is(of.err, ErrTargetUnreachable) {
@@ -611,7 +611,7 @@ func (s *server) purgeAccount(ctx context.Context, req OperationRequest) (Operat
 
 	// Through the seam like every write, on its own session: callOnce, not send.
 	if err := s.mutate(who, "user.delete", func() error {
-		return callOnce(ctx, client, "user.delete", []any{r.Account.ID}, nil)
+		return callOnce(ctx, client, "user.delete", []any{r.Account.ID})
 	}); err != nil {
 		return OperationResult{}, statusFor(err), failedWrite(err, "deletion")
 	}

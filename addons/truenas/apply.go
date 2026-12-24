@@ -645,7 +645,7 @@ func (s *server) applyNow(ctx context.Context, w http.ResponseWriter, req ApplyR
 
 	outcome, status, err := s.applyOne(ctx, req)
 	switch {
-	case writeUnsupported(w, err):
+	case writeUnsupported(w, err, true):
 		// A read before the first write failed its decode: nothing was sent,
 		// and it waits for the add-on update without spending an attempt.
 		// A failure after a write never carries one (acted, sendWrite).
@@ -1283,15 +1283,15 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 	}
 	var groupID apiID
 	adopted := false
-	// createMayHaveLanded: group.create got no answer after it was sent (a
-	// timeout, a dropped socket), so the very group adopted below may be this
-	// attempt's write. An answer (a refusal, a rate limit) or nothing sent at
-	// all means this attempt wrote nothing.
+	// createMayHaveLanded: group.create was sent and got no usable answer (a
+	// timeout, a dropped socket, a reply it could not read), so the very group
+	// adopted below may be this attempt's write. A refusal, a rate limit or
+	// nothing sent at all means this attempt wrote nothing.
 	createMayHaveLanded := false
 	if err := s.send(ctx, who, "group.create", []any{map[string]any{
 		"name": binding.Username, "gid": id, "smb": false,
 	}}, &groupID); err != nil {
-		createMayHaveLanded = errors.Is(err, ErrTargetUnreachable) && !errors.Is(err, ErrNotSent)
+		createMayHaveLanded = (errors.Is(err, ErrTargetUnreachable) && !errors.Is(err, ErrNotSent)) || errors.Is(err, errAnswerUnusable)
 		// An empty group of that name inside this add-on's own range is one an
 		// earlier attempt left, and ours to take; anything else is somebody's,
 		// and the refusal stands. Its number becomes the account's too, so the

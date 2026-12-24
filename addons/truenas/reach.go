@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -82,8 +83,10 @@ type aclEntry struct {
 // aclPlace is one folder as read: where it is, and its ACL.
 type aclPlace struct {
 	share, folder, path, dataset string
-	ownerGID                     int64
-	acl                          []aclEntry
+	// ownerGID is nil for a folder with no owning group, whose group@ then
+	// applies to nobody (never gid 0, which is root's).
+	ownerGID *int64
+	acl      []aclEntry
 }
 
 // principals is who an evaluation is for: the groups an account is in, by gid.
@@ -97,7 +100,7 @@ func (p aclPlace) allowed(who principals, perm string) bool {
 		if e.Flags["INHERIT_ONLY"] || !e.Perms[perm] {
 			continue
 		}
-		if e.Tag == "everyone@" || (e.Tag == "GROUP" && who[e.ID]) || (e.Tag == "group@" && who[p.ownerGID]) {
+		if e.Tag == "everyone@" || (e.Tag == "GROUP" && who[e.ID]) || (e.Tag == "group@" && p.ownerGID != nil && who[*p.ownerGID]) {
 			return e.Type == "ALLOW"
 		}
 	}
@@ -258,12 +261,17 @@ type dirEntry struct {
 	Path string `json:"path"`
 }
 
-// aclRead is the part of a `filesystem.getacl` reply this add-on reads. The
-// owning group is null for a path with none.
+// aclRead is the part of a `filesystem.getacl` reply this add-on reads of
+// every ACL. The owning group is null for a path with none.
 type aclRead struct {
-	ACLType string     `json:"acltype"`
-	GID     *int64     `json:"gid"`
-	ACL     []aclEntry `json:"acl"`
+	ACLType string `json:"acltype"`
+	GID     *int64 `json:"gid"`
+}
+
+// nfs4ACL is what an NFS4 ACL is read for besides: its entries. A POSIX1E
+// ACL's have another shape (tag, id, perms, default) and are not held to it.
+type nfs4ACL struct {
+	ACL []aclEntry `json:"acl"`
 }
 
 // readACL reads one folder's ACL. A POSIX ACL reads as opening nothing.
@@ -271,15 +279,21 @@ type aclRead struct {
 // ponytail: NFS4 only, which is what TrueNAS gives every SMB dataset by
 // default. Evaluate POSIX1E entries here if a share ever carries one.
 func (s *server) readACL(ctx context.Context, at string) (aclPlace, error) {
+	const method = "filesystem.getacl"
+	var raw json.RawMessage
 	var got aclRead
-	if err := s.nas.call(ctx, "filesystem.getacl", []any{at, false, false}, &got); err != nil {
+	err := s.nas.call(ctx, method, []any{at, false, false}, &raw)
+	if err == nil {
+		err = s.nas.require(method, raw, &got)
+	}
+	var entries nfs4ACL
+	if err == nil && got.ACLType == "NFS4" {
+		err = s.nas.require(method, raw, &entries)
+	}
+	if err != nil {
 		return aclPlace{}, fmt.Errorf("read the permissions of %s: %w", at, err)
 	}
-	p := aclPlace{path: at, ownerGID: orZero(got.GID)}
-	if got.ACLType == "NFS4" {
-		p.acl = got.ACL
-	}
-	return p, nil
+	return aclPlace{path: at, ownerGID: got.GID, acl: entries.ACL}, nil
 }
 
 type smbShare struct {

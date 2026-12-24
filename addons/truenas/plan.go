@@ -113,7 +113,7 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request, body []byte)
 			// Nothing current and nothing remembered. Refused rather than
 			// planned against an empty world, which would read as "everybody
 			// needs an account creating".
-			if !writeUnsupported(w, readErr) && !writeBusy(w, readErr) {
+			if !writeUnsupported(w, readErr, false) && !writeBusy(w, readErr) {
 				writeError(w, statusFor(readErr), CodeTargetUnreadable, readErr.Error(), nil)
 			}
 			return
@@ -147,7 +147,7 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request, body []byte)
 		case errors.Is(err, errStoreUnreadable):
 			writeError(w, http.StatusInternalServerError, CodeStoreUnreadable, planStoreUnreadable, nil)
 			return
-		case writeUnsupported(w, err):
+		case writeUnsupported(w, err, false):
 			return
 		case err != nil:
 			writeError(w, statusFor(err), CodeTargetUnreadable, err.Error(), nil)

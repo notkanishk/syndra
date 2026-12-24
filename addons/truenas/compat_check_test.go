@@ -482,7 +482,7 @@ func TestAFieldThatCannotHoldANullTheBaselineAllowsIsChanged(t *testing.T) {
 		}
 	})
 	if nullable == "" {
-		t.Skip("the capture declares no nullable user.query field")
+		t.Fatal("the capture declares no nullable user.query field, so this test checks nothing")
 	}
 	row := func(field reflect.Type) any {
 		return reflect.New(reflect.SliceOf(reflect.StructOf([]reflect.StructField{{

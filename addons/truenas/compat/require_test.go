@@ -3,6 +3,7 @@ package compat
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -71,5 +72,29 @@ func TestRequireNamesTheFieldASelfDecodingTypeRefuses(t *testing.T) {
 	var fe *FieldError
 	if err := Require(json.RawMessage(`[{"at": {"$date": 1}}, {"at": "2026-12-25"}]`), &out); !errors.As(err, &fe) || fe.Field != "/1/at" {
 		t.Errorf("got %v, want /1/at named", err)
+	}
+}
+
+// A reply that is not JSON, trailing garbage included, is the decoder's
+// failure (TARGET_UNREADABLE), never a field; a number that overflows its
+// type is named by a pointer with its index, in kind words, never its value;
+// and a target that is not a pointer is an error, not a panic.
+func TestRequireRefusesWhatIsNotJSONOrDoesNotFit(t *testing.T) {
+	type belt struct {
+		Defences int8 `json:"defences"`
+	}
+	var out []belt
+	var fe *FieldError
+	for _, reply := range []string{`[] trailing`, `[]]`, `nope`} {
+		if err := Require(json.RawMessage(reply), &out); err == nil || errors.As(err, &fe) {
+			t.Errorf("%s: %v, want the decoder's error, not a field", reply, err)
+		}
+	}
+	err := Require(json.RawMessage(`[{"defences": 1}, {"defences": 300}]`), &out)
+	if !errors.As(err, &fe) || fe.Field != "/1/defences" || strings.Contains(err.Error(), "300") {
+		t.Errorf("an overflow: %v, want /1/defences named in kind words", err)
+	}
+	if err := Require(json.RawMessage(`{}`), belt{}); err == nil {
+		t.Error("a target that is not a pointer: no error")
 	}
 }

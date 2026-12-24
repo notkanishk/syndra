@@ -86,3 +86,17 @@ func TestAGroupIsUndoneOnlyWhileItIsStillEmptyAndStillOurs(t *testing.T) {
 		}
 	}
 }
+
+// An account already higher in the range, put there by hand, is read by the
+// number it holds: the new one goes above it. The read selects only the uid,
+// as TrueNAS answers it (the fake honours `select`).
+func TestANewNumberGoesAboveAnAccountAlreadyInTheRange(t *testing.T) {
+	s, m := applyServer(t, `[{"username":"kane","id":30,"uid":250000,"locked":false,"smb":false,"groups":[],"home":"/var/empty"}]`)
+	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-9","email":"zoe@example.edu","desired":{"group":["lab_makers"],"enabled":true}}`)
+	if out := decodeOutcome(t, rr); out.Effect != EffectApplied {
+		t.Fatalf("want applied, got %s (%s)", out.Effect, rr.Body.String())
+	}
+	if c := m.creates[0]; c["uid"] != int64(250001) {
+		t.Fatalf("want uid 250001, above kane's, got %v", c["uid"])
+	}
+}

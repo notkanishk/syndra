@@ -78,10 +78,48 @@ func errorEnvelope(message string) json.RawMessage {
 
 func (f *fakeRPC) Call(method string, timeout int64, params any) (json.RawMessage, error) {
 	raw, err := f.answer(method, timeout, params)
-	if err != nil || f.verbatim {
+	if err != nil {
 		return raw, err
 	}
-	return whole(method, raw), nil
+	if !f.verbatim {
+		raw = whole(method, raw)
+	}
+	return selected(raw, params), nil
+}
+
+// selected keeps only the keys a query's `select` names in each row, as
+// TrueNAS answers it: a select that leaves out a key the reply's type needs
+// fails the strict decode here as it would on the NAS, instead of being
+// filled back in by whole.
+func selected(raw json.RawMessage, params any) json.RawMessage {
+	args, _ := params.([]any)
+	var keep []string
+	for _, a := range args {
+		if opts, ok := a.(map[string]any); ok {
+			keep, _ = opts["select"].([]string)
+		}
+	}
+	var env map[string]any
+	if keep == nil || json.Unmarshal(raw, &env) != nil {
+		return raw
+	}
+	rows, ok := env["result"].([]any)
+	if !ok {
+		return raw
+	}
+	for i, r := range rows {
+		if row, ok := r.(map[string]any); ok {
+			picked := map[string]any{}
+			for _, k := range keep {
+				if v, ok := row[k]; ok {
+					picked[k] = v
+				}
+			}
+			rows[i] = picked
+		}
+	}
+	out, _ := json.Marshal(env)
+	return out
 }
 
 func (f *fakeRPC) answer(method string, _ int64, params any) (json.RawMessage, error) {
@@ -151,7 +189,8 @@ func (f *fakeRPC) answer(method string, _ int64, params any) (json.RawMessage, e
 		// an ordinary empty one, never null, which no NAS sends.
 		return envelope(`{}`), nil
 	}
-	return envelope(`null`), nil
+	// Rows, empty: a bare null is no answer (design-version-check §5).
+	return envelope(`[]`), nil
 }
 
 // zeroOf is the Go zero of every key the types registered for method read

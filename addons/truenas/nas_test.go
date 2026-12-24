@@ -109,7 +109,7 @@ func TestTheTargetsOwnErrorTextNeverLeavesTheClient(t *testing.T) {
 // the least optional thing to notice.
 func TestTheElevatedCallReadsItsRefusalToo(t *testing.T) {
 	c := &recordedRPC{response: recordedRefusalResponse}
-	if err := callOnce(t.Context(), c, "user.delete", []any{1}, nil); !errors.Is(err, ErrTargetRefused) {
+	if err := callOnce(t.Context(), c, "user.delete", []any{1}); !errors.Is(err, ErrTargetRefused) {
 		t.Fatalf("want a refusal, got %v", err)
 	}
 }
