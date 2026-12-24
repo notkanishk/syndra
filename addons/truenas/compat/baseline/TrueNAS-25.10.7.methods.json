@@ -601,7 +601,60 @@
        "items": [
         {
          "type": "object",
-         "additionalProperties": true
+         "title": "NFS4ACE",
+         "additionalProperties": false,
+         "_attrs_order_": [
+          "tag",
+          "id",
+          "type",
+          "perms",
+          "flags"
+         ],
+         "properties": {
+          "tag": {
+           "type": "string",
+           "title": "tag",
+           "_name_": "tag",
+           "_required_": true
+          },
+          "id": {
+           "type": "integer",
+           "title": "id",
+           "_name_": "id",
+           "_required_": true
+          },
+          "type": {
+           "type": "string",
+           "title": "type",
+           "_name_": "type",
+           "_required_": true
+          },
+          "perms": {
+           "type": "object",
+           "title": "perms",
+           "_name_": "perms",
+           "_required_": true,
+           "additionalProperties": {
+            "type": "boolean"
+           }
+          },
+          "flags": {
+           "type": "object",
+           "title": "flags",
+           "_name_": "flags",
+           "_required_": true,
+           "additionalProperties": {
+            "type": "boolean"
+           }
+          }
+         },
+         "required": [
+          "tag",
+          "id",
+          "type",
+          "perms",
+          "flags"
+         ]
         }
        ],
        "title": "acl",

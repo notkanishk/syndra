@@ -75,7 +75,7 @@ func (n *statsNAS) Call(method string, timeout int64, params any) (json.RawMessa
 	limit := opts["limit"].(int)
 	kept = kept[min(off, len(kept)):min(off+limit, len(kept))]
 	b, _ := json.Marshal(kept)
-	return envelope(string(b)), nil
+	return whole(method, envelope(string(b))), nil
 }
 
 // connect is one successful SMB tree connect, as audit.query returns it.

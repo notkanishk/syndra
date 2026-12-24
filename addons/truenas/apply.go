@@ -645,6 +645,10 @@ func (s *server) applyNow(ctx context.Context, w http.ResponseWriter, req ApplyR
 
 	outcome, status, err := s.applyOne(ctx, req)
 	switch {
+	case writeUnsupported(w, err):
+		// A read before the first write failed its decode: nothing was sent,
+		// and it waits for the add-on update without spending an attempt.
+		// A failure after a write never carries one (acted, sendWrite).
 	case errors.Is(err, errStaleFingerprint):
 		// Its own code, because it is its own operator action. Every other
 		// refusal here means "fix something and try again"; this one means
@@ -1430,20 +1434,22 @@ func (s *server) nameGroupsOf(ctx context.Context, account *Subject) error {
 	return nil
 }
 
+// groupMembers is a group with its members, as emptyGroupNamed selects it.
+type groupMembers struct {
+	nasGroup
+	Users []apiID `json:"users"`
+}
+
 // emptyGroupNamed finds a group by name that nobody belongs to, primary or
 // secondary, and is not one of the machine's own, and whose gid is inside this
 // add-on's id range: outside it the group was made by somebody else, and an
 // account created in it would own whatever files carry that gid. It returns the
 // gid, which the account takes as its uid.
 //
-// A named type rather than an inline one: `users` is not in the recorded read
-// (scripts/lib/record-truenas.py selects four fields), so the shape guard has
-// nothing to check it against.
+// `users` is not in the recorded read (scripts/lib/record-truenas.py selects
+// four fields), so the shape guard exempts it (unrecorded); the baseline
+// capture and the strict decode hold it.
 func (s *server) emptyGroupNamed(ctx context.Context, name string) (apiID, int64, bool) {
-	type groupMembers struct {
-		nasGroup
-		Users []apiID `json:"users"`
-	}
 	var groups []groupMembers
 	if err := s.nas.call(ctx, "group.query", []any{
 		[]any{[]any{"group", "=", name}},
@@ -1610,7 +1616,8 @@ func describeHolding(s Subject) string {
 // (here, the personal group). The one rule: after the first write, every
 // failure is "may have acted", a 5xx APPLY_FAILED a person looks at, never an
 // answer Syndra reads as not reached and re-queues by itself. So a later
-// call's "nothing was sent" is dropped (never TARGET_UNREACHABLE), and a 429
+// call's "nothing was sent" is dropped (never TARGET_UNREACHABLE, never
+// TARGET_VERSION_UNSUPPORTED for a read after the write), and a 429
 // from a rate-limited NAS becomes 503. The text is kept, except after a log
 // that could not be written: "it did not send it" would read as "nothing
 // happened", and the earlier write did happen.
@@ -1623,7 +1630,7 @@ func acted(err error) (ApplyOutcome, int, error) {
 	case errors.Is(err, errNotLogged):
 		return ApplyOutcome{}, http.StatusInternalServerError,
 			errors.New("part of this change was already sent to the NAS, then the add-on could not write the rest to its mutation log, so the rest was not sent; check the add-on's log volume, then try again")
-	case errors.Is(err, ErrNotSent):
+	case errors.Is(err, ErrNotSent), errors.As(err, new(*unexpectedReply)):
 		err = errors.New(err.Error())
 	}
 	return ApplyOutcome{}, status, err

@@ -1257,7 +1257,7 @@ func cappedUsers() string {
 		if i > 0 {
 			b.WriteString(",")
 		}
-		fmt.Fprintf(&b, `{"username":"u%d","uid":%d,"locked":false,"smb":true,"groups":[42]}`, i, 4000+i)
+		fmt.Fprintf(&b, `{"username":"u%d","id":%d,"uid":%d,"locked":false,"smb":true,"groups":[42]}`, i, i, 4000+i)
 	}
 	b.WriteString("]")
 	return b.String()
@@ -1275,7 +1275,7 @@ func cappedUsers() string {
 func TestAnApplyFindsAnAccountPastTheListCap(t *testing.T) {
 	// "charlotte" is the row after a capped list: the old whole-list read never saw it.
 	users := strings.TrimSuffix(cappedUsers(), "]") +
-		`,{"username":"charlotte","uid":5500,"locked":false,"smb":true,"groups":[42]}]`
+		`,{"username":"charlotte","id":5500,"uid":5500,"locked":false,"smb":true,"groups":[42]}]`
 
 	t.Run("unbound: a conflict over the existing account, not a second one", func(t *testing.T) {
 		s, rpc := applyServer(t, users)
@@ -1306,8 +1306,8 @@ func TestAnApplyFindsAnAccountPastTheListCap(t *testing.T) {
 // reading back by username. The fake would answer a whole-list read just as
 // happily, so the recorded query is what proves it.
 func TestAReadBackAsksForOneAccount(t *testing.T) {
-	s, rpc := applyServer(t, `[{"username":"charlotte","uid":5500,"locked":false,"smb":true,"groups":[42]},
-		{"username":"brock","uid":5501,"locked":false,"smb":true,"groups":[42]}]`)
+	s, rpc := applyServer(t, `[{"username":"charlotte","id":5500,"uid":5500,"locked":false,"smb":true,"groups":[42]},
+		{"username":"brock","id":5501,"uid":5501,"locked":false,"smb":true,"groups":[42]}]`)
 
 	got, err := s.readBack(t.Context(), "brock")
 	if err != nil || got == nil || got.Username != "brock" {
@@ -1342,7 +1342,7 @@ func TestAReadBackAsksForOneAccount(t *testing.T) {
 func TestATruncatedReadStillConvergesASubjectItFound(t *testing.T) {
 	// Inside the cap, so the read does see them — the flag is set by the list's
 	// length, not by where this row happens to sit.
-	users := `[{"username":"charlotte","uid":5500,"locked":false,"smb":true,"groups":[42]},` +
+	users := `[{"username":"charlotte","id":5500,"uid":5500,"locked":false,"smb":true,"groups":[42]},` +
 		strings.TrimPrefix(cappedUsers(), "[")
 	s, _ := applyServer(t, users)
 	if err := s.store.PutBinding(Binding{SubjectID: "sub-charlotte", Username: "charlotte", UID: 5500, UIDKind: uidKindAccount}); err != nil {

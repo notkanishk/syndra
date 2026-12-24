@@ -9,23 +9,22 @@ import "syndra/addons/truenas/compat"
 // they run before there is a report.
 //
 // Replies are the Go types the call sites decode into, so the relied-on paths
-// are derived from their json tags, never listed. ponytail: a read whose call
-// sites decode only into inline anonymous structs lists none yet; slice 9e
-// names those types and registers them here (design §5).
+// are derived from their json tags, never listed: the same types the strict
+// decode holds every reply to (compat.Require, design §5).
 var deps = map[string]compat.Dep{
-	"alert.list":             {},
+	"alert.list":             {Replies: []any{[]nasAlert{}}},
 	"audit.query":            {Replies: []any{[]auditRow{}}},
-	"filesystem.getacl":      {},
-	"filesystem.listdir":     {},
-	"filesystem.stat":        {},
-	"group.query":            {Replies: []any{[]nasGroup{}}},
-	"pool.dataset.get_quota": {},
-	"pool.dataset.query":     {},
-	"pool.query":             {},
-	"service.query":          {},
-	"sharing.smb.query":      {Replies: []any{[]smbShare{}}},
-	"system.info":            {},
-	"user.query":             {Replies: []any{[]nasUser{}}},
+	"filesystem.getacl":      {Replies: []any{aclRead{}}},
+	"filesystem.listdir":     {Replies: []any{[]dirEntry{}}},
+	"filesystem.stat":        {Replies: []any{fileStat{}}},
+	"group.query":            {Replies: []any{[]nasGroup{}, []gidRow{}, []groupMembers{}}},
+	"pool.dataset.get_quota": {Replies: []any{[]quotaRow{}}},
+	"pool.dataset.query":     {Replies: []any{[]datasetRow{}}},
+	"pool.query":             {Replies: []any{[]nasPool{}}},
+	"service.query":          {Replies: []any{[]nasService{}}},
+	"sharing.smb.query":      {Replies: []any{[]smbShare{}, []smbAuditRow{}}},
+	"system.info":            {Replies: []any{nasSystemInfo{}}},
+	"user.query":             {Replies: []any{[]nasUser{}, []uidRow{}, []memberRow{}}},
 
 	// Writes. Sends is every field any call site sends (apply.go, home.go,
 	// identity.go, operations.go).

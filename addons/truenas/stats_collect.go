@@ -287,9 +287,9 @@ func (s *server) collectSessions(ctx context.Context, now time.Time, snap Snapsh
 			continue
 		}
 		uid, known := uidOf[r.Username]
-		who, id := accountKey(r.Username, uid, known), r.Session
+		who, id := accountKey(r.Username, uid, known), orZero(r.Session)
 		if id == "" {
-			id = r.AuditID // a row with no session is a session of its own
+			id = orZero(r.AuditID) // a row with no session is a session of its own
 		}
 		if k := (session{day, who, share, id}); seen[k] {
 			continue

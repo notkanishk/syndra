@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -338,25 +339,12 @@ func TestDepsNameEveryRead(t *testing.T) {
 	}
 }
 
-// awaiting9e are the reads whose call sites decode only into inline anonymous
-// structs, so nothing of their replies is checked yet. Slice 9e names those
-// types, registers them in deps and empties this list; 9d must not ship
-// before it (tasks.md 9b, 9d).
-var awaiting9e = map[string]bool{
-	"alert.list": true, "filesystem.getacl": true, "filesystem.listdir": true,
-	"filesystem.stat": true, "pool.dataset.get_quota": true, "pool.dataset.query": true,
-	"pool.query": true, "service.query": true, "system.info": true,
-}
-
+// Every read names the types its call sites decode into: those are what the
+// check compares and what the strict decode holds each reply to (design §5).
 func TestEveryReadNamesItsReplies(t *testing.T) {
 	for m, d := range deps {
-		if readMethods[m] && len(d.Replies) == 0 && !awaiting9e[m] {
+		if readMethods[m] && len(d.Replies) == 0 {
 			t.Errorf("%s is read but no reply type is registered", m)
-		}
-	}
-	for m := range awaiting9e {
-		if len(deps[m].Replies) > 0 {
-			t.Errorf("%s registers its replies: take it off awaiting9e", m)
 		}
 	}
 }
@@ -466,5 +454,49 @@ func TestTheCaptureHoldsOnlyWhatTheCheckReads(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Nullability comes from the baseline schema, not from one recorded reply
+// (design §5): a reply type whose field cannot hold a null the schema allows
+// is changed against the capture itself, so TestTheCaptureCheckedAgainstItself
+// IsUnchanged fails for it. The field is one the capture declares nullable.
+func TestAFieldThatCannotHoldANullTheBaselineAllowsIsChanged(t *testing.T) {
+	baselines, err := compat.Baselines()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entry map[string]any
+	if err := json.Unmarshal(baselines[0].Methods["user.query"], &entry); err != nil {
+		t.Fatal(err)
+	}
+	var nullable string
+	visit(entry["returns"], func(m map[string]any) {
+		props, _ := m["properties"].(map[string]any)
+		for _, name := range slices.Sorted(maps.Keys(props)) {
+			visit(props[name], func(p map[string]any) {
+				if p["type"] == "null" && nullable == "" {
+					nullable = name
+				}
+			})
+		}
+	})
+	if nullable == "" {
+		t.Skip("the capture declares no nullable user.query field")
+	}
+	row := func(field reflect.Type) any {
+		return reflect.New(reflect.SliceOf(reflect.StructOf([]reflect.StructField{{
+			Name: "F", Type: field, Tag: reflect.StructTag(`json:"` + nullable + `"`),
+		}}))).Elem().Interface()
+	}
+	check := func(field reflect.Type) compat.Verdict {
+		table := map[string]compat.Dep{"user.query": {Replies: []any{row(field)}}}
+		return checkEdited(t, table, "user.query", func(map[string]any) {})
+	}
+	if v := check(reflect.TypeFor[string]()); v.State != compat.Changed || !strings.Contains(v.Detail, "returns/[]/"+nullable+" null") {
+		t.Errorf("a string for %s: %s (%s), want changed naming its null", nullable, v.State, v.Detail)
+	}
+	if v := check(reflect.TypeFor[*string]()); v.State != compat.Unchanged {
+		t.Errorf("a *string for %s: %s (%s), want unchanged", nullable, v.State, v.Detail)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"iter"
 	"maps"
 	"reflect"
 	"slices"
@@ -137,10 +138,11 @@ func verdict(name string, dep Dep, baselines []Baseline, methods map[string]json
 	return Verdict{Changed, diff(was, now)}
 }
 
-// declared is false when a relied-on path is in no branch of the schema.
+// declared is false when a relied-on path is in no branch of the schema, or
+// holds a null its Go type cannot.
 func declared(p map[string]any) bool {
 	for _, v := range p {
-		if v == notDeclared {
+		if v == notDeclared || v == nullNotHeld {
 			return false
 		}
 	}
@@ -149,7 +151,12 @@ func declared(p map[string]any) bool {
 
 // notDeclared marks a relied-on path no branch of the schema holds: the Go
 // type names something TrueNAS does not declare, which is never unchanged.
-const notDeclared = "not declared"
+// nullNotHeld marks one whose schema allows null where the Go type cannot
+// hold it: the struct and the schema disagree before any NAS is asked.
+const (
+	notDeclared = "not declared"
+	nullNotHeld = "null not held"
+)
 
 // project is the part of one `core.get_methods` entry Syndra relies on (§4.2),
 // as a flat map from path to what is kept there. Its json.Marshal is the
@@ -195,13 +202,18 @@ var (
 // there, then descends the branches that can hold the next step: a slice the
 // array branches, a struct the object branches that declare the field.
 func replies(p map[string]any, path string, nodes []any, t reflect.Type) {
-	t = deref(t)
 	branches := flatten(nodes)
 	if len(branches) == 0 {
 		p[path] = notDeclared
 		return
 	}
 	facts(p, path, branches)
+	if !holdsNull(t) && slices.ContainsFunc(branches, func(b map[string]any) bool { return hasType(b, "null") }) {
+		// The schema allows a null the Go type cannot hold (§5): Require would
+		// refuse the first one TrueNAS sends.
+		p[path+" null"] = nullNotHeld
+	}
+	t = deref(t)
 	if t == rawMessage || reflect.PointerTo(t).Implements(unmarshaler) {
 		return // the type reads the token as it comes
 	}
@@ -219,28 +231,10 @@ func replies(p map[string]any, path string, nodes []any, t reflect.Type) {
 	}
 }
 
-// fields descends a struct's fields as encoding/json reads them: an untagged
-// embedded struct, or pointer to one, promotes its fields; any other field is
-// named by its tag, else by its Go name.
+// fields descends a struct's fields (jsonFields) through the object branches
+// that declare each.
 func fields(p map[string]any, path string, branches []map[string]any, t reflect.Type) {
-	for f := range t.Fields() {
-		tag := f.Tag.Get("json")
-		name, _, _ := strings.Cut(tag, ",")
-		if tag == "-" {
-			continue
-		}
-		if f.Anonymous && name == "" {
-			if et := f.Type; et.Kind() == reflect.Struct || et.Kind() == reflect.Pointer && et.Elem().Kind() == reflect.Struct {
-				fields(p, path, branches, deref(et))
-				continue
-			}
-		}
-		if !f.IsExported() {
-			continue
-		}
-		if name == "" {
-			name = f.Name
-		}
+	for name, f := range jsonFields(t) {
 		var next []any
 		for _, b := range branches {
 			if props, ok := b["properties"].(map[string]any); ok && props[name] != nil {
@@ -248,6 +242,41 @@ func fields(p map[string]any, path string, branches []map[string]any, t reflect.
 			}
 		}
 		replies(p, path+"/"+name, next, f.Type)
+	}
+}
+
+// jsonFields is a struct's fields as encoding/json reads them, by JSON name:
+// an untagged embedded struct, or pointer to one, promotes its fields; any
+// other exported field is named by its tag, else by its Go name. The one
+// answer to "what does this type rely on", for the projection and Require.
+func jsonFields(t reflect.Type) iter.Seq2[string, reflect.StructField] {
+	return func(yield func(string, reflect.StructField) bool) {
+		for f := range t.Fields() {
+			tag := f.Tag.Get("json")
+			name, _, _ := strings.Cut(tag, ",")
+			if tag == "-" {
+				continue
+			}
+			if f.Anonymous && name == "" {
+				if et := f.Type; et.Kind() == reflect.Struct || et.Kind() == reflect.Pointer && et.Elem().Kind() == reflect.Struct {
+					for n, inner := range jsonFields(deref(et)) {
+						if !yield(n, inner) {
+							return
+						}
+					}
+					continue
+				}
+			}
+			if !f.IsExported() {
+				continue
+			}
+			if name == "" {
+				name = f.Name
+			}
+			if !yield(name, f) {
+				return
+			}
+		}
 	}
 }
 
@@ -349,8 +378,7 @@ func unsent(p map[string]any, nodes []any, ptr string, sent []string) {
 			add(p, "accepts"+ptr+" additionalProperties", b["additionalProperties"])
 		}
 		for _, name := range slices.Sorted(maps.Keys(props)) {
-			step := strings.ReplaceAll(strings.ReplaceAll(name, "~", "~0"), "/", "~1")
-			unsent(p, []any{props[name]}, ptr+"/"+step, sent)
+			unsent(p, []any{props[name]}, ptr+"/"+escape(name), sent)
 		}
 	}
 }
@@ -517,7 +545,7 @@ func diff(was, now map[string]any) string {
 	slices.Sort(keys)
 	var out []string
 	for _, k := range keys {
-		if a, b := show(was, k), show(now, k); a != b || b == notDeclared {
+		if a, b := show(was, k), show(now, k); a != b || b == notDeclared || b == nullNotHeld {
 			out = append(out, k+": was "+a+", now "+b)
 		}
 	}

@@ -39,23 +39,30 @@ func (s *server) idRange() (int64, int64) {
 	return floor, ceiling
 }
 
+// uidRow and gidRow are the one field nextIdentity selects of an account and
+// of a group.
+type (
+	uidRow struct {
+		UID int64 `json:"uid"`
+	}
+	gidRow struct {
+		GID int64 `json:"gid"`
+	}
+)
+
 // nextIdentity claims a number free as both a uid and a gid: one number for an
 // account and its personal group, which is what makes "who owns this" readable
 // from either.
 func (s *server) nextIdentity(ctx context.Context) (int64, error) {
 	floor, ceiling := s.idRange()
-	var users []struct {
-		UID int64 `json:"uid"`
-	}
+	var users []uidRow
 	if err := s.nas.call(ctx, "user.query", []any{
 		[]any{[]any{"uid", ">=", floor}, []any{"uid", "<=", ceiling}},
 		map[string]any{"select": []string{"uid"}, "order_by": []string{"-uid"}, "limit": 1},
 	}, &users); err != nil {
 		return 0, fmt.Errorf("read the highest uid in range: %w", err)
 	}
-	var groups []struct {
-		GID int64 `json:"gid"`
-	}
+	var groups []gidRow
 	if err := s.nas.call(ctx, "group.query", []any{
 		[]any{[]any{"gid", ">=", floor}, []any{"gid", "<=", ceiling}},
 		map[string]any{"select": []string{"gid"}, "order_by": []string{"-gid"}, "limit": 1},

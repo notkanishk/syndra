@@ -295,6 +295,22 @@ func (s *server) readGroups(ctx context.Context) ([]nasGroup, error) {
 	return groups, nil
 }
 
+// memberRow is an account's groups, as groupsOf and smbMemberships select
+// them.
+type memberRow struct {
+	// The primary group is its OWN field and is not repeated in `groups`.
+	// Membership through it counts for both audit lists, so leaving it out
+	// would miss an ignore_list naming somebody's primary group and report
+	// them as watched.
+	//
+	// Raw for the same reason `event_data` is: the inner shape of this one
+	// is not in the recorded contract, some releases answer the record and
+	// some the bare id, and a surprise in it must cost this field rather
+	// than the whole read.
+	Group  json.RawMessage `json:"group"`
+	Groups []apiID         `json:"groups"`
+}
+
 // groupsOf names the groups one account belongs to.
 //
 // Names, not ids, because the only caller compares them against an SMB audit
@@ -307,19 +323,7 @@ func (s *server) readGroups(ctx context.Context) ([]nasGroup, error) {
 // and one-at-a-time; cache the group index beside the method list if a caller
 // ever makes this a loop.
 func (s *server) groupsOf(ctx context.Context, username string) (map[string]bool, error) {
-	var accounts []struct {
-		// The primary group is its OWN field and is not repeated in `groups`.
-		// Membership through it counts for both audit lists, so leaving it out
-		// would miss an ignore_list naming somebody's primary group and report
-		// them as watched.
-		//
-		// Raw for the same reason `event_data` is: the inner shape of this one
-		// is not in the recorded contract, some releases answer the record and
-		// some the bare id, and a surprise in it must cost this field rather
-		// than the whole read.
-		Group  json.RawMessage `json:"group"`
-		Groups []apiID         `json:"groups"`
-	}
+	var accounts []memberRow
 	if err := s.nas.call(ctx, "user.query",
 		[]any{[]any{[]any{"username", "=", username}},
 			map[string]any{"select": []string{"group", "groups"}}},
@@ -363,10 +367,7 @@ func memberOfNames(primary json.RawMessage, groups []apiID, names map[string]str
 // to watch to record everyone (shareAudit.recordsEveryone). One user read and
 // one group read.
 func (s *server) smbMemberships(ctx context.Context) ([]map[string]bool, error) {
-	var accounts []struct {
-		Group  json.RawMessage `json:"group"` // as groupsOf reads it
-		Groups []apiID         `json:"groups"`
-	}
+	var accounts []memberRow
 	if err := s.nas.call(ctx, "user.query",
 		[]any{[]any{[]any{"smb", "=", true}, []any{"locked", "=", false}},
 			map[string]any{"select": []string{"group", "groups"}}},
@@ -537,6 +538,9 @@ func lookupRefusal(err error) error {
 	case errors.Is(err, errAmbiguousAccount):
 		detail, next := ambiguityWords()
 		return errors.New(detail + " " + next)
+	case errors.As(err, new(*unexpectedReply)):
+		// Answered in a form the add-on does not know: never "not found".
+		return err
 	default:
 		return errAccountNotFound
 	}

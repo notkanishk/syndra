@@ -244,7 +244,7 @@ func (c memberCount) meters() ([]Meter, error) {
 			continue
 		}
 		m := Meter{Label: sh.Name, Used: used, Unit: "bytes"}
-		// shape-optional: TrueNAS omits `quota` for a uid with no limit set,
+		// TrueNAS omits `quota` for a uid with no limit set (quotaRow),
 		// the common case. 0 is rendered as "no limit set" — see MyStorage.
 		if q := u.Top[c.uid].QuotaBytes; q > 0 {
 			m.Limit = &q

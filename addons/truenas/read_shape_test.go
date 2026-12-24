@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -94,18 +95,17 @@ func loadRecording(t *testing.T) map[string]recordedRead {
 	return out
 }
 
-// decodeSite is one `nas.call(ctx, "method", …, &target)` with an inline struct
-// behind the target.
+// decodeSite is one `nas.call(ctx, "method", …, &target)`: the Go type
+// behind the target, and its fields when that is a struct, inline or named.
 type decodeSite struct {
 	Method string
 	Pos    string
+	Type   string            // the target's declared type, as written
 	Fields map[string]string // json tag -> Go type expression
-	// Optional names the fields marked `shape-optional:` in the source. The
-	// target may legitimately omit these, so their ABSENCE from the recording
-	// proves nothing; if the recording does carry one, its type is still
-	// checked. The marker requires a reason on the same comment, because
-	// "sometimes missing" and "I could not get the guard to pass" look
-	// identical without one.
+	// Optional names the fields tagged `nas:"optional"`, the same tag the
+	// strict decode reads (compat.Require). The target may legitimately omit
+	// these, so their ABSENCE from the recording proves nothing; if the
+	// recording does carry one, its type is still checked.
 	Optional map[string]bool
 }
 
@@ -119,6 +119,23 @@ func findDecodeSites(t *testing.T) []decodeSite {
 		t.Fatalf("parse package: %v", err)
 	}
 
+	// The package's named struct types, so a target declared as one is read
+	// as the struct behind it.
+	named := map[string]*ast.StructType{}
+	for _, pkg := range pkgs {
+		for _, file := range pkg.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if spec, ok := n.(*ast.TypeSpec); ok {
+					if st, ok := spec.Type.(*ast.StructType); ok {
+						named[spec.Name.Name] = st
+					}
+				}
+				return true
+			})
+		}
+	}
+	structBehind := func(expr ast.Expr) *ast.StructType { return structBehindIn(expr, named) }
+
 	var sites []decodeSite
 	for _, pkg := range pkgs {
 		for _, file := range pkg.Files {
@@ -129,12 +146,12 @@ func findDecodeSites(t *testing.T) []decodeSite {
 				}
 				// Source order, so the nearest preceding declaration of a name
 				// is the one in scope at the call.
-				inScope := map[string]*ast.StructType{}
+				inScope := map[string]ast.Expr{}
 				ast.Inspect(fn.Body, func(n ast.Node) bool {
 					if spec, ok := n.(*ast.ValueSpec); ok {
 						for _, name := range spec.Names {
-							if st := structBehind(spec.Type); st != nil {
-								inScope[name.Name] = st
+							if spec.Type != nil {
+								inScope[name.Name] = spec.Type
 							}
 						}
 						return true
@@ -162,19 +179,17 @@ func findDecodeSites(t *testing.T) []decodeSite {
 					if !ok {
 						return true
 					}
-					st, ok := inScope[ident.Name]
+					typ, ok := inScope[ident.Name]
 					if !ok {
-						// Not an inline struct: a string, a map, a named id
-						// type. Nothing with a field shape to disagree about.
 						return true
 					}
-					fields, optional := jsonFields(st)
-					sites = append(sites, decodeSite{
-						Method:   method,
-						Pos:      fset.Position(call.Pos()).String(),
-						Fields:   fields,
-						Optional: optional,
-					})
+					site := decodeSite{Method: method, Pos: fset.Position(call.Pos()).String(), Type: types.ExprString(typ)}
+					if st := structBehind(typ); st != nil {
+						// A string, a map or a named id type has no field shape
+						// to disagree about.
+						site.Fields, site.Optional = jsonFields(st, structBehind)
+					}
+					sites = append(sites, site)
 					return true
 				})
 			}
@@ -183,20 +198,23 @@ func findDecodeSites(t *testing.T) []decodeSite {
 	return sites
 }
 
-// structBehind unwraps `struct{…}` and `[]struct{…}` and nothing else.
-func structBehind(expr ast.Expr) *ast.StructType {
+// structBehindIn unwraps `struct{…}`, a named struct type, and a slice of
+// either, and nothing else.
+func structBehindIn(expr ast.Expr, named map[string]*ast.StructType) *ast.StructType {
 	switch v := expr.(type) {
 	case *ast.StructType:
 		return v
+	case *ast.Ident:
+		return named[v.Name]
 	case *ast.ArrayType:
-		if st, ok := v.Elt.(*ast.StructType); ok {
-			return st
-		}
+		return structBehindIn(v.Elt, named)
+	case *ast.StarExpr:
+		return structBehindIn(v.X, named)
 	}
 	return nil
 }
 
-func jsonFields(st *ast.StructType) (fields map[string]string, optional map[string]bool) {
+func jsonFields(st *ast.StructType, structBehind func(ast.Expr) *ast.StructType) (fields map[string]string, optional map[string]bool) {
 	fields, optional = map[string]string{}, map[string]bool{}
 	for _, f := range st.Fields.List {
 		if f.Tag == nil {
@@ -212,7 +230,7 @@ func jsonFields(st *ast.StructType) (fields map[string]string, optional map[stri
 		// its fields are checked against the recording's own nesting. Recorded
 		// under a dotted name so one flat map still carries both levels.
 		if inner := structBehind(f.Type); inner != nil {
-			innerFields, innerOptional := jsonFields(inner)
+			innerFields, innerOptional := jsonFields(inner, structBehind)
 			for k, v := range innerFields {
 				fields[name+"."+k] = v
 			}
@@ -220,19 +238,8 @@ func jsonFields(st *ast.StructType) (fields map[string]string, optional map[stri
 				optional[name+"."+k] = true
 			}
 		}
-		for _, group := range []*ast.CommentGroup{f.Doc, f.Comment} {
-			if group == nil {
-				continue
-			}
-			for _, c := range group.List {
-				if i := strings.Index(c.Text, "shape-optional:"); i >= 0 {
-					// The reason is mandatory. A bare marker is a silenced
-					// check, which is the thing this guard exists to prevent.
-					if strings.TrimSpace(c.Text[i+len("shape-optional:"):]) != "" {
-						optional[name] = true
-					}
-				}
-			}
+		if reflect.StructTag(strings.Trim(f.Tag.Value, "`")).Get("nas") == "optional" {
+			optional[name] = true
 		}
 	}
 	return fields, optional
@@ -265,7 +272,8 @@ func typeName(expr ast.Expr) string {
 // where looseness is safe — `json.RawMessage` holds anything by construction,
 // and that is how a payload whose shape varies is decoded safely.
 func canHold(goType, jsonType string) bool {
-	if goType == "json.RawMessage" || goType == "any" {
+	// apiID keeps whatever token arrived (subjects.go), as a RawMessage does.
+	if goType == "json.RawMessage" || goType == "any" || goType == "apiID" {
 		return true
 	}
 	for _, jt := range strings.Split(jsonType, "|") {
@@ -318,6 +326,12 @@ func isScalar(goType string) bool {
 	return false
 }
 
+// unrecorded are the fields the recorder does not ask for: the baseline
+// capture holds them (compat_deps.go), and the strict decode refuses a reply
+// without them. group.query's users: scripts/lib/record-truenas.py selects
+// four fields (groupMembers).
+var unrecorded = map[string]bool{"group.query.users": true}
+
 func TestEveryDecodedFieldMatchesWhatTheTargetAnswered(t *testing.T) {
 	recording := loadRecording(t)
 	sites := findDecodeSites(t)
@@ -326,6 +340,9 @@ func TestEveryDecodedFieldMatchesWhatTheTargetAnswered(t *testing.T) {
 	}
 
 	for _, site := range sites {
+		if site.Fields == nil {
+			continue // a string, a map or an id: no field shape
+		}
 		read, recorded := recording[site.Method]
 		if !recorded {
 			t.Errorf("%s decodes %s and the recorder never asks the target about it. "+
@@ -339,14 +356,14 @@ func TestEveryDecodedFieldMatchesWhatTheTargetAnswered(t *testing.T) {
 		for field, goType := range site.Fields {
 			jsonType, present := read.typeOf(field)
 			if !present {
-				if site.Optional[field] {
+				if site.Optional[field] || unrecorded[site.Method+"."+field] {
 					// Marked as one the target may omit, with a reason. Nothing
 					// was observed, so nothing is asserted.
 					continue
 				}
 				t.Errorf("%s decodes %s.%s and the target does not answer with that key "+
-					"(it answers %v). If the target only sometimes sends it, mark the "+
-					"field `shape-optional: <why>` and say which case omits it.",
+					"(it answers %v). If the target only sometimes sends it, tag the "+
+					"field `nas:\"optional\"` and say which case omits it.",
 					site.Pos, site.Method, field, read.keysAt(field))
 				continue
 			}
@@ -356,6 +373,30 @@ func TestEveryDecodedFieldMatchesWhatTheTargetAnswered(t *testing.T) {
 					"which is exactly how activity.get stayed broken for its entire life.",
 					site.Pos, site.Method, field, goType, jsonType)
 			}
+		}
+	}
+}
+
+// Every call site decodes into a type registered for its method in deps, so
+// the version check compares, and the strict decode holds, the very type the
+// code reads (design-version-check §5). An inline struct is never registered:
+// name it. The check's own reads run before there is a report (deps).
+func TestEveryDecodeSitesTypeIsRegistered(t *testing.T) {
+	sites := findDecodeSites(t)
+	if len(sites) == 0 {
+		t.Fatal("no decode sites found — this guard has stopped looking at anything")
+	}
+	own := map[string]bool{"system.version": true, "auth.me": true, "core.get_methods": true}
+	for _, site := range sites {
+		if own[site.Method] {
+			continue
+		}
+		registered := map[string]bool{}
+		for _, r := range deps[site.Method].Replies {
+			registered[strings.ReplaceAll(reflect.TypeOf(r).String(), "main.", "")] = true
+		}
+		if !registered[site.Type] {
+			t.Errorf("%s decodes %s into %s, which deps does not register for it", site.Pos, site.Method, site.Type)
 		}
 	}
 }

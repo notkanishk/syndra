@@ -13,6 +13,8 @@ import (
 	"time"
 
 	truenas "github.com/truenas/api_client_golang/truenas_api"
+
+	"syndra/addons/truenas/compat"
 )
 
 // The TrueNAS session (design §10).
@@ -609,8 +611,15 @@ func (n *NAS) call(ctx context.Context, method string, params any, out any) erro
 
 // sendWrite issues one write. Only server.send calls it, inside server.mutate
 // (TestEveryNASWriteGoesThroughTheSeam).
+//
+// A write's own reply that fails its strict decode is a plain error: the write
+// went out, so it is never answered as "nothing was sent" (unexpectedReply).
 func (n *NAS) sendWrite(ctx context.Context, method string, params any, out any) error {
-	return n.roundTrip(ctx, method, params, out)
+	err := n.roundTrip(ctx, method, params, out)
+	if u := (*unexpectedReply)(nil); errors.As(err, &u) {
+		return errors.New(u.Error())
+	}
+	return err
 }
 
 // readMethods is every NAS method this add-on reads with.
@@ -659,10 +668,49 @@ func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any)
 	if len(result) == 0 {
 		return fmt.Errorf("%s: the target answered with neither a result nor an error", method)
 	}
-	if err := json.Unmarshal(result, out); err != nil {
+	if err := compat.Require(result, out); err != nil {
+		if fe := (*compat.FieldError)(nil); errors.As(err, &fe) {
+			return &unexpectedReply{method: method, field: fe.Field, problem: fe.Problem, verdict: n.verdictOf(method)}
+		}
 		return fmt.Errorf("%s: decode result: %w", method, err)
 	}
 	return nil
+}
+
+// unexpectedReply is a reply that failed its strict decode (compat.Require):
+// TrueNAS answered method in a form this add-on does not know, field naming
+// where (a JSON Pointer, "" for the whole reply). Before anything was sent it
+// is TARGET_VERSION_UNSUPPORTED (writeUnsupported); once a write went out it
+// is not (sendWrite, acted): the write happened (design-version-check §5).
+type unexpectedReply struct {
+	method, field, problem string
+	verdict                compat.State
+}
+
+func (e *unexpectedReply) Error() string {
+	return fmt.Sprintf("%s answered in a form this add-on does not know: %s", e.method,
+		(&compat.FieldError{Field: e.field, Problem: e.problem}).Error())
+}
+
+// orZero is *p, or T's zero for a null: where a reply's null and its zero
+// mean the same to this add-on.
+func orZero[T any](p *T) T {
+	if p == nil {
+		var zero T
+		return zero
+	}
+	return *p
+}
+
+// verdictOf is a method's verdict, for an unexpected reply's details.
+//
+// ponytail: the old gate's whole-version answer (MajorSupported), as
+// versionCheck gives it; slice 9d reads the per-function report instead.
+func (n *NAS) verdictOf(string) compat.State {
+	if supported, _ := n.MajorSupported(); !supported {
+		return compat.Changed
+	}
+	return compat.Unchanged
 }
 
 // invoke is the one place a request frame is written, in line (lineUp)
