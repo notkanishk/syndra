@@ -12,6 +12,7 @@ This file is the single source of the protocol. Agent definitions hold only thei
 | Designer | Fable | `syndra-designer` | Short decision calls: shape, grill, options and prototype, the build spec, the design items in a digest, standing vs local | Reviews, scouts, writes up, waits on a build |
 | Builder | Opus for logic; Sonnet for CSS, copy, docs | `syndra-builder` | One build or one fix round, from a brief, with every gate run once | Taste calls, merging, deploying |
 | Reviewer | Opus | general, read-only brief | Code review; design review (impeccable `critique` A, `audit`, web-design-guidelines, a11y, finish and motion reviewers) | Edits |
+| Final security reviewer | Fable | general, read-only brief | The last security review before a merge to main or a release, and only once the Opus reviews have no P0 or P1 open | Edits; per-slice or first-pass reviews |
 | Collator | Opus | general | Turns the reviews into one ranked digest, and marks what needs design | Edits |
 | Recorder | Sonnet | general or `impeccable-documenter` | Captures, measurements, context briefs, every long write-up (A-NN prose, FINAL, RULES, ADRs, DESIGN.md) | Decisions |
 | Scout | Haiku to find and list; Sonnet to read | general, `Explore` | One fact, in a compact answer | Conclusions |
@@ -52,7 +53,7 @@ Every Agent call sets `model`. Builders run at effort `medium` and reviewers at 
 
 ## Fable, used sparingly
 
-Call the designer only for decisions: shape and grill, options and the spec, one look at the prototype, a digest's design items, and standing vs local. A decision call reads only its digest and the files it names. If a fact is missing, it returns a "Need:" list. (Owner, 21 Nov 2026: "we need to make fable usage more judicial"; "fable only does the designing, decision making".)
+Call the designer only for decisions: shape and grill, options and the spec, one look at the prototype, a digest's design items, and standing vs local. Beyond the designer, Fable runs sensitive architecture decisions and the final security review, after the Opus reviews are green, and nothing else: every other review is Opus. A decision call reads only its digest and the files it names. If a fact is missing, it returns a "Need:" list. (Owner, 21 Nov 2026: "we need to make fable usage more judicial"; "fable only does the designing, decision making".)
 
 ## Shared ground
 
@@ -91,3 +92,4 @@ New features (a new model, Code Mode, a saved workflow script for the build → 
   - Show visual choices ("show me the options visually").
   - The build spec template and this playbook ("make a directive for yourself … transferable … you dont forget … easier to make changes").
 - 2026-11-21 — Builders wait on a completion notice or Monitor, never a `pgrep -f` poll loop (it matches itself; owner found 26 left running: "what are these then, if useless please cleanup").
+- **2026-11-27.** Fable's scope (owner, 26 Nov: "fable is only used for design, decision, and sensitive architecture design decisions"; "final security also goes through fable. but only final after opus gives it a green pass."; for Syndra, 27 Nov: "yes add the fable security row"). Added the final security reviewer.
