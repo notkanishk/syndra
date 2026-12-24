@@ -34,7 +34,7 @@ func TestAConflictIsRaisedAndNeverPlannedOrCalledGone(t *testing.T) {
 	h := &addonReconcileHarness{
 		read:     read,
 		bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "sub-1", Username: "charlotte", AccountID: uid(3001)}},
-		plan: addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true,
+		plan: addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: currentRead().TakenAt,
 			Outcomes: []addons.SubjectOutcome{{Subject: "sub-1", Effect: db.PlanEffectApply}}},
 	}
 	stubAddonReconcile(t, h)
@@ -101,7 +101,7 @@ func TestAConflictTheAddOnStopsReportingIsClosed(t *testing.T) {
 	h := &addonReconcileHarness{
 		read:     currentRead(addons.TargetAccount{Username: "charlotte", AccountID: "3001", Subject: "sub-1"}),
 		bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "sub-1", Username: "charlotte", AccountID: uid(3001)}},
-		plan: addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true,
+		plan: addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: currentRead().TakenAt,
 			Outcomes: []addons.SubjectOutcome{{Subject: "sub-1", Effect: db.PlanEffectNoChange}}},
 	}
 	stubAddonReconcile(t, h)

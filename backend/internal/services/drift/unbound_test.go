@@ -58,7 +58,7 @@ func TestAPassDoesNotQueueASecondRowForABoundSubjectAlreadyWaiting(t *testing.T)
 			{Target: "truenas", SubjectID: "u_new", Username: "booker", AccountID: uid(3002)},
 		},
 		plan: addons.PlanResult{
-			Outcome: addons.OutcomeSucceeded, Current: true,
+			Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: currentRead().TakenAt,
 			Outcomes: []addons.SubjectOutcome{
 				{Subject: "u_waiting", Effect: db.PlanEffectApply},
 				{Subject: "u_new", Effect: db.PlanEffectApply},
@@ -85,7 +85,7 @@ func TestAPassQueuesANewRowWhenTheWaitingOneWantsSomethingElse(t *testing.T) {
 		read:     currentRead(addons.TargetAccount{Username: "charlotte", AccountID: "3001", Subject: "u1"}),
 		bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "u1", Username: "charlotte", AccountID: uid(3001)}},
 		plan: addons.PlanResult{
-			Outcome: addons.OutcomeSucceeded, Current: true,
+			Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: currentRead().TakenAt,
 			Outcomes: []addons.SubjectOutcome{{Subject: "u1", Effect: db.PlanEffectApply}},
 		},
 		waiting:    map[string]bool{"u1": true},

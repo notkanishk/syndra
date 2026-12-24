@@ -461,6 +461,9 @@ type SubjectsResult struct {
 	// RetryAfter is a fresh read refused inside the add-on's cooldown with
 	// nothing to serve (cooldownOf).
 	RetryAfter int
+	// retryAfter is the add-on's Retry-After on any refusal, for Unread (as
+	// ReadReply's): CooledDown reads RetryAfter alone.
+	retryAfter int
 	// Code and Detail are the add-on's own answer to a read it refused (a
 	// problem's `code` and `detail`, RFC 9457 §3.1): STORE_UNREADABLE says the
 	// add-on's records failed while the target may be fine. Detail is the
@@ -522,9 +525,10 @@ func (r SubjectsResult) Halt() (reason, detail string, halted bool) {
 }
 
 // reply is the CallResponse Unread reads, from what a SubjectsResult keeps of
-// it: RetryAfter is set only for a cooldown (cooldownOf).
+// it: RetryAfter is set only for a cooldown (cooldownOf), retryAfter for any
+// refusal the add-on timed.
 func (r SubjectsResult) reply() CallResponse {
-	resp := CallResponse{Outcome: r.Outcome, Status: r.Status, Err: r.Err, Code: r.Code, RetryAfter: r.RetryAfter}
+	resp := CallResponse{Outcome: r.Outcome, Status: r.Status, Err: r.Err, Code: r.Code, RetryAfter: max(r.RetryAfter, r.retryAfter)}
 	if r.RetryAfter > 0 && r.Code == "" {
 		resp.Code = codeFreshReadCooldown
 	}
@@ -650,7 +654,7 @@ func Subjects(ctx context.Context, target string, fresh bool) SubjectsResult {
 		return SubjectsResult{Outcome: OutcomeUnreached, Err: err}
 	}
 
-	out := SubjectsResult{Outcome: resp.Outcome, Status: resp.Status, Err: resp.Err, RetryAfter: cooldownOf(resp)}
+	out := SubjectsResult{Outcome: resp.Outcome, Status: resp.Status, Err: resp.Err, RetryAfter: cooldownOf(resp), retryAfter: resp.RetryAfter}
 	if resp.Outcome != OutcomeSucceeded {
 		out.Code, out.Detail = resp.Code, problemDetail(resp.Body)
 		log.Printf("[ADDON] %s/subjects outcome=%s status=%d err=%v", target, out.Outcome, out.Status, out.Err)

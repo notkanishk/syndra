@@ -144,7 +144,8 @@ func TestTargetHealthCarriesTheWaitingRemovals(t *testing.T) {
 	})
 	held := addons.HealthState{State: addons.StateAnswering, HoldsApply: true}
 	dbGetLogAnchor = func(context.Context, string) (db.LogAnchor, bool, error) { return db.LogAnchor{}, false, nil }
-	addonsHealthOf = func(string) addons.HealthState { return held }
+	monitorReads := 0
+	addonsHealthOf = func(string) addons.HealthState { monitorReads++; return held }
 	for _, answered := range []bool{true, false} {
 		addonsLastHealth = func(string) addons.TargetHealth {
 			if !answered {
@@ -163,7 +164,11 @@ func TestTargetHealthCarriesTheWaitingRemovals(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, "/api/v1/targets/truenas/health", nil)
 			r.SetPathValue("target", "truenas")
 			rr := httptest.NewRecorder()
+			monitorReads = 0
 			handleTargetHealth(rr, r)
+			if monitorReads != 1 {
+				t.Errorf("answered %v: the monitor was read %d times; once, so the count and the health agree", answered, monitorReads)
+			}
 			var body map[string]any
 			if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)

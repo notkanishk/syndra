@@ -61,7 +61,9 @@ const (
 // dated the zero time, is not a reading (design §13.3 "one date"): none, with
 // why, or a fault when the caller has no better word. A current observation is
 // now; any other is the add-on's kept copy, with the stale reason in Syndra's
-// words (common/stale.json: unreachable is the app's outage).
+// words (common/stale.json: unreachable is the app's outage). An unchecked
+// stale is kept whatever `current` says: a reply that claims both breaks the
+// contract, and current cannot vouch for a function the add-on no longer knows.
 func ReadOf(o *Observation, why Why) ReadState {
 	if o == nil || o.TakenAt.IsZero() {
 		if why.Reason == "" {
@@ -70,7 +72,7 @@ func ReadOf(o *Observation, why Why) ReadState {
 		return ReadState{State: ReadNone, Reason: why.Reason, Cause: why.Cause, Detail: why.Detail, RetryAfter: why.RetryAfter}
 	}
 	at := o.TakenAt
-	if o.Current {
+	if o.Current && (o.Stale == nil || o.Stale.Reason != ReasonUnchecked) {
 		return ReadState{State: ReadNow, TakenAt: &at}
 	}
 	kept := ReadState{State: ReadKept, TakenAt: &at, Reason: ReasonCached}

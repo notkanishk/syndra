@@ -52,6 +52,10 @@ type ReadReply struct {
 	// RetryAfter is the add-on refusing a fresh read inside its cooldown with
 	// nothing to serve (cooldownOf): the seconds until it may read the app.
 	RetryAfter int
+	// retryAfter is the add-on's Retry-After on any refusal, for Unread: a
+	// busy app, or an add-on behind its app (TARGET_VERSION_UNSUPPORTED), times
+	// its own wait, and the why carries it through.
+	retryAfter int
 	// Code and Refusal are a refusal's code and what it names (a preview
 	// refused for an unknown item, a limit reached).
 	Code    string
@@ -123,6 +127,7 @@ func (r ReadReply) sent(resp CallResponse, err error) ReadReply {
 		return r
 	}
 	r.Body, r.Outcome, r.Status, r.Err, r.RetryAfter = resp.Body, resp.Outcome, resp.Status, resp.Err, cooldownOf(resp)
+	r.retryAfter = resp.RetryAfter
 	r.Code, r.Refusal, r.NoChange, r.Clock = resp.Code, resp.Refusal, resp.NoChange, resp.Clock
 	return r
 }
@@ -201,7 +206,7 @@ func (r ReadReply) Why() Why { return Unread(r.response()) }
 
 // response is the reply as the CallResponse it came from, for Unread.
 func (r ReadReply) response() CallResponse {
-	return CallResponse{Outcome: r.Outcome, Status: r.Status, Err: r.Err, Code: r.Code, Body: r.Body, RetryAfter: r.RetryAfter}
+	return CallResponse{Outcome: r.Outcome, Status: r.Status, Err: r.Err, Code: r.Code, Body: r.Body, RetryAfter: max(r.RetryAfter, r.retryAfter)}
 }
 
 // answer is the reply's payload: `result`, the one key a read is answered

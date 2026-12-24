@@ -570,6 +570,16 @@ func convergeBound(ctx context.Context, target string, bindings []db.TargetBindi
 	if answer.Outcome != addons.OutcomeSucceeded {
 		return 0, findings, fmt.Errorf("the target could not say what would change: %v", answer.Err)
 	}
+	// A plan is concluded from only when it is current and checked. One read
+	// through a function the add-on's app changed, or answered from its copy,
+	// queues nothing: the dispatch would refuse it, and Pending changes would
+	// hold rows that wait on a moment nobody read (task 9g).
+	if _, err := answer.Read(); err != nil {
+		return 0, findings, fmt.Errorf("the target's plan cannot be concluded from: %w", err)
+	}
+	if !answer.Current {
+		return 0, findings, fmt.Errorf("the target's plan was answered from the add-on's copy, not a live read")
+	}
 
 	queued := 0
 	for _, out := range answer.Outcomes {

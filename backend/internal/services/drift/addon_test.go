@@ -238,7 +238,7 @@ func TestOnlyBoundSubjectsAreConverged(t *testing.T) {
 		),
 		bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "u1", Username: "charlotte", AccountID: uid(3001)}},
 		plan: addons.PlanResult{
-			Outcome: addons.OutcomeSucceeded, Current: true,
+			Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: currentRead().TakenAt,
 			Outcomes: []addons.SubjectOutcome{{Subject: "u1", Effect: db.PlanEffectApply}},
 		},
 	}
@@ -259,6 +259,37 @@ func TestOnlyBoundSubjectsAreConverged(t *testing.T) {
 	}
 }
 
+// A plan nothing may conclude from queues nothing: one read through a
+// function the add-on's app changed (unchecked, whatever `current` says), or
+// one answered from the add-on's copy. The read of /subjects being current is
+// not a licence to act on a plan that is not (task 9g).
+func TestAPlanNothingMayConcludeFromQueuesNothing(t *testing.T) {
+	at := currentRead().TakenAt
+	for name, plan := range map[string]addons.PlanResult{
+		"unchecked":             {Current: false, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}},
+		"current but unchecked": {Current: true, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}},
+		"kept, app unreachable": {Current: false, Stale: &addons.Stale{Reason: "unreachable"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			plan.Outcome, plan.TakenAt = addons.OutcomeSucceeded, at
+			plan.Outcomes = []addons.SubjectOutcome{{Subject: "u1", Effect: db.PlanEffectApply}}
+			h := &addonReconcileHarness{
+				read:     currentRead(addons.TargetAccount{Username: "charlotte", AccountID: "3001", Subject: "u1"}),
+				bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "u1", Username: "charlotte", AccountID: uid(3001)}},
+				plan:     plan,
+			}
+			stubAddonReconcile(t, h)
+			res, _ := ReconcileAddon(context.Background(), "truenas")
+			if len(h.planAsked) != 1 {
+				t.Fatalf("the subject must still be asked about: %+v", h.planAsked)
+			}
+			if res.Queued != 0 || len(h.converged) != 0 {
+				t.Errorf("a plan nothing may conclude from queued %d: %+v", res.Queued, h.converged)
+			}
+		})
+	}
+}
+
 // A blocked outcome is an operator decision — a binding conflict, most often —
 // and queueing a convergence for it would be the sweep inferring exactly the
 // decision it is forbidden from inferring.
@@ -267,7 +298,7 @@ func TestABlockedSubjectIsNotConverged(t *testing.T) {
 		read:     currentRead(addons.TargetAccount{Username: "charlotte", AccountID: "3001", Subject: "u1"}),
 		bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "u1", Username: "charlotte", AccountID: uid(3001)}},
 		plan: addons.PlanResult{
-			Outcome: addons.OutcomeSucceeded, Current: true,
+			Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: currentRead().TakenAt,
 			Outcomes: []addons.SubjectOutcome{{Subject: "u1", Effect: db.PlanEffectBlocked}},
 		},
 	}
@@ -290,7 +321,7 @@ func TestARenamedAccountIsStillRecognisedAsManaged(t *testing.T) {
 		read:     currentRead(addons.TargetAccount{Username: "charlotte-flair", AccountID: "3001", Subject: "u1"}),
 		bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "u1", Username: "charlotte", AccountID: uid(3001)}},
 		plan: addons.PlanResult{
-			Outcome: addons.OutcomeSucceeded, Current: true,
+			Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: currentRead().TakenAt,
 			Outcomes: []addons.SubjectOutcome{{Subject: "u1", Effect: db.PlanEffectNoChange}},
 		},
 	}
@@ -654,7 +685,7 @@ func TestAFastForwardIsStillQueued(t *testing.T) {
 		bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "sub-1", Username: "charlotte", AccountID: uid(3001)}},
 		// The target still holds what it last reported; the desired state moved.
 		bases: baseFor("sub-1", map[string]any{"enabled": false}),
-		plan: addons.PlanResult{Outcome: addons.OutcomeSucceeded, Outcomes: []addons.SubjectOutcome{
+		plan: addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: currentRead().TakenAt, Outcomes: []addons.SubjectOutcome{
 			{Subject: "sub-1", Effect: db.PlanEffectApply},
 		}},
 	}
@@ -769,7 +800,7 @@ func TestABaselessSubjectConvergesAndRaisesNothing(t *testing.T) {
 			Username: "charlotte", AccountID: "3001", Subject: "sub-1", State: state(map[string]any{"enabled": false}),
 		}),
 		bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "sub-1", Username: "charlotte", AccountID: uid(3001)}},
-		plan: addons.PlanResult{Outcome: addons.OutcomeSucceeded, Outcomes: []addons.SubjectOutcome{
+		plan: addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: currentRead().TakenAt, Outcomes: []addons.SubjectOutcome{
 			{Subject: "sub-1", Effect: db.PlanEffectApply},
 		}},
 	}
@@ -796,7 +827,7 @@ func TestAnAddOnThatReportsNoStateStillConverges(t *testing.T) {
 		read:     currentRead(addons.TargetAccount{Username: "charlotte", AccountID: "3001", Subject: "sub-1"}),
 		bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "sub-1", Username: "charlotte", AccountID: uid(3001)}},
 		bases:    baseFor("sub-1", map[string]any{"enabled": true}),
-		plan: addons.PlanResult{Outcome: addons.OutcomeSucceeded, Outcomes: []addons.SubjectOutcome{
+		plan: addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: currentRead().TakenAt, Outcomes: []addons.SubjectOutcome{
 			{Subject: "sub-1", Effect: db.PlanEffectApply},
 		}},
 	}
@@ -1024,7 +1055,7 @@ func TestADepartedPersonsDisableDrainsOnItsOwn(t *testing.T) {
 					read:     currentRead(addons.TargetAccount{Username: "charlotte", AccountID: "3001", Subject: "u1"}),
 					bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "u1", Username: "charlotte", AccountID: uid(3001)}},
 					plan: addons.PlanResult{
-						Outcome: addons.OutcomeSucceeded, Current: true,
+						Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: currentRead().TakenAt,
 						Outcomes: []addons.SubjectOutcome{{Subject: "u1", Effect: db.PlanEffectApply}},
 					},
 				}
@@ -1113,7 +1144,7 @@ func TestAHandEditedLimitIsAFinding(t *testing.T) {
 				}),
 				bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "sub-1", Username: "charlotte", AccountID: uid(3001)}},
 				bases:    baseFor("sub-1", map[string]any{"enabled": true, "home_quota": []string{"5368709120"}}),
-				plan:     addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true},
+				plan:     addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: currentRead().TakenAt},
 			}
 			stubAddonReconcile(t, h)
 			resolveIntent = func(context.Context, string, string) (services.EntitlementSet, error) {
@@ -1151,7 +1182,7 @@ func TestTheLimitIsPlannedUncombined(t *testing.T) {
 		read: currentRead(addons.TargetAccount{Username: "charlotte", AccountID: "3001", Subject: "sub-1",
 			State: state(map[string]any{"enabled": true, "home_quota": []string{"0"}})}),
 		bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "sub-1", Username: "charlotte", AccountID: uid(3001)}},
-		plan:     addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true},
+		plan:     addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: currentRead().TakenAt},
 	}
 	stubAddonReconcile(t, h)
 	resolveIntent = func(context.Context, string, string) (services.EntitlementSet, error) {
@@ -1217,7 +1248,7 @@ func TestTheSweepRequeuesALockWithoutARetiredChannel(t *testing.T) {
 	h := &addonReconcileHarness{
 		read:     currentRead(addons.TargetAccount{Username: "charlotte", AccountID: "3001", Subject: "u1"}),
 		bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "u1", Username: "charlotte", AccountID: uid(3001)}},
-		plan: addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true,
+		plan: addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: currentRead().TakenAt,
 			Outcomes: []addons.SubjectOutcome{{Subject: "u1", Effect: db.PlanEffectApply}}},
 	}
 	stubAddonReconcile(t, h)

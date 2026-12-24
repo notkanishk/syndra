@@ -225,6 +225,17 @@ func ways() []way {
 			return stubServer(t, secret, problem503(code)).URL
 		}})
 	}
+	// The add-on's own version code (design-version-check §7): behind its app,
+	// timed by the add-on. addon_outdated, and its Retry-After goes through.
+	ws = append(ws, way{name: "coded 503 " + addons.CodeTargetVersionUnsupported, reason: addons.ReasonAddonOutdated,
+		serve: func(t *testing.T, secret string) string {
+			return stubServer(t, secret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.Header().Set("Retry-After", "30")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				fmt.Fprintf(w, `{"type":"urn:syndra:addon:error:%[1]s","title":"Not yet","status":503,"code":%[1]q,"retry":"after"}`, addons.CodeTargetVersionUnsupported)
+			})).URL
+		}})
 	return ws
 }
 

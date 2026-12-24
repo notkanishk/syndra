@@ -237,12 +237,17 @@ func TestACohortLargerThanAPlanIsPlannedInChunks(t *testing.T) {
 		for _, s := range req.Subjects {
 			outcomes = append(outcomes, map[string]any{"subject": s.Subject, "effect": "no_change", "detail": "Already."})
 		}
-		taken, stale := "2026-11-10T09:30:00Z", "unreachable"
-		if len(sizes) == 2 {
-			taken, stale = "2026-11-10T09:29:00Z", ReasonUnchecked
+		// A current chunk sends no stale (common/stale.json: present exactly
+		// when current is false). The unchecked chunk comes before an
+		// unreachable one, which must not overwrite it.
+		reply := map[string]any{"outcomes": outcomes, "current": len(sizes) == 1, "taken_at": "2026-11-10T09:30:00Z", "truncated": false}
+		switch len(sizes) {
+		case 2:
+			reply["taken_at"], reply["stale"] = "2026-11-10T09:29:00Z", map[string]any{"reason": ReasonUnchecked}
+		case 3:
+			reply["stale"] = map[string]any{"reason": "unreachable"}
 		}
-		body, _ := json.Marshal(map[string]any{"outcomes": outcomes, "current": len(sizes) != 3, "taken_at": taken, "truncated": false,
-			"stale": map[string]any{"reason": stale}})
+		body, _ := json.Marshal(reply)
 		w.Header()["Date"] = nil // dated as sent (clock_age_test.go has the Date)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(body)

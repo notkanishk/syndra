@@ -57,6 +57,10 @@ func TestReadOfDatesOnlyAReading(t *testing.T) {
 		{"cached", &Observation{TakenAt: at, Stale: &Stale{Reason: "cached"}}, ReadKept, ReasonCached, 0, true},
 		{"busy", &Observation{TakenAt: at, Stale: &Stale{Reason: "busy", RetryAfter: &retry}}, ReadKept, ReasonBusy, 9, true},
 		{"unchecked", &Observation{TakenAt: at, Stale: &Stale{Reason: "unchecked"}}, ReadKept, ReasonUnchecked, 0, true},
+		// A reply that says current and unchecked breaks the contract's
+		// invariant; unchecked wins, because current cannot vouch for a read
+		// through a function the add-on no longer knows.
+		{"current but unchecked", &Observation{TakenAt: at, Current: true, Stale: &Stale{Reason: "unchecked"}}, ReadKept, ReasonUnchecked, 0, true},
 	} {
 		s := ReadOf(tc.o, Why{})
 		if s.State != tc.state || s.Reason != tc.why || s.RetryAfter != tc.retryAfter || (s.TakenAt != nil) != tc.dated {
@@ -108,5 +112,17 @@ func TestAnUncheckedReadIsKeptAndOutdated(t *testing.T) {
 	}
 	if why := s.Why(); why.Reason != ReasonAddonOutdated || why.Detail != "" {
 		t.Fatalf("an unchecked copy is not a reading because the add-on is behind: %+v", why)
+	}
+}
+
+// A plan that says current and carries an unchecked stale is refused: nothing
+// may be concluded from it, whatever `current` claims (task 9g).
+func TestACurrentPlanMarkedUncheckedIsRefused(t *testing.T) {
+	at := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
+	r := PlanResult{Outcome: OutcomeSucceeded, Current: true, TakenAt: at, Stale: &Stale{Reason: ReasonUnchecked}}
+	read, err := r.Read()
+	var nr NotRead
+	if !errors.As(err, &nr) || nr.Why.Reason != ReasonAddonOutdated || read.Reason != ReasonUnchecked {
+		t.Fatalf("want NotRead addon_outdated from a current-but-unchecked plan, got %+v, %v", read, err)
 	}
 }

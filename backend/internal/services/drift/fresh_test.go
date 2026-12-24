@@ -169,6 +169,17 @@ func TestTheInventorySaysHowFreshItsReadIs(t *testing.T) {
 		t.Errorf("a copy is shown, dated by its read and said kept: %+v", res)
 	}
 
+	// Read through a function the add-on's app changed: shown, kept, and
+	// marked unchecked, never concluded from (task 9g).
+	h.read = addons.SubjectsResult{Outcome: addons.OutcomeSucceeded, TakenAt: currentRead().TakenAt,
+		Accounts: []addons.TargetAccount{{Username: "charlotte", AccountID: "3001"}},
+		Stale:    &addons.Stale{Reason: addons.ReasonUnchecked}}
+	res, _ = Inventory(context.Background(), "truenas", false)
+	if res.Halted || res.Read.State != addons.ReadKept || res.Read.Reason != addons.ReasonUnchecked ||
+		res.Read.TakenAt == nil || len(res.Unmanaged) != 1 {
+		t.Errorf("an unchecked read is shown, kept and said unchecked: %+v", res)
+	}
+
 	h.read = addons.SubjectsResult{Outcome: addons.OutcomeUnreached, Status: 429, RetryAfter: 9}
 	_, err := Inventory(context.Background(), "truenas", true)
 	var nr addons.NotRead
