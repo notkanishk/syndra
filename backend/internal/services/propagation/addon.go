@@ -608,6 +608,8 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, intent db.Entitlemen
 	// A plan Read refuses is read through a function the add-on's app
 	// changed: not the mirror, and named apart from it, whatever `current`
 	// says (9g). Read is the one judge of a plan, as the drift sweep asks it.
+	// Unchecked is the only refusal reachable past a succeeded outcome:
+	// planChunk turns a plan with no read time into a failed one.
 	_, unread := answer.Read()
 	switch {
 	case unread != nil:

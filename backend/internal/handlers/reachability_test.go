@@ -186,7 +186,7 @@ func ways() []way {
 			}},
 		{name: "no key", reason: addons.ReasonAddonUnreachable, cause: addons.CauseNoKey, noKey: true,
 			serve: func(t *testing.T, secret string) string { return stubServer(t, secret, http.NotFoundHandler()).URL }},
-		{name: "cooldown, nothing kept", reason: addons.ReasonCooldown, serve: func(t *testing.T, secret string) string {
+		{name: "cooldown, nothing kept", reason: addons.ReasonCooldown, wait: "9", serve: func(t *testing.T, secret string) string {
 			return stubServer(t, secret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/problem+json")
 				w.Header().Set("Retry-After", "9")

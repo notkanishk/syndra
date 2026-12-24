@@ -484,6 +484,8 @@ func (p planHeld) Error() string {
 	return "the target's plan cannot be concluded from: " + p.err.Error()
 }
 
+func (p planHeld) Unwrap() error { return p.err }
+
 // convergeBound asks the target what each managed subject is missing, and queues
 // the convergence for the ones that are.
 //
@@ -594,6 +596,8 @@ func convergeBound(ctx context.Context, target string, bindings []db.TargetBindi
 	// through a function the add-on's app changed, or answered from its copy,
 	// queues nothing: the dispatch would refuse it, and Pending changes would
 	// hold rows that wait on a moment nobody read (task 9g).
+	// Unchecked is the only refusal reachable here: planChunk turns a plan
+	// with no read time into a failed outcome, refused above.
 	if _, err := answer.Read(); err != nil {
 		return 0, findings, planHeld{db.UnreconciledAddonOutdated, err}
 	}

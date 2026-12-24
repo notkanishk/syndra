@@ -268,13 +268,17 @@ func TestAPlanNothingMayConcludeFromQueuesNothing(t *testing.T) {
 	// Each halts in its own word, never findings_unrecorded: unchecked waits
 	// on the add-on being updated, a kept copy on the app (design-version-check
 	// §6.1, SubjectsResult.Halt's words).
+	// A finding that could not be written still wins: the pass lost something
+	// it saw, which is the louder word whatever the plan was.
 	for name, tc := range map[string]struct {
-		plan addons.PlanResult
-		want string
+		plan       addons.PlanResult
+		want       string
+		unrecorded bool
 	}{
-		"unchecked":             {addons.PlanResult{Current: false, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}}, db.UnreconciledAddonOutdated},
-		"current but unchecked": {addons.PlanResult{Current: true, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}}, db.UnreconciledAddonOutdated},
-		"kept, app unreachable": {addons.PlanResult{Current: false, Stale: &addons.Stale{Reason: "unreachable"}}, db.UnreconciledStaleRead},
+		"unchecked":                       {addons.PlanResult{Current: false, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}}, db.UnreconciledAddonOutdated, false},
+		"current but unchecked":           {addons.PlanResult{Current: true, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}}, db.UnreconciledAddonOutdated, false},
+		"kept, app unreachable":           {addons.PlanResult{Current: false, Stale: &addons.Stale{Reason: "unreachable"}}, db.UnreconciledStaleRead, false},
+		"unchecked, a finding unrecorded": {addons.PlanResult{Current: false, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}}, db.UnreconciledFindingsUnrecorded, true},
 	} {
 		plan := tc.plan
 		t.Run(name, func(t *testing.T) {
@@ -285,7 +289,20 @@ func TestAPlanNothingMayConcludeFromQueuesNothing(t *testing.T) {
 				bindings: []db.TargetBinding{{Target: "truenas", SubjectID: "u1", Username: "charlotte", AccountID: uid(3001)}},
 				plan:     plan,
 			}
+			if tc.unrecorded {
+				// A second subject whose finding cannot be written: it is not
+				// planned, so u1 alone still carries the held plan.
+				h.read = currentRead(
+					addons.TargetAccount{Username: "charlotte", AccountID: "3001", Subject: "u1"},
+					addons.TargetAccount{Username: "bayley", AccountID: "3002", Subject: "u2", State: state(map[string]any{"enabled": false})},
+				)
+				h.bindings = append(h.bindings, db.TargetBinding{Target: "truenas", SubjectID: "u2", Username: "bayley", AccountID: uid(3002)})
+				h.bases = baseFor("u2", map[string]any{"enabled": true})
+			}
 			stubAddonReconcile(t, h)
+			if tc.unrecorded {
+				saveMergeFinding = func(context.Context, db.MergeFinding) error { return errors.New("the database went away") }
+			}
 			res, _ := ReconcileAddon(context.Background(), "truenas")
 			if len(h.planAsked) != 1 {
 				t.Fatalf("the subject must still be asked about: %+v", h.planAsked)
