@@ -81,6 +81,9 @@ func TestAWriteWhosePreReadFailsItsDecodeSendsNothing(t *testing.T) {
 		rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu",
 			"desired":{"group":["lab_makers"],"enabled":false}}`)
 		versionUnsupported(t, rr, "user.query", "/0/locked", "unchanged")
+		if !strings.Contains(rr.Body.String(), "so nothing was sent") {
+			t.Errorf("a write held before it went out does not say so: %s", rr.Body.String())
+		}
 		if len(m.updates)+len(m.creates)+m.groupCreates > 0 {
 			t.Errorf("a write was sent: %v", m.fakeRPC.calls)
 		}
@@ -163,18 +166,35 @@ func TestAHealthSourceMissingAReliedOnKeyIsDegraded(t *testing.T) {
 }
 
 // The same reply form, read and written: a read's is held as the add-on being
-// behind its app, a write's is a plain failure, because the write went out
-// (sendWrite).
+// behind its app, a write's is errAnswerUnusable and no longer the unexpected
+// reply, because the write went out (sendWrite). A write answered null is the
+// same, through errNoAnswer.
 func TestOnlyAReadsReplyIsHeldForItsForm(t *testing.T) {
-	n := recordedNAS(`{"jsonrpc":"2.0","id":1,"result":[{}]}`)
+	n := recordedNAS(`{"jsonrpc":"2.0","id":1,"result":"x"}`)
 	var rows []uidRow
 	if err := n.call(t.Context(), "user.query", []any{}, &rows); !errors.As(err, new(*unexpectedReply)) {
 		t.Errorf("a read: %v, want an unexpected reply", err)
 	}
+	if err := n.sendWrite(t.Context(), "user.create", []any{}, &rows); !errors.Is(err, errAnswerUnusable) || errors.As(err, new(*unexpectedReply)) {
+		t.Errorf("a write answered in an unknown form: %v, want errAnswerUnusable and no unexpected reply", err)
+	}
 	var id apiID
 	n = recordedNAS(`{"jsonrpc":"2.0","id":1,"result":null}`)
-	if err := n.sendWrite(t.Context(), "group.create", []any{}, &id); err == nil || errors.As(err, new(*unexpectedReply)) {
-		t.Errorf("a write: %v, want a plain failure", err)
+	if err := n.sendWrite(t.Context(), "group.create", []any{}, &id); !errors.Is(err, errAnswerUnusable) || errors.As(err, new(*unexpectedReply)) {
+		t.Errorf("a write answered null: %v, want errAnswerUnusable", err)
+	}
+}
+
+// A write whose envelope cannot be read went out all the same: it may have
+// landed (createMayHaveLanded), with or without a result wanted.
+func TestAWritesUnreadableEnvelopeMayHaveLanded(t *testing.T) {
+	n := recordedNAS(`[]`)
+	var id apiID
+	if err := n.sendWrite(t.Context(), "group.create", []any{}, &id); !errors.Is(err, errAnswerUnusable) {
+		t.Errorf("a write with a result wanted: %v, want errAnswerUnusable", err)
+	}
+	if err := n.sendWrite(t.Context(), "user.update", []any{}, nil); !errors.Is(err, errAnswerUnusable) {
+		t.Errorf("a write with none wanted: %v, want errAnswerUnusable", err)
 	}
 }
 
@@ -281,5 +301,21 @@ func TestAReadsVersionUnsupportedSaysNothingOfSending(t *testing.T) {
 	s.handleSubjects(rr, httptest.NewRequest(http.MethodGet, "/subjects", nil), nil)
 	if strings.Contains(rr.Body.String(), "nothing was sent") {
 		t.Errorf("a read said it sent nothing: %s", rr.Body.String())
+	}
+}
+
+// The home-root setting sends nothing to the NAS: a check read in an unknown
+// form never says "so nothing was sent", and the setting is not saved.
+func TestAHomeRootCheckReadInAnUnknownFormSaysNothingOfSending(t *testing.T) {
+	f := reachFake()
+	f.answers["pool.dataset.query"] = `[{"name":"tank/main","mountpoint":5}]`
+	s := testServer(t, f)
+	rr := putHomeRootKeyed(t, s, "/mnt/tank/main/home_dir", "op-row-1")
+	versionUnsupported(t, rr, "pool.dataset.query", "/0/mountpoint", "unchanged")
+	if strings.Contains(rr.Body.String(), "nothing was sent") {
+		t.Errorf("the setting said it sent nothing: %s", rr.Body.String())
+	}
+	if root, _ := s.homeRoot(); root != "" {
+		t.Errorf("the setting was saved: %q", root)
 	}
 }

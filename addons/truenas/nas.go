@@ -625,7 +625,8 @@ func (n *NAS) sendWrite(ctx context.Context, method string, params any, out any)
 }
 
 // errNoAnswer is a reply with no result where one was wanted: a bare null,
-// or nothing (design-version-check §5).
+// or nothing (design-version-check §5); or an envelope that could not be read
+// at all, whatever was wanted.
 var errNoAnswer = errors.New("the target answered with neither a result nor an error")
 
 // errAnswerUnusable is a write that was sent and answered in a form this
@@ -663,7 +664,7 @@ func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any)
 
 	result, refusal, err := splitEnvelope(raw)
 	if err != nil {
-		return fmt.Errorf("%s: %w", method, err)
+		return fmt.Errorf("%s: %w: %w", method, errNoAnswer, err)
 	}
 	if refusal != nil {
 		// Checked before `out`, and independently of it. Every mutation on this

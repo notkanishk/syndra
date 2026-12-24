@@ -81,7 +81,9 @@ func TestRequireNamesTheFieldASelfDecodingTypeRefuses(t *testing.T) {
 // and a target that is not a pointer is an error, not a panic.
 func TestRequireRefusesWhatIsNotJSONOrDoesNotFit(t *testing.T) {
 	type belt struct {
-		Defences int8 `json:"defences"`
+		Defences int8    `json:"defences"`
+		Reigns   uint8   `json:"reigns" nas:"optional"`
+		Rating   float32 `json:"rating" nas:"optional"`
 	}
 	var out []belt
 	var fe *FieldError
@@ -90,9 +92,15 @@ func TestRequireRefusesWhatIsNotJSONOrDoesNotFit(t *testing.T) {
 			t.Errorf("%s: %v, want the decoder's error, not a field", reply, err)
 		}
 	}
-	err := Require(json.RawMessage(`[{"defences": 1}, {"defences": 300}]`), &out)
-	if !errors.As(err, &fe) || fe.Field != "/1/defences" || strings.Contains(err.Error(), "300") {
-		t.Errorf("an overflow: %v, want /1/defences named in kind words", err)
+	for _, c := range []struct{ reply, field, value string }{
+		{`[{"defences": 1}, {"defences": 300}]`, "/1/defences", "300"},
+		{`[{"defences": 1, "reigns": 300}]`, "/0/reigns", "300"},
+		{`[{"defences": 1, "rating": 1e39}]`, "/0/rating", "1e39"},
+	} {
+		err := Require(json.RawMessage(c.reply), &out)
+		if !errors.As(err, &fe) || fe.Field != c.field || strings.Contains(err.Error(), c.value) {
+			t.Errorf("an overflow %s: %v, want %s named in kind words", c.reply, err, c.field)
+		}
 	}
 	if err := Require(json.RawMessage(`{}`), belt{}); err == nil {
 		t.Error("a target that is not a pointer: no error")
