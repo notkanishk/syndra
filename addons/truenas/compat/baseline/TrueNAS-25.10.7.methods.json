@@ -3110,8 +3110,16 @@
    ],
    "returns": [
     {
-     "type": "integer",
+     "type": "object",
      "title": "result",
+     "properties": {
+      "id": {
+       "type": "integer",
+       "title": "id",
+       "_name_": "id",
+       "_required_": true
+      }
+     },
      "_name_": "result",
      "_required_": true
     }

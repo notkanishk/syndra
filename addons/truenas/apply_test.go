@@ -245,7 +245,13 @@ func (m *mutatingRPC) Call(method string, timeout int64, params any) (json.RawMe
 				return rows
 			})
 		}
-		return envelope(strconvI(m.nextID)), nil
+		// The account's record, as TrueNAS answers a create
+		// (truenas_observed.json, "user.create returns"), not a bare id.
+		c, _ := args[0].(map[string]any)
+		record, _ := json.Marshal(map[string]any{
+			"id": m.nextID, "uid": m.nextUID, "username": c["username"], "builtin": false, "locked": c["locked"],
+		})
+		return envelope(string(record)), nil
 	}
 	// Already recorded above; the embedded fake records the rest.
 	m.fakeRPC.calls = m.fakeRPC.calls[:len(m.fakeRPC.calls)-1]

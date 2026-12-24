@@ -618,16 +618,19 @@ func (n *NAS) call(ctx context.Context, method string, params any, out any) erro
 // (unexpectedReply), and it may have landed (createAndConverge).
 func (n *NAS) sendWrite(ctx context.Context, method string, params any, out any) error {
 	err := n.roundTrip(ctx, method, params, out)
-	if u := (*unexpectedReply)(nil); errors.As(err, &u) || errors.Is(err, errNoAnswer) {
+	if u := (*unexpectedReply)(nil); errors.As(err, &u) || errors.Is(err, errNoAnswer) || errors.Is(err, errUnreadable) {
 		return fmt.Errorf("%w: %s", errAnswerUnusable, err.Error())
 	}
 	return err
 }
 
 // errNoAnswer is a reply with no result where one was wanted: a bare null,
-// or nothing (design-version-check §5); or an envelope that could not be read
-// at all, whatever was wanted.
+// or nothing (design-version-check §5).
 var errNoAnswer = errors.New("the target answered with neither a result nor an error")
+
+// errUnreadable is an answer whose envelope could not be read at all, whatever
+// was wanted: whether it was a result or a refusal is not known.
+var errUnreadable = errors.New("the target's answer could not be read")
 
 // errAnswerUnusable is a write that was sent and answered in a form this
 // add-on does not know: it may have landed.
@@ -664,7 +667,7 @@ func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any)
 
 	result, refusal, err := splitEnvelope(raw)
 	if err != nil {
-		return fmt.Errorf("%s: %w: %w", method, errNoAnswer, err)
+		return fmt.Errorf("%s: %w: %w", method, errUnreadable, err)
 	}
 	if refusal != nil {
 		// Checked before `out`, and independently of it. Every mutation on this
@@ -809,18 +812,27 @@ func (n *NAS) classify(err error) error {
 type rpcError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
-	// Data carries the middleware's structured complaint. Only the FIELD PATHS
-	// inside it are ever read — see validationFields.
-	Data struct {
-		// Extra is `[["user_create.password", "Password is required", 22], ...]`
-		// on a validation refusal, and something else entirely on anything else,
-		// which is why it is decoded loosely and read defensively.
-		Extra []json.RawMessage `json:"extra"`
-		// Errname is the errno's symbolic name ("ENOENT"). An identifier the
-		// middleware sets from a fixed table, never free text, so it may be
-		// read where the message may not.
-		Errname string `json:"errname"`
-	} `json:"data"`
+	// Data carries the middleware's structured complaint, kept raw and read
+	// one key at a time (dataKey): its form varies with the refusal, and a
+	// refusal in an odd form is still a refusal, never an unreadable answer.
+	// Only the field paths in `extra` and the `errname` are ever read.
+	Data json.RawMessage `json:"data"`
+}
+
+// dataKey decodes Data's key into out, reporting whether it could: a Data
+// that is no object, or a key in another form, reads as absent.
+func (e *rpcError) dataKey(key string, out any) bool {
+	var data map[string]json.RawMessage
+	return json.Unmarshal(e.Data, &data) == nil && data[key] != nil && json.Unmarshal(data[key], out) == nil
+}
+
+// errname is the errno's symbolic name ("ENOENT"). An identifier the
+// middleware sets from a fixed table, never free text, so it may be read
+// where the message may not.
+func (e *rpcError) errname() string {
+	var name string
+	e.dataKey("errname", &name)
+	return name
 }
 
 // validationFields returns the field PATHS a refusal named, and nothing else.
@@ -838,8 +850,12 @@ type rpcError struct {
 // any release, and the add-on reported only the numeric code while the target
 // had been saying `user_create.password: Password is required` all along.
 func (e *rpcError) validationFields() []string {
+	// `extra` is `[["user_create.password", "Password is required", 22], ...]`
+	// on a validation refusal, and something else entirely on anything else.
+	var extra []json.RawMessage
+	e.dataKey("extra", &extra)
 	var out []string
-	for _, raw := range e.Data.Extra {
+	for _, raw := range extra {
 		// Each entry is a positional array whose first element is the path.
 		var entry []json.RawMessage
 		if err := json.Unmarshal(raw, &entry); err != nil || len(entry) == 0 {
@@ -947,7 +963,7 @@ func classifyNASError(err error) error {
 		return ErrTargetUnreachable
 	case rateLimitWording(err.Error()):
 		return ErrRateLimited
-	case answer.Data.Errname == "ENOENT":
+	case answer.errname() == "ENOENT":
 		return ErrNoSuchPath
 	default:
 		return ErrTargetRefused

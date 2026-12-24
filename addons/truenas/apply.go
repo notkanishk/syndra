@@ -1338,8 +1338,8 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 		}
 	}
 
-	var recordID apiID
-	if err := s.send(ctx, who, "user.create", []any{create}, &recordID); err != nil {
+	var answer userCreated
+	if err := s.send(ctx, who, "user.create", []any{create}, &answer); err != nil {
 		return failed(err)
 	}
 	// `user.create` answers with the RECORD key, not the unix uid, and the
@@ -1648,4 +1648,12 @@ func statusFor(err error) int {
 	default:
 		return http.StatusBadGateway
 	}
+}
+
+// userCreated is user.create's answer: the new account's record, not a bare
+// id (truenas_observed.json, "user.create returns"). Only its key is decoded,
+// strictly, which proves the answer is a record this add-on understands; the
+// account itself is read back by name.
+type userCreated struct {
+	ID apiID `json:"id"`
 }

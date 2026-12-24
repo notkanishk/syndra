@@ -198,6 +198,22 @@ func TestAWritesUnreadableEnvelopeMayHaveLanded(t *testing.T) {
 	}
 }
 
+// A refusal with a readable code and message is a refusal, whatever form its
+// data takes: never an unreadable answer, so never "may have landed".
+func TestARefusalWithOddDataIsStillARefusal(t *testing.T) {
+	for _, data := range []string{`{"extra":{"a":1}}`, `"text"`, `{"errname":7}`} {
+		n := recordedNAS(`{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"no","data":` + data + `}}`)
+		var id apiID
+		if err := n.sendWrite(t.Context(), "group.create", []any{}, &id); !errors.Is(err, ErrTargetRefused) || errors.Is(err, errAnswerUnusable) {
+			t.Errorf("data %s: %v, want a refusal", data, err)
+		}
+	}
+	n := recordedNAS(`[]`)
+	if err := n.sendWrite(t.Context(), "user.update", []any{}, nil); err == nil || strings.Contains(err.Error(), errNoAnswer.Error()) {
+		t.Errorf("an unreadable envelope: %v, want its own wording", err)
+	}
+}
+
 // createWithHome is an apply that creates charlotte with a home folder, on a
 // NAS whose filesystem.stat answers in a form the add-on does not know.
 func createWithHome(t *testing.T) (*server, *mutatingRPC) {
@@ -323,6 +339,9 @@ func TestAHomeRootCheckReadInAnUnknownFormSaysNothingOfSending(t *testing.T) {
 // A record id is a number or a string, or null (unknown, known()); anything
 // else is not an id, and handed back to the NAS would be written as one.
 func TestAnAPIIDIsANumberAStringOrNull(t *testing.T) {
+	if err := new(apiID).UnmarshalJSON(nil); err == nil {
+		t.Error("nothing was taken as an id")
+	}
 	for _, in := range []string{`{}`, `[]`, `true`, `false`} {
 		if err := json.Unmarshal([]byte(in), new(apiID)); err == nil {
 			t.Errorf("%s was taken as an id", in)
@@ -335,21 +354,21 @@ func TestAnAPIIDIsANumberAStringOrNull(t *testing.T) {
 	}
 }
 
-// badUserCreate is a NAS whose user.create lands and answers an id that is
-// not one.
+// badUserCreate is a NAS whose user.create lands and answers something that
+// is no record.
 type badUserCreate struct{ *mutatingRPC }
 
 func (n badUserCreate) Call(method string, timeout int64, params any) (json.RawMessage, error) {
 	raw, err := n.mutatingRPC.Call(method, timeout, params)
 	if method == "user.create" && err == nil {
-		return envelope(`{}`), nil
+		return envelope(`true`), nil
 	}
 	return raw, err
 }
 
 // An adopted orphan group is no write of this attempt, so the user.create is
-// its first: answered with an id that is not one, it went out and may have
-// landed, never the code and never "nothing was sent".
+// its first: answered with something that is no record, it went out and may
+// have landed, never the code and never "nothing was sent".
 func TestAUserCreateAnsweredWithANonIDMayHaveLanded(t *testing.T) {
 	s, m := applyServer(t, `[]`)
 	m.refuseGroupCreate = true

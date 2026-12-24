@@ -97,7 +97,7 @@ var errGroupsTruncated = errors.New("the target has more groups than one read re
 type apiID struct{ raw json.RawMessage }
 
 func (i *apiID) UnmarshalJSON(b []byte) error {
-	if c := b[0]; c != '"' && c != 'n' && c != '-' && (c < '0' || c > '9') {
+	if len(b) == 0 || !strings.ContainsRune(`"n-0123456789`, rune(b[0])) {
 		return errors.New("a record id is a number or a string")
 	}
 	i.raw = append(json.RawMessage(nil), b...)
@@ -408,15 +408,13 @@ func primaryGroupID(raw json.RawMessage) (apiID, bool) {
 		}
 		return record.ID, record.ID.known()
 	}
-	// A bare token, and only a scalar one. `apiID` keeps whatever arrived and
-	// never fails to unmarshal, so without this an array or any other surprise
-	// becomes an "id" that matches no group — carried around and compared
-	// against real ones rather than reported as the nothing it is.
-	if trimmed[0] == '[' {
+	// A bare token. `apiID` refuses an array, a bool or any other surprise, so
+	// one is reported as the nothing it is, never carried around as an "id"
+	// that matches no group.
+	var bare apiID
+	if json.Unmarshal(trimmed, &bare) != nil {
 		return apiID{}, false
 	}
-	var bare apiID
-	_ = json.Unmarshal(trimmed, &bare)
 	return bare, bare.known()
 }
 
