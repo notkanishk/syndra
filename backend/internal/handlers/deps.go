@@ -55,6 +55,9 @@ var (
 	svcDrainAddon    = propagation.DrainAddon
 	// propagationBusyHalted says on the target page that its send halted busy.
 	propagationBusyHalted = propagation.BusyHalted
+	// propagationHeldRemovals counts, on the target page, the people whose
+	// removals wait on a version hold.
+	propagationHeldRemovals = propagation.HeldRemovals
 
 	dbCreateAccessRequestOfKind = db.CreateAccessRequestOfKind
 	dbGetAccessRequestByID      = db.GetAccessRequestByID

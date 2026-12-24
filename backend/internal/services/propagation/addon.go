@@ -415,6 +415,16 @@ func BusyHalted(target string) *time.Time {
 	return &run.since
 }
 
+// HeldRemovals is how many people still hold access on target because their
+// removals wait on a version hold (design-version-check §6): zero, and no
+// read, unless the pass halts for the hold now (haltReason, the one rule).
+func HeldRemovals(ctx context.Context, target string) (int, error) {
+	if haltReason(addonState(target)) != addons.ReasonAddonOutdated {
+		return 0, nil
+	}
+	return countRemovals(ctx, target)
+}
+
 // busyHaltWhy is a row's last_error once its target has been busy past
 // busyHaltAfter, the time in the deployment's zone.
 func busyHaltWhy(system string, since time.Time, row models.PendingPropagation) string {

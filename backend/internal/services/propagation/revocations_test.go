@@ -372,3 +372,99 @@ func TestAnUnknownLifecycleHaltsAsReadOnly(t *testing.T) {
 		}
 	}
 }
+
+// A version hold (the add-on's version_check holds apply) halts both passes
+// as addon_outdated before anything is claimed: a revocation queued while
+// held is not sent and spends no attempt, however many passes run, and lands
+// on the first pass after the hold ends (design-version-check §7, slice 9g).
+func TestAVersionHoldWaitsUnsentAndLandsWhenItEnds(t *testing.T) {
+	h := stubAddonDrain(t, addonRow("o1"))
+	held := true
+	t.Cleanup(swap(&addonState, func(string) addons.HealthState {
+		return addons.HealthState{State: addons.StateAnswering, Held: held}
+	}))
+	t.Cleanup(swap(&registeredAddons, func() []addons.Registration { return []addons.Registration{{Target: "truenas"}} }))
+	queued := true
+	claims := 0
+	t.Cleanup(swap(&claimRevocations, func(_ context.Context, target string, _ int) ([]models.PendingPropagation, error) {
+		if target == db.TargetZitadel || !queued {
+			return nil, nil
+		}
+		claims++
+		return []models.PendingPropagation{addonRow("lock-1")}, nil
+	}))
+	sends := 0
+	t.Cleanup(swap(&markSending, func(context.Context, string) error { sends++; return nil }))
+	t.Cleanup(swap(&countPendingFor, func(context.Context, string) (int, error) { return 2, nil }))
+
+	for pass := range 3 {
+		bg, err := DrainRevocations(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		op, err := DrainAddon(context.Background(), "truenas")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bg.Halted || bg.Reason != addons.ReasonAddonOutdated || bg.HaltedTarget != "truenas" {
+			t.Fatalf("pass %d runner: want a halt as addon_outdated naming truenas, got %+v", pass, bg)
+		}
+		if !op.Halted || op.Reason != addons.ReasonAddonOutdated || op.Waiting != 2 {
+			t.Fatalf("pass %d send: want a halt as addon_outdated saying how many wait, got %+v", pass, op)
+		}
+	}
+	if claims != 0 || sends != 0 || len(h.dispatched) != 0 {
+		t.Fatalf("held: nothing claimed, no attempt spent, nothing sent; got %d claims, %d attempts, %d sent", claims, sends, len(h.dispatched))
+	}
+
+	held = false
+	if _, err := DrainRevocations(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if sends != 1 || len(h.applied) != 1 || h.applied[0] != "lock-1" {
+		t.Fatalf("the first pass after the hold sends the revocation once: %d attempts, applied %v", sends, h.applied)
+	}
+}
+
+// The hold is the add-on's answer, so it halts only an answering target: one
+// that is down halts as down. It comes before the maintenance switch, whose
+// next step (make it active) would not send anything either.
+func TestHaltReasonReadsTheVersionHold(t *testing.T) {
+	for _, tc := range []struct {
+		st   addons.HealthState
+		want string
+	}{
+		{addons.HealthState{State: addons.StateAnswering, Held: true}, addons.ReasonAddonOutdated},
+		{addons.HealthState{State: addons.StateAnswering, Held: true, Lifecycle: "draining"}, addons.ReasonAddonOutdated},
+		{addons.HealthState{State: addons.StateAppUnreachable, Held: true}, string(addons.StateAppUnreachable)},
+		{addons.HealthState{State: addons.StateAnswering}, ""},
+	} {
+		if got := haltReason(tc.st); got != tc.want {
+			t.Errorf("haltReason(%+v) = %q, want %q", tc.st, got, tc.want)
+		}
+	}
+}
+
+// The waiting-removals count is asked only while the pass halts for the
+// version hold, and is then the outbox's count (slice 9g).
+func TestHeldRemovalsCountsOnlyWhileTheHoldHalts(t *testing.T) {
+	stubAddonDrain(t)
+	asked := 0
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, target string) (int, error) { asked++; return 3, nil }))
+	for _, tc := range []struct {
+		st   addons.HealthState
+		want int
+	}{
+		{addons.HealthState{State: addons.StateAnswering, Held: true}, 3},
+		{addons.HealthState{State: addons.StateAnswering}, 0},
+		{addons.HealthState{State: addons.StateAnswering, Lifecycle: "read_only"}, 0},
+		{addons.HealthState{State: addons.StateAddonUnreachable, Held: true}, 0},
+	} {
+		asked = 0
+		t.Cleanup(swap(&addonState, func(string) addons.HealthState { return tc.st }))
+		n, err := HeldRemovals(context.Background(), "truenas")
+		if err != nil || n != tc.want || (asked == 1) != (tc.want > 0) {
+			t.Errorf("%+v: got %d (%v), asked %d times, want %d", tc.st, n, err, asked, tc.want)
+		}
+	}
+}

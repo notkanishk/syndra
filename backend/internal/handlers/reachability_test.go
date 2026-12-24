@@ -119,6 +119,9 @@ type way struct {
 	after func(t *testing.T)
 	// skip says why a row is not this way's, by route.
 	skip map[string]string
+	// notKept is the no-copy reason of a row that may not show a kept copy,
+	// when it is not reason itself.
+	notKept string
 }
 
 // downThenUp is an add-on that answers an uncoded 500 until up is called,
@@ -128,7 +131,7 @@ func downThenUp() (serve func(t *testing.T, secret string) string, up func()) {
 	var ok atomic.Bool
 	serve = func(t *testing.T, secret string) string {
 		ok.Store(false)
-		healthy := keptCopiesHandler(t, false)
+		healthy := keptCopiesHandler(t, "")
 		return stubServer(t, secret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !ok.Load() {
 				w.WriteHeader(500)
@@ -163,6 +166,20 @@ func ways() []way {
 			return stubServer(t, secret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) })).URL
 		}},
 		{name: "app down, copy kept", reason: addons.ReasonAppUnreachable, kept: true, serve: keptCopies},
+		// Read now through a function the add-on's app changed: every read
+		// that can carry a copy shows it, dated and marked unchecked; one that
+		// must conclude (the dormant list) answers no copy as addon_outdated
+		// (design-version-check §6.1). Its other paths answer the app down.
+		{name: "unchecked", reason: addons.ReasonUnchecked, notKept: addons.ReasonAddonOutdated, kept: true,
+			serve: func(t *testing.T, secret string) string {
+				return stubServer(t, secret, keptCopiesHandler(t, addons.ReasonUnchecked)).URL
+			},
+			skip: map[string]string{
+				"GET /api/v1/targets/{target}/health":          "/health is the add-on's account of itself, not a read through an app function",
+				"GET /api/v1/targets/{target}/mappable-values": "its schema carries no taken_at, so no stale reason (design-version-check §6.1)",
+				"GET /api/v1/targets/{target}/settings":        "its schema carries no taken_at, so no stale reason (design-version-check §6.1)",
+				"GET /api/v1/targets/{target}/system-health":   "its schema carries no taken_at, so no stale reason (design-version-check §6.1)",
+			}},
 		{name: "no key", reason: addons.ReasonAddonUnreachable, cause: addons.CauseNoKey, noKey: true,
 			serve: func(t *testing.T, secret string) string { return stubServer(t, secret, http.NotFoundHandler()).URL }},
 		{name: "cooldown, nothing kept", reason: addons.ReasonCooldown, serve: func(t *testing.T, secret string) string {
@@ -276,12 +293,18 @@ func TestEveryReadAnswersOneWay(t *testing.T) {
 				case w.kept && row.keeps:
 					// A kept copy: 200, `read` kept, dated by the add-on's taken_at.
 					read := row.readOf(got)
-					if rr.Code != http.StatusOK || read["state"] != addons.ReadKept || read["reason"] != addons.ReasonAppUnreachable {
-						t.Fatalf("a kept copy: want 200 read kept app_unreachable, got %d %s", rr.Code, rr.Body)
+					if rr.Code != http.StatusOK || read["state"] != addons.ReadKept || read["reason"] != w.reason {
+						t.Fatalf("a kept copy: want 200 read kept %s, got %d %s", w.reason, rr.Code, rr.Body)
 					}
 					at, err := time.Parse(time.RFC3339, fmt.Sprint(read["taken_at"]))
 					if err != nil || at.Sub(keptAt).Abs() > 3*time.Second {
 						t.Fatalf("a kept copy is dated by its taken_at %s, got %v", keptAt, read["taken_at"])
+					}
+					// And shown beside Syndra's records: the add-on's member travels with it.
+					if sys := firstSystem(got); sys != nil && len(row.absent) > 0 {
+						if _, ok := sys[row.absent[0]]; !ok {
+							t.Errorf("a kept copy shows the add-on's %s: %s", row.absent[0], rr.Body)
+						}
 					}
 				case row.none:
 					read := row.readOf(got)
@@ -298,6 +321,8 @@ func TestEveryReadAnswersOneWay(t *testing.T) {
 						}
 					}
 					noEmptyValue(t, "", read)
+				case w.notKept != "":
+					assertNotRead(t, rr, got, w.notKept, w.cause)
 				default:
 					assertNotRead(t, rr, got, w.reason, w.cause)
 				}
@@ -307,10 +332,12 @@ func TestEveryReadAnswersOneWay(t *testing.T) {
 }
 
 // assertNotRead is §13.3's no copy: 503, Retry-After, TARGET_NOT_READ in the
-// one envelope with details {reason, cause}, and no data member at all.
+// one envelope with details {reason, cause}, and no data member at all. An
+// outdated add-on is not fixed by waiting, so it has no Retry-After.
 func assertNotRead(t *testing.T, rr *httptest.ResponseRecorder, got map[string]any, reason, cause string) {
 	t.Helper()
-	if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") == "" || got["error"] != codeTargetNotRead {
+	timed := rr.Header().Get("Retry-After") != ""
+	if rr.Code != http.StatusServiceUnavailable || timed == (reason == addons.ReasonAddonOutdated) || got["error"] != codeTargetNotRead {
 		t.Fatalf("no copy: want 503 TARGET_NOT_READ with Retry-After, got %d %q %s", rr.Code, rr.Header().Get("Retry-After"), rr.Body)
 	}
 	details, _ := got["details"].(map[string]any)
@@ -577,12 +604,13 @@ func problem503(code string) http.Handler {
 // answer TARGET_UNREACHABLE.
 func keptCopies(t *testing.T, secret string) string {
 	t.Helper()
-	return stubServer(t, secret, keptCopiesHandler(t, true)).URL
+	return stubServer(t, secret, keptCopiesHandler(t, "unreachable")).URL
 }
 
-// keptCopiesHandler serves the fixtures: as kept copies with the app down
-// (kept), or as read now.
-func keptCopiesHandler(t *testing.T, stale bool) http.Handler {
+// keptCopiesHandler serves the fixtures: as kept copies with the stale reason
+// given (unreachable, the app down; unchecked, read through a function the
+// app changed), or as read now ("").
+func keptCopiesHandler(t *testing.T, stale string) http.Handler {
 	t.Helper()
 	kept := func(name string, inResult bool) []byte {
 		var doc map[string]any
@@ -593,8 +621,8 @@ func keptCopiesHandler(t *testing.T, stale bool) http.Handler {
 		if inResult {
 			r = doc["result"].(map[string]any)
 		}
-		if stale {
-			r["current"], r["taken_at"], r["stale"] = false, keptAt.Format(time.RFC3339), map[string]any{"reason": "unreachable"}
+		if stale != "" {
+			r["current"], r["taken_at"], r["stale"] = false, keptAt.Format(time.RFC3339), map[string]any{"reason": stale}
 		}
 		b, _ := json.Marshal(doc)
 		return b

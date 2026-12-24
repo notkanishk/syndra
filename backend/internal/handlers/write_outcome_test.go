@@ -304,6 +304,9 @@ func TestEveryReasonSaysItsSection13Sentence(t *testing.T) {
 			"Ringside NAS's add-on didn't take this. Read the add-on's log.", "Ringside NAS can't do this right now. Ask makerspace staff."},
 		{"addon_outdated", addons.Why{Reason: addons.ReasonAddonOutdated},
 			"Ringside NAS's add-on doesn't offer this. Update the add-on.", "Ringside NAS can't do this right now. Ask makerspace staff."},
+		{"addon_outdated, functions named", addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update, user.query"},
+			"TrueNAS answers user.update, user.query differently from what Ringside NAS's add-on expects. Nothing was read. Update the add-on.",
+			"Ringside NAS can't do this right now. Ask makerspace staff."},
 		{"cooldown", addons.Why{Reason: addons.ReasonCooldown, RetryAfter: 5},
 			"Ringside NAS was read moments ago. Read it again in 5 s.", "Ringside NAS was read moments ago. Read it again in 5 s."},
 	} {

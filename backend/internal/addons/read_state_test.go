@@ -56,6 +56,7 @@ func TestReadOfDatesOnlyAReading(t *testing.T) {
 		{"cooldown", &Observation{TakenAt: at, Stale: &Stale{Reason: StaleCooldown, RetryAfter: &retry}}, ReadKept, ReasonCooldown, 9, true},
 		{"cached", &Observation{TakenAt: at, Stale: &Stale{Reason: "cached"}}, ReadKept, ReasonCached, 0, true},
 		{"busy", &Observation{TakenAt: at, Stale: &Stale{Reason: "busy", RetryAfter: &retry}}, ReadKept, ReasonBusy, 9, true},
+		{"unchecked", &Observation{TakenAt: at, Stale: &Stale{Reason: "unchecked"}}, ReadKept, ReasonUnchecked, 0, true},
 	} {
 		s := ReadOf(tc.o, Why{})
 		if s.State != tc.state || s.Reason != tc.why || s.RetryAfter != tc.retryAfter || (s.TakenAt != nil) != tc.dated {
@@ -93,5 +94,19 @@ func TestWhyNoManifestNamesAnOpenBreaker(t *testing.T) {
 	got := WhyNoManifest("truenas")
 	if got.Reason != ReasonAddonUnreachable || got.Cause != CauseTimeout || got.RetryAfter < 3500 {
 		t.Fatalf("open breaker: want its opener with the time left, got %+v", got)
+	}
+}
+
+// A read through a function the add-on's app changed is shown, dated, as a
+// kept copy marked unchecked (design-version-check §6.1); asked why it is not
+// a reading, it is addon_outdated, never its note as a function list.
+func TestAnUncheckedReadIsKeptAndOutdated(t *testing.T) {
+	at := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
+	s := ReadOf(&Observation{TakenAt: at, Stale: &Stale{Reason: "unchecked", Note: "TrueNAS changed user.query."}}, Why{})
+	if s.State != ReadKept || s.Reason != ReasonUnchecked || s.TakenAt == nil || s.Detail != "TrueNAS changed user.query." {
+		t.Fatalf("want kept, unchecked, dated, the add-on's note: %+v", s)
+	}
+	if why := s.Why(); why.Reason != ReasonAddonOutdated || why.Detail != "" {
+		t.Fatalf("an unchecked copy is not a reading because the add-on is behind: %+v", why)
 	}
 }

@@ -267,6 +267,13 @@ func handleTargetHealth(w http.ResponseWriter, r *http.Request) {
 	if anchored {
 		merged.LogAnchor = &anchor
 	}
+	// Syndra's own record beside the add-on's account: someone who left still
+	// has access while the version hold stands (design-version-check §6, §9).
+	if n, err := propagationHeldRemovals(r.Context(), target); err != nil {
+		log.Printf("[TARGETS] could not count %s's waiting removals: %v (non-fatal)", target, err)
+	} else {
+		merged.HeldRemovals = n
+	}
 	jsonResponse(w, http.StatusOK, merged)
 }
 
@@ -287,6 +294,9 @@ type targetHealthWithAnchor struct {
 	// Live is a "Check now" answer: the reading above is a live read of the
 	// add-on, and Health and Status are still the monitor's.
 	Live bool `json:"live,omitempty"`
+	// HeldRemovals is how many people's removals wait while the send halts
+	// for the version hold (propagation.HeldRemovals); absent otherwise.
+	HeldRemovals int `json:"held_removals,omitempty"`
 }
 
 func describeTarget(ctx context.Context, reg addons.Registration, transport addons.TransportCredential) targetSummary {

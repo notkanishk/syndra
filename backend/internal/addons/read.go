@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -473,6 +474,10 @@ func (r SubjectsResult) Halt() (reason, detail string, halted bool) {
 	switch {
 	case r.Outdated:
 		return db.UnreconciledAddonOutdated, "", true
+	case r.Outcome == OutcomeSucceeded && r.Stale != nil && r.Stale.Reason == ReasonUnchecked:
+		// Read through a function the app changed: shown, never concluded
+		// from, and waiting does not end it (design-version-check §6.1).
+		return db.UnreconciledAddonOutdated, "", true
 	case r.Outcome == OutcomeSucceeded:
 		return "", "", false
 	}
@@ -801,6 +806,17 @@ type VersionCheck struct {
 	Version   string            `json:"version,omitempty"`
 	Note      string            `json:"note,omitempty"`
 	Functions []VersionFunction `json:"functions"`
+}
+
+// Holds says a function the add-on checked holds op (an operation id, or
+// "apply").
+func (v VersionCheck) Holds(op string) bool {
+	for _, f := range v.Functions {
+		if slices.Contains(f.Holds, op) {
+			return true
+		}
+	}
+	return false
 }
 
 // VersionFunction is one app function the add-on checked.

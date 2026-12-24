@@ -131,3 +131,33 @@ func TestALiveHealthReadSaysItIsLive(t *testing.T) {
 		}
 	}
 }
+
+// The system page's health read carries the waiting-removals count beside the
+// add-on's account while the version hold halts the send (slice 9g), and no
+// member for it otherwise.
+func TestTargetHealthCarriesTheHeldRemovals(t *testing.T) {
+	health, healthOf, anchor, removals := addonsLastHealth, addonsHealthOf, dbGetLogAnchor, propagationHeldRemovals
+	t.Cleanup(func() {
+		addonsLastHealth, addonsHealthOf, dbGetLogAnchor, propagationHeldRemovals = health, healthOf, anchor, removals
+	})
+	dbGetLogAnchor = func(context.Context, string) (db.LogAnchor, bool, error) { return db.LogAnchor{}, false, nil }
+	addonsLastHealth = func(string) addons.TargetHealth {
+		return addons.TargetHealth{Reachable: true, Outcome: addons.OutcomeSucceeded}
+	}
+	addonsHealthOf = func(string) addons.HealthState { return addons.HealthState{State: addons.StateAnswering} }
+	for _, n := range []int{2, 0} {
+		propagationHeldRemovals = func(context.Context, string) (int, error) { return n, nil }
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/targets/truenas/health", nil)
+		r.SetPathValue("target", "truenas")
+		rr := httptest.NewRecorder()
+		handleTargetHealth(rr, r)
+		var body map[string]any
+		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		got, present := body["held_removals"]
+		if (n > 0) != present || (present && got != float64(n)) {
+			t.Errorf("%d waiting: held_removals %v (present %t): %s", n, got, present, rr.Body)
+		}
+	}
+}

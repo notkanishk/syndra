@@ -300,7 +300,10 @@ func unanswered(ctx context.Context, target, reason string) DrainResult {
 // moves them about. The rows wait unsent, no attempt spent, until it is made
 // active. An empty lifecycle is a contract-1 answer and is not a switch. Any
 // other word is read_only, as the add-on reads a state it does not know: the
-// halt reason is one the pages say, never a word of the add-on's own.
+// halt reason is one the pages say, never a word of the add-on's own. An
+// answering target whose version_check holds apply halts as addon_outdated,
+// ahead of the switch: the add-on is behind its app on a function every send
+// needs, so the rows wait unsent until it is updated (design-version-check §7).
 func haltReason(st addons.HealthState) string {
 	switch {
 	case st.State == addons.StateChecking && st.LastMiss != "":
@@ -309,6 +312,8 @@ func haltReason(st addons.HealthState) string {
 		return addons.ReasonAddonUnreachable
 	case !st.Answering():
 		return string(st.State)
+	case st.Held:
+		return addons.ReasonAddonOutdated
 	case st.Lifecycle == "", st.Lifecycle == "active":
 		return ""
 	case st.Lifecycle == "draining":
