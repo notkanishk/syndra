@@ -119,6 +119,12 @@ type way struct {
 	after func(t *testing.T)
 	// skip says why a row is not this way's, by route.
 	skip map[string]string
+	// notKept is the no-copy reason of a row that may not show a kept copy,
+	// when it is not reason itself.
+	notKept string
+	// wait is the add-on's own Retry-After, which every answer carries as
+	// sent, when it set one.
+	wait string
 }
 
 // downThenUp is an add-on that answers an uncoded 500 until up is called,
@@ -128,7 +134,7 @@ func downThenUp() (serve func(t *testing.T, secret string) string, up func()) {
 	var ok atomic.Bool
 	serve = func(t *testing.T, secret string) string {
 		ok.Store(false)
-		healthy := keptCopiesHandler(t, false)
+		healthy := keptCopiesHandler(t, "")
 		return stubServer(t, secret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !ok.Load() {
 				w.WriteHeader(500)
@@ -163,9 +169,24 @@ func ways() []way {
 			return stubServer(t, secret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) })).URL
 		}},
 		{name: "app down, copy kept", reason: addons.ReasonAppUnreachable, kept: true, serve: keptCopies},
+		// Read now through a function the add-on's app changed: every read
+		// that can carry a copy shows it, dated and marked unchecked; one that
+		// must conclude (the dormant list) answers no copy as addon_outdated
+		// (design-version-check §6.1). Its other paths answer the app down.
+		{name: "unchecked", reason: addons.ReasonUnchecked, notKept: addons.ReasonAddonOutdated, kept: true,
+			serve: func(t *testing.T, secret string) string {
+				return stubServer(t, secret, keptCopiesHandler(t, addons.ReasonUnchecked)).URL
+			},
+			skip: map[string]string{
+				"GET /api/v1/targets/{target}/inventory":       "a kept inventory reads bindings from Postgres: drift's TestTheInventorySaysHowFreshItsReadIs",
+				"GET /api/v1/targets/{target}/health":          "/health is the add-on's account of itself, not a read through an app function",
+				"GET /api/v1/targets/{target}/mappable-values": "its schema carries no taken_at, so no stale reason (design-version-check §6.1)",
+				"GET /api/v1/targets/{target}/settings":        "its schema carries no taken_at, so no stale reason (design-version-check §6.1)",
+				"GET /api/v1/targets/{target}/system-health":   "its schema carries no taken_at, so no stale reason (design-version-check §6.1)",
+			}},
 		{name: "no key", reason: addons.ReasonAddonUnreachable, cause: addons.CauseNoKey, noKey: true,
 			serve: func(t *testing.T, secret string) string { return stubServer(t, secret, http.NotFoundHandler()).URL }},
-		{name: "cooldown, nothing kept", reason: addons.ReasonCooldown, serve: func(t *testing.T, secret string) string {
+		{name: "cooldown, nothing kept", reason: addons.ReasonCooldown, wait: "9", serve: func(t *testing.T, secret string) string {
 			return stubServer(t, secret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/problem+json")
 				w.Header().Set("Retry-After", "9")
@@ -207,6 +228,26 @@ func ways() []way {
 			return stubServer(t, secret, problem503(code)).URL
 		}})
 	}
+	// Timed by the add-on: its Retry-After goes through as sent, not Syndra's
+	// probe interval. The add-on's own version code (design-version-check §7)
+	// behind its app, a busy app, the app down, and a read refused.
+	for code, w := range map[string]way{
+		addons.CodeTargetVersionUnsupported: {reason: addons.ReasonAddonOutdated, wait: "30"},
+		"TARGET_BUSY":                       {reason: addons.ReasonBusy, wait: "7"},
+		"TARGET_UNREACHABLE":                {reason: addons.ReasonAppUnreachable, wait: "11"},
+		"TARGET_CHANGED":                    {reason: addons.ReasonReadRefused, wait: "13"},
+	} {
+		w.name = "timed 503 " + code
+		w.serve = func(t *testing.T, secret string) string {
+			return stubServer(t, secret, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				rw.Header().Set("Content-Type", "application/problem+json")
+				rw.Header().Set("Retry-After", w.wait)
+				rw.WriteHeader(http.StatusServiceUnavailable)
+				fmt.Fprintf(rw, `{"type":"urn:syndra:addon:error:%[1]s","title":"Not yet","status":503,"code":%[1]q,"retry":"after"}`, code)
+			})).URL
+		}
+		ws = append(ws, w)
+	}
 	return ws
 }
 
@@ -230,7 +271,7 @@ func TestEveryReadAnswersOneWay(t *testing.T) {
 	for _, w := range ways() {
 		for route, row := range rows {
 			t.Run(w.name+"/"+route, func(t *testing.T) {
-				if w.kept && !row.keeps && row.keptSkip != "" {
+				if w.kept && w.notKept == "" && !row.keeps && row.keptSkip != "" {
 					t.Skip(row.keptSkip)
 				}
 				if why := w.skip[route]; why != "" {
@@ -276,17 +317,26 @@ func TestEveryReadAnswersOneWay(t *testing.T) {
 				case w.kept && row.keeps:
 					// A kept copy: 200, `read` kept, dated by the add-on's taken_at.
 					read := row.readOf(got)
-					if rr.Code != http.StatusOK || read["state"] != addons.ReadKept || read["reason"] != addons.ReasonAppUnreachable {
-						t.Fatalf("a kept copy: want 200 read kept app_unreachable, got %d %s", rr.Code, rr.Body)
+					if rr.Code != http.StatusOK || read["state"] != addons.ReadKept || read["reason"] != w.reason {
+						t.Fatalf("a kept copy: want 200 read kept %s, got %d %s", w.reason, rr.Code, rr.Body)
 					}
 					at, err := time.Parse(time.RFC3339, fmt.Sprint(read["taken_at"]))
 					if err != nil || at.Sub(keptAt).Abs() > 3*time.Second {
 						t.Fatalf("a kept copy is dated by its taken_at %s, got %v", keptAt, read["taken_at"])
 					}
+					// And shown beside Syndra's records: the add-on's member travels with it.
+					if sys := firstSystem(got); sys != nil && len(row.absent) > 0 {
+						if _, ok := sys[row.absent[0]]; !ok {
+							t.Errorf("a kept copy shows the add-on's %s: %s", row.absent[0], rr.Body)
+						}
+					}
 				case row.none:
 					read := row.readOf(got)
 					if rr.Code != http.StatusOK || read["state"] != addons.ReadNone || read["reason"] != w.reason || fmt.Sprint(read["cause"]) != orNil(w.cause) {
 						t.Fatalf("no copy beside Syndra's records: want 200 read none %s/%s, got %d %s", w.reason, w.cause, rr.Code, rr.Body)
+					}
+					if w.wait != "" && fmt.Sprint(read["retry_after"]) != w.wait {
+						t.Errorf("no copy carries the add-on's wait %s, got %v", w.wait, read["retry_after"])
 					}
 					holder := got
 					if sys := firstSystem(got); sys != nil {
@@ -298,20 +348,29 @@ func TestEveryReadAnswersOneWay(t *testing.T) {
 						}
 					}
 					noEmptyValue(t, "", read)
+				case w.notKept != "":
+					// Unchecked: waiting does not end it, so no Retry-After.
+					assertNotRead(t, rr, got, w.notKept, w.cause, false)
 				default:
-					assertNotRead(t, rr, got, w.reason, w.cause)
+					assertNotRead(t, rr, got, w.reason, w.cause, true)
+					if w.wait != "" && rr.Header().Get("Retry-After") != w.wait {
+						t.Errorf("Retry-After is the add-on's %s, got %q", w.wait, rr.Header().Get("Retry-After"))
+					}
 				}
 			})
 		}
 	}
 }
 
-// assertNotRead is §13.3's no copy: 503, Retry-After, TARGET_NOT_READ in the
-// one envelope with details {reason, cause}, and no data member at all.
-func assertNotRead(t *testing.T, rr *httptest.ResponseRecorder, got map[string]any, reason, cause string) {
+// assertNotRead is §13.3's no copy: 503, TARGET_NOT_READ in the one envelope
+// with details {reason, cause}, and no data member at all; Retry-After exactly
+// when timed. Read through a changed function is not ended by waiting, so it
+// is untimed; an add-on's own TARGET_VERSION_UNSUPPORTED (§7) may still carry
+// one, which is why addon_outdated alone does not decide it.
+func assertNotRead(t *testing.T, rr *httptest.ResponseRecorder, got map[string]any, reason, cause string, timed bool) {
 	t.Helper()
-	if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") == "" || got["error"] != codeTargetNotRead {
-		t.Fatalf("no copy: want 503 TARGET_NOT_READ with Retry-After, got %d %q %s", rr.Code, rr.Header().Get("Retry-After"), rr.Body)
+	if rr.Code != http.StatusServiceUnavailable || (rr.Header().Get("Retry-After") != "") != timed || got["error"] != codeTargetNotRead {
+		t.Fatalf("no copy: want 503 TARGET_NOT_READ, Retry-After %v, got %d %q %s", timed, rr.Code, rr.Header().Get("Retry-After"), rr.Body)
 	}
 	details, _ := got["details"].(map[string]any)
 	if details["reason"] != reason || fmt.Sprint(details["cause"]) != orNil(cause) {
@@ -577,12 +636,13 @@ func problem503(code string) http.Handler {
 // answer TARGET_UNREACHABLE.
 func keptCopies(t *testing.T, secret string) string {
 	t.Helper()
-	return stubServer(t, secret, keptCopiesHandler(t, true)).URL
+	return stubServer(t, secret, keptCopiesHandler(t, "unreachable")).URL
 }
 
-// keptCopiesHandler serves the fixtures: as kept copies with the app down
-// (kept), or as read now.
-func keptCopiesHandler(t *testing.T, stale bool) http.Handler {
+// keptCopiesHandler serves the fixtures: as kept copies with the stale reason
+// given (unreachable, the app down; unchecked, read through a function the
+// app changed), or as read now ("").
+func keptCopiesHandler(t *testing.T, stale string) http.Handler {
 	t.Helper()
 	kept := func(name string, inResult bool) []byte {
 		var doc map[string]any
@@ -593,8 +653,8 @@ func keptCopiesHandler(t *testing.T, stale bool) http.Handler {
 		if inResult {
 			r = doc["result"].(map[string]any)
 		}
-		if stale {
-			r["current"], r["taken_at"], r["stale"] = false, keptAt.Format(time.RFC3339), map[string]any{"reason": "unreachable"}
+		if stale != "" {
+			r["current"], r["taken_at"], r["stale"] = false, keptAt.Format(time.RFC3339), map[string]any{"reason": stale}
 		}
 		b, _ := json.Marshal(doc)
 		return b
@@ -603,6 +663,7 @@ func keptCopiesHandler(t *testing.T, stale bool) http.Handler {
 		"/subjects":                  kept("subjects_stale.json", false),
 		"/reach":                     kept("reach.json", false),
 		"/homes":                     kept("homes.json", false),
+		"/plan":                      kept("plan_response.json", false),
 		"/operations/storage.status": kept("operation_response_result.json", true),
 		"/operations/activity.get":   kept("operation_response_activity_result.json", true),
 	}
@@ -700,8 +761,8 @@ func stubRehearsalOverPipe(t *testing.T) {
 	t.Cleanup(func() { svcRehearseEntitlements = orig })
 	svcRehearseEntitlements = func(ctx context.Context, req services.EntitlementRehearsal) (services.EntitlementPlan, error) {
 		answer := addons.Plan(ctx, req.Target, []addons.PlanSubject{{Subject: "u1"}})
-		if answer.Outcome != addons.OutcomeSucceeded {
-			return services.EntitlementPlan{}, fmt.Errorf("%w: %w", services.ErrTargetUnplannable, addons.NotRead{Why: answer.Why})
+		if _, err := answer.Read(); err != nil {
+			return services.EntitlementPlan{}, fmt.Errorf("%w: %w", services.ErrTargetUnplannable, err)
 		}
 		return services.EntitlementPlan{}, fmt.Errorf("a plan was answered on a way that has none")
 	}

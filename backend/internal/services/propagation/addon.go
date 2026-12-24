@@ -415,6 +415,17 @@ func BusyHalted(target string) *time.Time {
 	return &run.since
 }
 
+// WaitingRemovals is how many people still hold access on target because
+// their removals wait on a version hold (design-version-check §6): zero, and
+// no read, unless the pass halts for the hold in st, the monitor's state the
+// caller already read (haltReason, the one rule).
+func WaitingRemovals(ctx context.Context, st addons.HealthState, target string) (int, error) {
+	if haltReason(st) != addons.ReasonAddonOutdated {
+		return 0, nil
+	}
+	return countRemovals(ctx, target)
+}
+
 // busyHaltWhy is a row's last_error once its target has been busy past
 // busyHaltAfter, the time in the deployment's zone.
 func busyHaltWhy(system string, since time.Time, row models.PendingPropagation) string {
@@ -594,7 +605,17 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, intent db.Entitlemen
 	// says so in `truncated`. A fingerprint from either describes something
 	// other than the target's live state, and dispatching against it converges
 	// a subject onto a set computed from a read that could not see them.
+	// A plan Read refuses is read through a function the add-on's app
+	// changed: not the mirror, and named apart from it, whatever `current`
+	// says (9g). Read is the one judge of a plan, as the drift sweep asks it.
+	// Unchecked is the only refusal reachable past a succeeded outcome:
+	// planChunk turns a plan with no read time into a failed one.
+	_, unread := answer.Read()
 	switch {
+	case unread != nil:
+		res.persistErr(intent.OutboxID, "re-read state",
+			fmt.Errorf("the app changed how it answers a function this plan reads; an unchecked fingerprint cannot gate an apply"))
+		return "", true
 	case !answer.Current:
 		res.persistErr(intent.OutboxID, "re-read state",
 			fmt.Errorf("the add-on answered from its mirror; a provisional fingerprint cannot gate an apply"))

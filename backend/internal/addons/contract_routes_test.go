@@ -302,6 +302,12 @@ func TestAnAbsentReplyFieldMakesTheReadUnusable(t *testing.T) {
 			t.Errorf("a plan without %s is current and complete: %+v", key, r)
 		}
 	}
+	// Current and stale at once are two answers about one read, as on
+	// /subjects (staleInvariant): never a live plan.
+	addonServing(t, edit("plan_response.json", func(d map[string]any) { d["stale"] = map[string]any{"reason": "unreachable"} }))
+	if r := plan(); r.Current || !r.Truncated {
+		t.Errorf("a plan saying current with a stale reason is live: %+v", r)
+	}
 	addonServing(t, edit("plan_response.json", func(d map[string]any) { delete(d, "current"); delete(d, "taken_at") }))
 	if r := plan(); r.Outcome == OutcomeSucceeded {
 		t.Errorf("a plan that is neither current nor dated was issued: %+v", r)

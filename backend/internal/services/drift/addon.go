@@ -3,6 +3,7 @@ package drift
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -346,6 +347,7 @@ func reconcileAddon(ctx context.Context, target string, patient bool) (AddonReco
 	res.Findings = findings
 
 	reason := ""
+	var held planHeld
 	switch {
 	case unrecorded > 0:
 		// A pass that could not write down what it found has not reconciled the
@@ -355,6 +357,12 @@ func reconcileAddon(ctx context.Context, target string, patient bool) (AddonReco
 		// surface reported a clean pass over findings nobody would ever see.
 		log.Printf("[ADDON-RECONCILE] %s: %d finding(s) could not be recorded", target, unrecorded)
 		reason = db.UnreconciledFindingsUnrecorded
+	case errors.As(convergeErr, &held):
+		// A plan nothing may be concluded from halts in its own word, as a
+		// /subjects read that cannot be does (Halt): not findings unrecorded,
+		// which would send the operator after a write that never failed.
+		log.Printf("[ADDON-RECONCILE] %s: %v", target, convergeErr)
+		reason = held.reason
 	case convergeErr != nil:
 		// The picture is current and the record of it is not. Same operator
 		// consequence as any other unrecorded finding: the surface understates
@@ -464,6 +472,20 @@ func unmanaged(accounts []addons.TargetAccount) []UnmanagedAccount {
 	return out
 }
 
+// planHeld is a plan answered and not concluded from (task 9g), with the
+// reconciliation word the pass halts in: addon_outdated for one read through
+// a function the add-on's app changed, read_stale for the add-on's copy.
+type planHeld struct {
+	reason string
+	err    error
+}
+
+func (p planHeld) Error() string {
+	return "the target's plan cannot be concluded from: " + p.err.Error()
+}
+
+func (p planHeld) Unwrap() error { return p.err }
+
 // convergeBound asks the target what each managed subject is missing, and queues
 // the convergence for the ones that are.
 //
@@ -569,6 +591,18 @@ func convergeBound(ctx context.Context, target string, bindings []db.TargetBindi
 	answer := addonPlan(ctx, target, subjects)
 	if answer.Outcome != addons.OutcomeSucceeded {
 		return 0, findings, fmt.Errorf("the target could not say what would change: %v", answer.Err)
+	}
+	// A plan is concluded from only when it is current and checked. One read
+	// through a function the add-on's app changed, or answered from its copy,
+	// queues nothing: the dispatch would refuse it, and Pending changes would
+	// hold rows that wait on a moment nobody read (task 9g).
+	// Unchecked is the only refusal reachable here: planChunk turns a plan
+	// with no read time into a failed outcome, refused above.
+	if _, err := answer.Read(); err != nil {
+		return 0, findings, planHeld{db.UnreconciledAddonOutdated, err}
+	}
+	if !answer.Current {
+		return 0, findings, planHeld{db.UnreconciledStaleRead, errors.New("the target's plan was answered from the add-on's copy, not a live read")}
 	}
 
 	queued := 0

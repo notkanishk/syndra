@@ -279,3 +279,31 @@ func TestAMissNamesOnlyThePipesCause(t *testing.T) {
 		t.Fatalf("missOf dropped the pipe's cause: %s", cause)
 	}
 }
+
+// The monitor keeps what the last answer's version_check holds: a function
+// whose holds name apply holds the send (design-version-check §7); one that
+// holds only an operation does not, and the next answer with nothing held
+// ends the hold.
+func TestTheMonitorKeepsAVersionHoldOnApply(t *testing.T) {
+	held := func(holds ...string) TargetHealth {
+		h := probeOK
+		h.VersionCheck = VersionCheck{State: "changed", Functions: []VersionFunction{
+			{Name: "user.query", Effect: "read", Verdict: "unchanged"},
+			{Name: "user.update", Effect: "write", Verdict: "changed", Holds: holds},
+		}}
+		return h
+	}
+	m := newHealthMonitor()
+	observeSeq(m, "truenas", t0, held("password.set"))
+	if m.state("truenas", t0).HoldsApply {
+		t.Fatal("a hold on an operation alone does not hold the send")
+	}
+	observeSeq(m, "truenas", t0, held("apply", "password.set"), probeNoAns)
+	if st := m.state("truenas", t0); !st.HoldsApply || !st.Answering() {
+		t.Fatalf("a function holding apply holds the send, through a single miss: %+v", st)
+	}
+	m.observe("truenas", probeOK, t0.Add(time.Minute))
+	if m.state("truenas", t0).HoldsApply {
+		t.Fatal("an answer with nothing held ends the hold")
+	}
+}

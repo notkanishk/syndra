@@ -16,13 +16,13 @@ import (
 
 	"syndra/internal/addons"
 	"syndra/internal/db"
+	"syndra/internal/models"
 )
 
-// Live, against a throwaway _test database (SYNDRA_TEST_DATABASE_URL): a
-// drain into an outage, with the real claim, stamp and defer, leaves the row with no attempt spent and the background
-// drain's (ClaimDueRetries) once due. The unit tests stub the defer; this is
-// the one that would have seen a release with no not_before.
-func TestAnOutageLeavesTheRowToTheBackgroundDrainLive(t *testing.T) {
+// liveOutbox points db.PG at the throwaway _test database
+// (SYNDRA_TEST_DATABASE_URL), migrated, holding the live-db lock for the test.
+func liveOutbox(t *testing.T) (*pgxpool.Pool, context.Context) {
+	t.Helper()
 	dsn := os.Getenv("SYNDRA_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("SYNDRA_TEST_DATABASE_URL is not set; live-database tests skipped")
@@ -67,6 +67,15 @@ func TestAnOutageLeavesTheRowToTheBackgroundDrainLive(t *testing.T) {
 	if err := m.Up(); err != nil && !errors.Is(err, migrate.ErrNoChange) {
 		t.Fatalf("migrate: %v", err)
 	}
+	return pool, ctx
+}
+
+// Live, against a throwaway _test database (SYNDRA_TEST_DATABASE_URL): a
+// drain into an outage, with the real claim, stamp and defer, leaves the row with no attempt spent and the background
+// drain's (ClaimDueRetries) once due. The unit tests stub the defer; this is
+// the one that would have seen a release with no not_before.
+func TestAnOutageLeavesTheRowToTheBackgroundDrainLive(t *testing.T) {
+	pool, ctx := liveOutbox(t)
 
 	// A target of its own, so the real claim takes this row and nothing else.
 	const target = "defer-live"
@@ -118,4 +127,63 @@ func TestAnOutageLeavesTheRowToTheBackgroundDrainLive(t *testing.T) {
 		}
 	}
 	t.Fatalf("the background drain must claim the deferred row once due, got %d rows", len(got))
+}
+
+// Live: a revocation queued while a version hold halts the send spends no
+// attempt and gets no backoff across passes, and the first pass after the
+// hold ends claims it (design-version-check §7, slice 9g).
+func TestAVersionHoldSpendsNoAttemptLive(t *testing.T) {
+	pool, ctx := liveOutbox(t)
+	const target = "hold-live"
+	if _, err := pool.Exec(ctx, `INSERT INTO targets (target) VALUES ($1) ON CONFLICT DO NOTHING`, target); err != nil {
+		t.Fatalf("seed target: %v", err)
+	}
+	var id string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO propagation_outbox (op_type, user_id, payload_json, idempotency_key, initiated_by, source, target, withdraws_only)
+		VALUES ('apply', 'the-undertaker', '{}', gen_random_uuid(), 'tester', 'direct', $1, true) RETURNING id`,
+		target).Scan(&id); err != nil {
+		t.Fatalf("seed row: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM propagation_outbox WHERE target = $1`, target)
+		_, _ = pool.Exec(ctx, `DELETE FROM targets WHERE target = $1`, target)
+	})
+
+	h := stubAddonDrain(t)
+	t.Cleanup(swap(&registeredAddons, func() []addons.Registration { return []addons.Registration{{Target: target}} }))
+	// The real claim for this target alone: the Zitadel leg must not take
+	// another test's rows.
+	t.Cleanup(swap(&claimRevocations, func(ctx context.Context, tg string, n int) ([]models.PendingPropagation, error) {
+		if tg != target {
+			return nil, nil
+		}
+		return db.ClaimPendingRevocations(ctx, tg, n)
+	}))
+	t.Cleanup(swap(&countPendingFor, db.CountPendingForTarget))
+	t.Cleanup(swap(&markSending, db.MarkPropagationSending))
+	t.Cleanup(swap(&addonState, func(string) addons.HealthState {
+		return addons.HealthState{State: addons.StateAnswering, HoldsApply: true}
+	}))
+	for range 3 {
+		if res, err := DrainRevocations(ctx); err != nil || res.Reason != addons.ReasonAddonOutdated {
+			t.Fatalf("runner: %+v %v", res, err)
+		}
+		if res, err := DrainAddon(ctx, target); err != nil || res.Reason != addons.ReasonAddonOutdated || res.Waiting != 1 {
+			t.Fatalf("send: %+v %v", res, err)
+		}
+	}
+	var attempts int
+	var deferred bool
+	if err := pool.QueryRow(ctx, `SELECT attempts, not_before IS NOT NULL FROM propagation_outbox
+		WHERE id = $1 AND status = 'pending'`, id).Scan(&attempts, &deferred); err != nil {
+		t.Fatalf("the row must still be pending: %v", err)
+	}
+	if attempts != 0 || deferred || len(h.dispatched) != 0 {
+		t.Fatalf("held: attempts %d, deferred %t, sent %d; want none", attempts, deferred, len(h.dispatched))
+	}
+	got, err := db.ClaimPendingRevocations(ctx, target, 100)
+	if err != nil || len(got) != 1 || got[0].ID != id {
+		t.Fatalf("the first pass after the hold claims the revocation: %v %v", got, err)
+	}
 }

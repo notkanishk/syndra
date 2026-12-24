@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -133,16 +134,34 @@ type PlanResult struct {
 	// Truncated says the read hit the add-on's cap. The add-on already blocks
 	// the outcomes that would have concluded an absence from it; this is carried
 	// so the surface can say why a cohort came back mostly blocked.
-	Truncated bool    `json:"truncated"`
-	Outcome   Outcome `json:"-"`
-	Status    int     `json:"-"`
-	Err       error   `json:"-"`
+	Truncated bool `json:"truncated"`
+	// Stale is why the plan is not current, as the add-on said it; nil when
+	// it is.
+	Stale   *Stale  `json:"-"`
+	Outcome Outcome `json:"-"`
+	Status  int     `json:"-"`
+	Err     error   `json:"-"`
 	// LifecycleRefusal is the add-on declining while draining or read-only. A
 	// plan is a read and is not gated by lifecycle state on this add-on, so it
 	// is carried for completeness rather than expected.
 	LifecycleRefusal bool `json:"-"`
 	// Why is Unread of a plan that is not one: who is down, and why.
 	Why Why `json:"-"`
+}
+
+// Read is the plan's `read`, or NotRead when no plan may be issued from it:
+// none was answered (the add-on's why), or it was read through a function the
+// add-on's app changed, shown and never concluded from (addon_outdated,
+// design-version-check §6.1, task 9g).
+func (r PlanResult) Read() (ReadState, error) {
+	if r.Outcome != OutcomeSucceeded {
+		return ReadOf(nil, r.Why), NotRead{Why: r.Why}
+	}
+	read := ReadOf(&Observation{TakenAt: r.TakenAt, Current: r.Current, Stale: r.Stale}, Why{})
+	if read.State == ReadNone || read.Reason == ReasonUnchecked {
+		return read, NotRead{Why: read.Why()}
+	}
+	return read, nil
 }
 
 // planEnvelope is the wire body. There is no acknowledgement on it: contract 2
@@ -171,6 +190,7 @@ type planWire struct {
 	Current   *bool   `json:"current"`
 	TakenAt   *string `json:"taken_at"`
 	Truncated *bool   `json:"truncated"`
+	Stale     *Stale  `json:"stale"`
 }
 
 // clockSkew is how far ahead of this backend's clock an add-on's taken_at may
@@ -293,6 +313,11 @@ func Plan(ctx context.Context, target string, subjects []PlanSubject) PlanResult
 		out.Outcomes = append(out.Outcomes, part.Outcomes...)
 		out.Current = out.Current && part.Current
 		out.Truncated = out.Truncated || part.Truncated
+		// Unchecked wins: one chunk read through a changed function makes the
+		// whole plan one.
+		if part.Stale != nil && (out.Stale == nil || part.Stale.Reason == ReasonUnchecked) {
+			out.Stale = part.Stale
+		}
 		if part.TakenAt.Before(out.TakenAt) {
 			out.TakenAt = part.TakenAt
 		}
@@ -330,6 +355,12 @@ func planChunk(ctx context.Context, a *Addon, target string, subjects []PlanSubj
 		}
 		out.Current = decoded.Current != nil && *decoded.Current
 		out.Truncated = decoded.Truncated == nil || *decoded.Truncated
+		out.Stale = decoded.Stale
+		if err := staleInvariant(resp.Body); err != nil {
+			// Two answers about one read, as on /subjects: never a live plan.
+			log.Printf("[ADDON] %s/plan: %v; the plan is not current", target, err)
+			out.Current, out.Truncated = false, true
+		}
 		for _, o := range decoded.Outcomes {
 			if o.Effect == nil {
 				out.Outcome, out.Err = OutcomeIndeterminate, fmt.Errorf("addon %s: a plan outcome for %s names no effect", target, o.Subject)
@@ -432,8 +463,8 @@ type SubjectsResult struct {
 	// Stale is why the read is not current, as the add-on said it (present
 	// exactly when Current is false on a reply that kept the invariant).
 	Stale *Stale
-	// RetryAfter is a fresh read refused inside the add-on's cooldown with
-	// nothing to serve (cooldownOf).
+	// RetryAfter is the add-on's Retry-After on a refusal, as sent (as
+	// ReadReply's); CooledDown reads it with Code through Unread.
 	RetryAfter int
 	// Code and Detail are the add-on's own answer to a read it refused (a
 	// problem's `code` and `detail`, RFC 9457 §3.1): STORE_UNREADABLE says the
@@ -473,6 +504,10 @@ func (r SubjectsResult) Halt() (reason, detail string, halted bool) {
 	switch {
 	case r.Outdated:
 		return db.UnreconciledAddonOutdated, "", true
+	case r.Outcome == OutcomeSucceeded && r.Stale != nil && r.Stale.Reason == ReasonUnchecked:
+		// Read through a function the app changed: shown, never concluded
+		// from, and waiting does not end it (design-version-check §6.1).
+		return db.UnreconciledAddonOutdated, "", true
 	case r.Outcome == OutcomeSucceeded:
 		return "", "", false
 	}
@@ -492,13 +527,9 @@ func (r SubjectsResult) Halt() (reason, detail string, halted bool) {
 }
 
 // reply is the CallResponse Unread reads, from what a SubjectsResult keeps of
-// it: RetryAfter is set only for a cooldown (cooldownOf).
+// it.
 func (r SubjectsResult) reply() CallResponse {
-	resp := CallResponse{Outcome: r.Outcome, Status: r.Status, Err: r.Err, Code: r.Code, RetryAfter: r.RetryAfter}
-	if r.RetryAfter > 0 && r.Code == "" {
-		resp.Code = codeFreshReadCooldown
-	}
-	return resp
+	return CallResponse{Outcome: r.Outcome, Status: r.Status, Err: r.Err, Code: r.Code, RetryAfter: r.RetryAfter}
 }
 
 // Read is this read's `read` (design §13.3): an outdated add-on has nothing
@@ -561,8 +592,8 @@ func Attribution(ctx context.Context, target string) (outdated bool, why string)
 // cooldown: refused with nothing to serve, or answered with its last read
 // (stale.reason cooldown). retryAfter is the seconds until it may.
 func (r SubjectsResult) CooledDown() (retryAfter int, ok bool) {
-	if r.RetryAfter > 0 {
-		return r.RetryAfter, true
+	if why := Unread(r.reply()); why.Reason == ReasonCooldown {
+		return why.RetryAfter, true
 	}
 	if r.Stale != nil && r.Stale.Reason == StaleCooldown {
 		if r.Stale.RetryAfter != nil {
@@ -620,7 +651,7 @@ func Subjects(ctx context.Context, target string, fresh bool) SubjectsResult {
 		return SubjectsResult{Outcome: OutcomeUnreached, Err: err}
 	}
 
-	out := SubjectsResult{Outcome: resp.Outcome, Status: resp.Status, Err: resp.Err, RetryAfter: cooldownOf(resp)}
+	out := SubjectsResult{Outcome: resp.Outcome, Status: resp.Status, Err: resp.Err, RetryAfter: resp.RetryAfter}
 	if resp.Outcome != OutcomeSucceeded {
 		out.Code, out.Detail = resp.Code, problemDetail(resp.Body)
 		log.Printf("[ADDON] %s/subjects outcome=%s status=%d err=%v", target, out.Outcome, out.Status, out.Err)
@@ -801,6 +832,17 @@ type VersionCheck struct {
 	Version   string            `json:"version,omitempty"`
 	Note      string            `json:"note,omitempty"`
 	Functions []VersionFunction `json:"functions"`
+}
+
+// Holds says a function the add-on checked holds op (an operation id, or
+// "apply").
+func (v VersionCheck) Holds(op string) bool {
+	for _, f := range v.Functions {
+		if slices.Contains(f.Holds, op) {
+			return true
+		}
+	}
+	return false
 }
 
 // VersionFunction is one app function the add-on checked.

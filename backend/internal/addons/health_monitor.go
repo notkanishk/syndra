@@ -64,6 +64,11 @@ type HealthState struct {
 	MissedSince *time.Time `json:"missed_since,omitempty"`
 	// StartedAt is when this Syndra process started.
 	StartedAt time.Time `json:"started_at,omitzero"`
+	// HoldsApply says the last answer's version_check holds apply: the add-on is
+	// behind its app on a function every send needs, and the drain halts as
+	// addon_outdated (design-version-check §7). Never sent: health carries
+	// version_check itself.
+	HoldsApply bool `json:"-"`
 	// LastMiss is the class of the last probe when it missed (missOf), empty
 	// when none has. It is never sent: the drain's halt reason reads it.
 	LastMiss ReachState `json:"-"`
@@ -82,6 +87,7 @@ type healthRecord struct {
 	misses      int
 	firstMissAt time.Time
 	lifecycle   string
+	held        bool
 	recent      []string
 	last        TargetHealth // the last probe's answer (LastHealth)
 }
@@ -130,6 +136,7 @@ func (m *healthMonitor) observe(target string, h TargetHealth, at time.Time) {
 	next, cause := StateAnswering, ""
 	if ok {
 		r.misses, r.firstMissAt, r.answeredAt, r.lifecycle = 0, time.Time{}, at, h.Lifecycle
+		r.held = h.VersionCheck.Holds("apply")
 	} else {
 		if r.misses == 0 {
 			r.firstMissAt = at
@@ -193,7 +200,7 @@ func (m *healthMonitor) state(target string, now time.Time) HealthState {
 	if r == nil {
 		return HealthState{State: StateChecking, Recent: []string{}, StartedAt: m.startedAt}
 	}
-	st := HealthState{State: r.state, Cause: r.cause, CheckedAt: r.checkedAt, Lifecycle: r.lifecycle,
+	st := HealthState{State: r.state, Cause: r.cause, CheckedAt: r.checkedAt, Lifecycle: r.lifecycle, HoldsApply: r.held,
 		StartedAt: m.startedAt, Recent: append([]string{}, r.recent...)}
 	if !r.since.IsZero() {
 		since := r.since

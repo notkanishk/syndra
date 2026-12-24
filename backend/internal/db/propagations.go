@@ -602,6 +602,20 @@ func CountPendingForTarget(ctx context.Context, target string) (int, error) {
 	return n, nil
 }
 
+// CountWaitingRemovals counts the people one target's unsent removals are
+// for: unresolved rows that only take access away (sendsOnItsOwn), one per
+// person however many of theirs wait. The notice a version hold shows reads
+// it: someone who left still has access (design-version-check §6, §9).
+func CountWaitingRemovals(ctx context.Context, target string) (int, error) {
+	const q = `SELECT COUNT(DISTINCT p.user_id) FROM propagation_outbox p
+		WHERE p.status IN ('pending','in_flight') AND p.target = $1 AND ` + sendsOnItsOwn
+	var n int
+	if err := querier(ctx).QueryRow(ctx, q, target).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count waiting removals for %s: %w", target, err)
+	}
+	return n, nil
+}
+
 // TargetsAwaitingDispatch lists active targets holding unresolved outbox rows,
 // excluding the one just drained.
 //

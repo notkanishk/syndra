@@ -1,11 +1,14 @@
 package propagation
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"strings"
 	"testing"
+	"time"
 
 	"syndra/internal/addons"
 	"syndra/internal/db"
@@ -195,7 +198,7 @@ func TestAReplanBlockedOnAConflictRaisesTheSameFinding(t *testing.T) {
 	c := numberHeld()
 	t.Cleanup(swap(&subjectEmail, func(context.Context, string) string { return "" }))
 	t.Cleanup(swap(&planOne, func(context.Context, string, []addons.PlanSubject) addons.PlanResult {
-		return addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, Outcomes: []addons.SubjectOutcome{{
+		return addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: time.Now().UTC(), Outcomes: []addons.SubjectOutcome{{
 			Subject: "sub-1", Effect: db.PlanEffectBlocked, Detail: c.Detail, Consequence: c.Next, Conflict: c,
 		}}}
 	}))
@@ -252,5 +255,39 @@ func TestUnreachedReasonsNameTheSystem(t *testing.T) {
 		if got := unreachedWhy("TrueNAS", models.PendingPropagation{}, addons.ApplyResponse{Code: code}); got != want {
 			t.Errorf("%q: got %q, want %q", code, got, want)
 		}
+	}
+}
+
+// A re-read through a function the add-on's app changed is not sent and says
+// so in its own words, whatever `current` claims: it is not the add-on's
+// mirror, and calling it that sends the operator after the wrong cause (9g).
+func TestAnUncheckedReplanIsNotSentAndSaysWhy(t *testing.T) {
+	for name, current := range map[string]bool{"kept": false, "current but unchecked": true} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			saved := log.Writer()
+			log.SetOutput(&buf)
+			t.Cleanup(func() { log.SetOutput(saved) })
+
+			h := stubAddonDrain(t, addonRow("o1"))
+			h.intent.OutboxID, h.intent.Surface = "o1", db.SystemConvergenceSurface
+			t.Cleanup(swap(&subjectEmail, func(context.Context, string) string { return "" }))
+			t.Cleanup(swap(&planOne, func(context.Context, string, []addons.PlanSubject) addons.PlanResult {
+				return addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: current, TakenAt: time.Now().UTC(),
+					Stale:    &addons.Stale{Reason: addons.ReasonUnchecked},
+					Outcomes: []addons.SubjectOutcome{{Subject: "sub-1", Effect: db.PlanEffectApply, Fingerprint: "fp-now"}}}
+			}))
+
+			res, err := DrainAddon(context.Background(), "truenas")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(h.dispatched) != 0 || res.Errored != 1 {
+				t.Fatalf("an unchecked re-read must not gate an apply: sent %d, errored %d", len(h.dispatched), res.Errored)
+			}
+			if got := buf.String(); !strings.Contains(got, "changed how it answers") || strings.Contains(got, "mirror") {
+				t.Fatalf("an unchecked re-read is named as one, not as the mirror: %s", got)
+			}
+		})
 	}
 }
