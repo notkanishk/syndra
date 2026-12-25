@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,6 +43,12 @@ type fakeRPC struct {
 	answers map[string]string
 	calls   []string
 	params  []any
+	// verbatim answers every fixture exactly as written. Otherwise a key a
+	// fixture row leaves out is answered with its Go zero (whole), as the
+	// lenient decode used to read it: TrueNAS sends every key, the strict
+	// decode refuses a reply without one, and a fixture names only what its
+	// test is about. The strict decode's own tests set it.
+	verbatim bool
 }
 
 const fixtureMethods = `{"user.query":{},"user.create":{},"user.update":{},"user.delete":{},` +
@@ -69,7 +76,53 @@ func errorEnvelope(message string) json.RawMessage {
 	return json.RawMessage(`{"jsonrpc":"2.0","id":1,"error":{"code":-32001,"message":` + string(encoded) + `}}`)
 }
 
-func (f *fakeRPC) Call(method string, _ int64, params any) (json.RawMessage, error) {
+func (f *fakeRPC) Call(method string, timeout int64, params any) (json.RawMessage, error) {
+	raw, err := f.answer(method, timeout, params)
+	if err != nil {
+		return raw, err
+	}
+	if !f.verbatim {
+		raw = whole(method, raw)
+	}
+	return selected(raw, params), nil
+}
+
+// selected keeps only the keys a query's `select` names in each row, as
+// TrueNAS answers it: a select that leaves out a key the reply's type needs
+// fails the strict decode here as it would on the NAS, instead of being
+// filled back in by whole.
+func selected(raw json.RawMessage, params any) json.RawMessage {
+	args, _ := params.([]any)
+	var keep []string
+	for _, a := range args {
+		if opts, ok := a.(map[string]any); ok {
+			keep, _ = opts["select"].([]string)
+		}
+	}
+	var env map[string]any
+	if keep == nil || json.Unmarshal(raw, &env) != nil {
+		return raw
+	}
+	rows, ok := env["result"].([]any)
+	if !ok {
+		return raw
+	}
+	for i, r := range rows {
+		if row, ok := r.(map[string]any); ok {
+			picked := map[string]any{}
+			for _, k := range keep {
+				if v, ok := row[k]; ok {
+					picked[k] = v
+				}
+			}
+			rows[i] = picked
+		}
+	}
+	out, _ := json.Marshal(env)
+	return out
+}
+
+func (f *fakeRPC) answer(method string, _ int64, params any) (json.RawMessage, error) {
 	f.calls = append(f.calls, method)
 	f.params = append(f.params, params)
 	if f.err != nil {
@@ -131,7 +184,93 @@ func (f *fakeRPC) Call(method string, _ int64, params any) (json.RawMessage, err
 		}
 		return envelope(body), nil
 	}
-	return envelope(`null`), nil
+	if _, object := zeroOf(method); object {
+		// A read with one object for an answer (filesystem.getacl) answers
+		// an ordinary empty one, never null, which no NAS sends.
+		return envelope(`{}`), nil
+	}
+	// Rows, empty: a bare null is no answer (design-version-check §5).
+	return envelope(`[]`), nil
+}
+
+// zeroOf is the Go zero of every key the types registered for method read
+// (deps), as JSON, and whether the reply is one object rather than rows.
+func zeroOf(method string) (map[string]any, bool) {
+	zero, object := map[string]any{}, false
+	for _, r := range deps[method].Replies {
+		t := reflect.TypeOf(r)
+		if t.Kind() == reflect.Slice {
+			t = t.Elem()
+		} else {
+			object = true
+		}
+		if t.Kind() != reflect.Struct {
+			continue
+		}
+		var m map[string]any
+		b, _ := json.Marshal(allocated(t).Interface())
+		_ = json.Unmarshal(b, &m)
+		fillZero(zero, m)
+	}
+	return zero, object
+}
+
+// allocated is t's zero with every pointer to a struct set to that struct's
+// own zero, so an object a fixture writes partly (service_data) is filled too.
+func allocated(t reflect.Type) reflect.Value {
+	v := reflect.New(t).Elem()
+	for i := range t.NumField() {
+		if f := t.Field(i); f.IsExported() {
+			switch {
+			case f.Type.Kind() == reflect.Struct:
+				v.Field(i).Set(allocated(f.Type))
+			case f.Type.Kind() == reflect.Pointer && f.Type.Elem().Kind() == reflect.Struct:
+				p := reflect.New(f.Type.Elem())
+				p.Elem().Set(allocated(f.Type.Elem()))
+				v.Field(i).Set(p)
+			}
+		}
+	}
+	return v
+}
+
+// fillZero gives row every key of zero it lacks, at every depth.
+func fillZero(row, zero map[string]any) {
+	for k, z := range zero {
+		v, ok := row[k]
+		if !ok {
+			row[k] = z
+			continue
+		}
+		inner, ok1 := v.(map[string]any)
+		innerZero, ok2 := z.(map[string]any)
+		if ok1 && ok2 {
+			fillZero(inner, innerZero)
+		}
+	}
+}
+
+// whole is a reply with every key fillZero gives its rows, or its one object.
+func whole(method string, raw json.RawMessage) json.RawMessage {
+	zero, _ := zeroOf(method)
+	var env map[string]any
+	if len(zero) == 0 || json.Unmarshal(raw, &env) != nil {
+		return raw
+	}
+	switch result := env["result"].(type) {
+	case map[string]any:
+		fillZero(result, zero)
+	case []any:
+		for _, row := range result {
+			if m, ok := row.(map[string]any); ok {
+				fillZero(m, zero)
+			}
+		}
+	default:
+		return raw
+	}
+	out, _ := json.Marshal(env)
+	return out
 }
 
 // filterRows applies the equality filters of a `user.query`, and the row limit.
@@ -514,7 +653,9 @@ func TestATruncatedReadSaysSoWithoutClaimingToBeStale(t *testing.T) {
 		}
 		b.WriteString(`{"username":"u`)
 		b.WriteString(strconv.Itoa(i))
-		b.WriteString(`","uid":`)
+		b.WriteString(`","id":`)
+		b.WriteString(strconv.Itoa(i))
+		b.WriteString(`,"uid":`)
 		b.WriteString(strconv.Itoa(4000 + i))
 		b.WriteString(`,"locked":false,"smb":true,"groups":[42]}`)
 	}

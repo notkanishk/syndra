@@ -600,8 +600,111 @@
        "type": "array",
        "items": [
         {
-         "type": "object",
-         "additionalProperties": true
+         "anyOf": [
+          {
+           "type": "object",
+           "title": "NFS4ACE",
+           "additionalProperties": false,
+           "_attrs_order_": [
+            "tag",
+            "id",
+            "type",
+            "perms",
+            "flags"
+           ],
+           "properties": {
+            "tag": {
+             "type": "string",
+             "title": "tag",
+             "_name_": "tag",
+             "_required_": true
+            },
+            "id": {
+             "type": "integer",
+             "title": "id",
+             "_name_": "id",
+             "_required_": true
+            },
+            "type": {
+             "type": "string",
+             "title": "type",
+             "_name_": "type",
+             "_required_": true
+            },
+            "perms": {
+             "type": "object",
+             "title": "perms",
+             "_name_": "perms",
+             "_required_": true,
+             "additionalProperties": {
+              "type": "boolean"
+             }
+            },
+            "flags": {
+             "type": "object",
+             "title": "flags",
+             "_name_": "flags",
+             "_required_": true,
+             "additionalProperties": {
+              "type": "boolean"
+             }
+            }
+           },
+           "required": [
+            "tag",
+            "id",
+            "type",
+            "perms",
+            "flags"
+           ]
+          },
+          {
+           "type": "object",
+           "title": "POSIXACE",
+           "additionalProperties": false,
+           "_attrs_order_": [
+            "default",
+            "tag",
+            "id",
+            "perms"
+           ],
+           "properties": {
+            "default": {
+             "type": "boolean",
+             "title": "default",
+             "_name_": "default",
+             "_required_": true
+            },
+            "tag": {
+             "type": "string",
+             "title": "tag",
+             "_name_": "tag",
+             "_required_": true
+            },
+            "id": {
+             "type": "integer",
+             "title": "id",
+             "_name_": "id",
+             "_required_": true
+            },
+            "perms": {
+             "type": "object",
+             "title": "perms",
+             "_name_": "perms",
+             "_required_": true,
+             "additionalProperties": {
+              "type": "boolean"
+             }
+            }
+           },
+           "required": [
+            "default",
+            "tag",
+            "id",
+            "perms"
+           ]
+          }
+         ]
         }
        ],
        "title": "acl",
@@ -3007,8 +3110,16 @@
    ],
    "returns": [
     {
-     "type": "integer",
+     "type": "object",
      "title": "result",
+     "properties": {
+      "id": {
+       "type": "integer",
+       "title": "id",
+       "_name_": "id",
+       "_required_": true
+      }
+     },
      "_name_": "result",
      "_required_": true
     }

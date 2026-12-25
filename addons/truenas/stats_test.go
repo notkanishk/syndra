@@ -62,7 +62,7 @@ func (n *statsNAS) Call(method string, timeout int64, params any) (json.RawMessa
 		}
 	}
 	opts := q["query-options"].(map[string]any)
-	var kept []map[string]any
+	kept := []map[string]any{} // never null: TrueNAS answers no rows as []
 	for _, r := range n.rows {
 		if r["message_timestamp"].(int64) >= from {
 			kept = append(kept, r)
@@ -75,7 +75,7 @@ func (n *statsNAS) Call(method string, timeout int64, params any) (json.RawMessa
 	limit := opts["limit"].(int)
 	kept = kept[min(off, len(kept)):min(off+limit, len(kept))]
 	b, _ := json.Marshal(kept)
-	return envelope(string(b)), nil
+	return whole(method, envelope(string(b))), nil
 }
 
 // connect is one successful SMB tree connect, as audit.query returns it.

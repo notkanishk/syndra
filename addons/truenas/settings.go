@@ -117,7 +117,7 @@ func (s *server) putHomeRoot(ctx context.Context, w http.ResponseWriter, req put
 				"The NAS could not be reached, so the place could not be checked and nothing was changed.")
 			return
 		}
-		if err != nil && writeBusy(w, err) {
+		if err != nil && (writeUnsupported(w, err, false) || writeBusy(w, err)) {
 			return
 		}
 		if err != nil {

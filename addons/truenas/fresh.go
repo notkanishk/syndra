@@ -337,10 +337,38 @@ func writeBusy(w http.ResponseWriter, err error) bool {
 	return true
 }
 
-// writeNotSent answers a write that sent nothing: TARGET_BUSY when the NAS
-// was busy, TARGET_UNREACHABLE with detail otherwise.
+// writeUnsupported answers a reply that failed its strict decode before
+// anything was sent (unexpectedReply): 503 TARGET_VERSION_UNSUPPORTED with
+// details naming the function, the field and its verdict, never
+// TARGET_UNREADABLE, whose next step (check TrueNAS) is wrong here: TrueNAS
+// is fine and the add-on is behind it (design-version-check §5). A write's
+// failure after it was sent never carries one (sendWrite, acted); a write's
+// before it says nothing was sent, a plain read's says nothing of sending.
+// False when err is not one.
+func writeUnsupported(w http.ResponseWriter, err error, write bool) bool {
+	var u *unexpectedReply
+	if !errors.As(err, &u) {
+		return false
+	}
+	sent := ""
+	if write {
+		sent = ", so nothing was sent"
+	}
+	details := map[string]any{"functions": []string{u.method}, "verdict": u.verdict}
+	if u.field != "" {
+		details["field"] = u.field
+	}
+	writeError(w, http.StatusServiceUnavailable, CodeTargetVersionUnsupported,
+		"TrueNAS answers "+u.method+" in a form this add-on does not know"+sent+". Update the add-on.",
+		map[string]any{"details": details})
+	return true
+}
+
+// writeNotSent answers a write that sent nothing: TARGET_VERSION_UNSUPPORTED
+// when a read before it failed its decode, TARGET_BUSY when the NAS was busy,
+// TARGET_UNREACHABLE with detail otherwise.
 func writeNotSent(w http.ResponseWriter, err error, detail string) {
-	if !writeBusy(w, err) {
+	if !writeUnsupported(w, err, true) && !writeBusy(w, err) {
 		writeError(w, http.StatusServiceUnavailable, CodeTargetUnreachable, detail, nil)
 	}
 }
@@ -348,11 +376,12 @@ func writeNotSent(w http.ResponseWriter, err error, detail string) {
 // writeNotRead answers a read the NAS failed with nothing kept to serve
 // (guide, "Nothing to serve is an error, not an empty list"; design §13.3):
 // 503 TARGET_UNREACHABLE when no request reached it, NO_CURRENT_READ for any
-// other failure. The problem and nothing else. The two exceptions keep their
-// own codes and are answered first: the cooldown (writeCooldown) and the
-// add-on's own store (STORE_UNREADABLE).
+// other failure, TARGET_VERSION_UNSUPPORTED for a reply that failed its
+// decode (writeUnsupported). The problem and nothing else. The two exceptions
+// keep their own codes and are answered first: the cooldown (writeCooldown)
+// and the add-on's own store (STORE_UNREADABLE).
 func writeNotRead(w http.ResponseWriter, err error) {
-	if writeBusy(w, err) {
+	if writeUnsupported(w, err, false) || writeBusy(w, err) {
 		return
 	}
 	if errors.Is(err, ErrNotSent) {

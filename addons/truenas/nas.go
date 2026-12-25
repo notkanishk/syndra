@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	truenas "github.com/truenas/api_client_golang/truenas_api"
+
+	"syndra/addons/truenas/compat"
 )
 
 // The TrueNAS session (design §10).
@@ -609,9 +612,29 @@ func (n *NAS) call(ctx context.Context, method string, params any, out any) erro
 
 // sendWrite issues one write. Only server.send calls it, inside server.mutate
 // (TestEveryNASWriteGoesThroughTheSeam).
+//
+// A write's own reply that fails its strict decode is errAnswerUnusable: the
+// write went out, so it is never answered as "nothing was sent"
+// (unexpectedReply), and it may have landed (createAndConverge).
 func (n *NAS) sendWrite(ctx context.Context, method string, params any, out any) error {
-	return n.roundTrip(ctx, method, params, out)
+	err := n.roundTrip(ctx, method, params, out)
+	if u := (*unexpectedReply)(nil); errors.As(err, &u) || errors.Is(err, errNoAnswer) || errors.Is(err, errUnreadable) {
+		return fmt.Errorf("%w: %s", errAnswerUnusable, err.Error())
+	}
+	return err
 }
+
+// errNoAnswer is a reply with no result where one was wanted: a bare null,
+// or nothing (design-version-check §5).
+var errNoAnswer = errors.New("the target answered with neither a result nor an error")
+
+// errUnreadable is an answer whose envelope could not be read at all, whatever
+// was wanted: whether it was a result or a refusal is not known.
+var errUnreadable = errors.New("the target's answer could not be read")
+
+// errAnswerUnusable is a write that was sent and answered in a form this
+// add-on does not know: it may have landed.
+var errAnswerUnusable = errors.New("the write was sent and its answer could not be read")
 
 // readMethods is every NAS method this add-on reads with.
 var readMethods = map[string]bool{
@@ -644,7 +667,7 @@ func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any)
 
 	result, refusal, err := splitEnvelope(raw)
 	if err != nil {
-		return fmt.Errorf("%s: %w", method, err)
+		return fmt.Errorf("%s: %w: %w", method, errUnreadable, err)
 	}
 	if refusal != nil {
 		// Checked before `out`, and independently of it. Every mutation on this
@@ -656,13 +679,60 @@ func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any)
 	if out == nil {
 		return nil
 	}
-	if len(result) == 0 {
-		return fmt.Errorf("%s: the target answered with neither a result nor an error", method)
+	if len(result) == 0 || string(bytes.TrimSpace(result)) == "null" {
+		// No answer at all (design-version-check §5), as decodeAnswer reads it.
+		return fmt.Errorf("%s: %w", method, errNoAnswer)
 	}
-	if err := json.Unmarshal(result, out); err != nil {
+	return n.require(method, result, out)
+}
+
+// require is the strict decode of a reply, also of one read again into a
+// second type (readACL): a reply that does not hold what out relies on is an
+// unexpectedReply for method.
+func (n *NAS) require(method string, raw json.RawMessage, out any) error {
+	if err := compat.Require(raw, out); err != nil {
+		if fe := (*compat.FieldError)(nil); errors.As(err, &fe) {
+			return &unexpectedReply{method: method, field: fe.Field, problem: fe.Problem, verdict: n.verdictOf(method)}
+		}
 		return fmt.Errorf("%s: decode result: %w", method, err)
 	}
 	return nil
+}
+
+// unexpectedReply is a reply that failed its strict decode (compat.Require):
+// TrueNAS answered method in a form this add-on does not know, field naming
+// where (a JSON Pointer, "" for the whole reply). Before anything was sent it
+// is TARGET_VERSION_UNSUPPORTED (writeUnsupported); once a write went out it
+// is not (sendWrite, acted): the write happened (design-version-check §5).
+type unexpectedReply struct {
+	method, field, problem string
+	verdict                compat.State
+}
+
+func (e *unexpectedReply) Error() string {
+	return fmt.Sprintf("%s answered in a form this add-on does not know: %s", e.method,
+		(&compat.FieldError{Field: e.field, Problem: e.problem}).Error())
+}
+
+// orZero is *p, or T's zero for a null: where a reply's null and its zero
+// mean the same to this add-on.
+func orZero[T any](p *T) T {
+	if p == nil {
+		var zero T
+		return zero
+	}
+	return *p
+}
+
+// verdictOf is a method's verdict, for an unexpected reply's details.
+//
+// ponytail: the old gate's whole-version answer (MajorSupported), as
+// versionCheck gives it; slice 9d reads the per-function report instead.
+func (n *NAS) verdictOf(string) compat.State {
+	if supported, _ := n.MajorSupported(); !supported {
+		return compat.Changed
+	}
+	return compat.Unchanged
 }
 
 // invoke is the one place a request frame is written, in line (lineUp)
@@ -742,18 +812,27 @@ func (n *NAS) classify(err error) error {
 type rpcError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
-	// Data carries the middleware's structured complaint. Only the FIELD PATHS
-	// inside it are ever read — see validationFields.
-	Data struct {
-		// Extra is `[["user_create.password", "Password is required", 22], ...]`
-		// on a validation refusal, and something else entirely on anything else,
-		// which is why it is decoded loosely and read defensively.
-		Extra []json.RawMessage `json:"extra"`
-		// Errname is the errno's symbolic name ("ENOENT"). An identifier the
-		// middleware sets from a fixed table, never free text, so it may be
-		// read where the message may not.
-		Errname string `json:"errname"`
-	} `json:"data"`
+	// Data carries the middleware's structured complaint, kept raw and read
+	// one key at a time (dataKey): its form varies with the refusal, and a
+	// refusal in an odd form is still a refusal, never an unreadable answer.
+	// Only the field paths in `extra` and the `errname` are ever read.
+	Data json.RawMessage `json:"data"`
+}
+
+// dataKey decodes Data's key into out, reporting whether it could: a Data
+// that is no object, or a key in another form, reads as absent.
+func (e *rpcError) dataKey(key string, out any) bool {
+	var data map[string]json.RawMessage
+	return json.Unmarshal(e.Data, &data) == nil && data[key] != nil && json.Unmarshal(data[key], out) == nil
+}
+
+// errname is the errno's symbolic name ("ENOENT"). An identifier the
+// middleware sets from a fixed table, never free text, so it may be read
+// where the message may not.
+func (e *rpcError) errname() string {
+	var name string
+	e.dataKey("errname", &name)
+	return name
 }
 
 // validationFields returns the field PATHS a refusal named, and nothing else.
@@ -771,8 +850,12 @@ type rpcError struct {
 // any release, and the add-on reported only the numeric code while the target
 // had been saying `user_create.password: Password is required` all along.
 func (e *rpcError) validationFields() []string {
+	// `extra` is `[["user_create.password", "Password is required", 22], ...]`
+	// on a validation refusal, and something else entirely on anything else.
+	var extra []json.RawMessage
+	e.dataKey("extra", &extra)
 	var out []string
-	for _, raw := range e.Data.Extra {
+	for _, raw := range extra {
 		// Each entry is a positional array whose first element is the path.
 		var entry []json.RawMessage
 		if err := json.Unmarshal(raw, &entry); err != nil || len(entry) == 0 {
@@ -829,7 +912,7 @@ func splitEnvelope(raw json.RawMessage) (json.RawMessage, *rpcError, error) {
 // The purge runs on a credential injected for that single call, so it has no
 // NAS to route through — and it is the one operation that cannot be undone,
 // which makes reading its refusal the least optional of all of them.
-func callOnce(ctx context.Context, c rpc, method string, params any, out any) error {
+func callOnce(ctx context.Context, c rpc, method string, params any) error {
 	secs := seconds(ctx, callTimeout)
 	if secs < 1 {
 		return fmt.Errorf("%s: %w: no time left to ask", method, ErrNotSent)
@@ -838,7 +921,7 @@ func callOnce(ctx context.Context, c rpc, method string, params any, out any) er
 	if err != nil {
 		return fmt.Errorf("%s: %w", method, classifyNASError(err))
 	}
-	result, refusal, err := splitEnvelope(raw)
+	_, refusal, err := splitEnvelope(raw)
 	if err != nil {
 		return fmt.Errorf("%s: %w", method, err)
 	}
@@ -850,13 +933,7 @@ func callOnce(ctx context.Context, c rpc, method string, params any, out any) er
 		}
 		return fmt.Errorf("%s: %w (target error code %d)", method, classified, refusal.Code)
 	}
-	if out == nil {
-		return nil
-	}
-	if len(result) == 0 {
-		return fmt.Errorf("%s: the target answered with neither a result nor an error", method)
-	}
-	return json.Unmarshal(result, out)
+	return nil
 }
 
 // classifyNASError is the one place a NAS failure is classified: the shared
@@ -886,7 +963,7 @@ func classifyNASError(err error) error {
 		return ErrTargetUnreachable
 	case rateLimitWording(err.Error()):
 		return ErrRateLimited
-	case answer.Data.Errname == "ENOENT":
+	case answer.errname() == "ENOENT":
 		return ErrNoSuchPath
 	default:
 		return ErrTargetRefused

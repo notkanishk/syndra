@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"syndra/addons/truenas/compat"
 )
 
 // One-shot operations (design §4, §10).
@@ -166,6 +168,10 @@ func (s *server) handleOperation(w http.ResponseWriter, r *http.Request, body []
 func (s *server) operateNow(ctx context.Context, w http.ResponseWriter, name string, req OperationRequest) {
 	result, status, err := s.runOperation(ctx, name, req)
 	switch {
+	case writeUnsupported(w, err, !readOperation(name)):
+		// A reply failed its decode before any write (sendWrite strips one
+		// that came after): nothing was sent.
+		return
 	case errors.Is(err, ErrNotSent) && !readOperation(name):
 		// A write that never left this add-on: nothing happened, the same
 		// answer an apply gives (handleApply).
@@ -225,6 +231,9 @@ func (s *server) readNow(ctx context.Context, w http.ResponseWriter, name string
 		}
 		if errors.Is(of.err, errTornRead) {
 			writeTornRead(w)
+			return
+		}
+		if writeUnsupported(w, of.err, false) {
 			return
 		}
 		if errors.Is(of.err, ErrTargetUnreachable) {
@@ -602,7 +611,7 @@ func (s *server) purgeAccount(ctx context.Context, req OperationRequest) (Operat
 
 	// Through the seam like every write, on its own session: callOnce, not send.
 	if err := s.mutate(who, "user.delete", func() error {
-		return callOnce(ctx, client, "user.delete", []any{r.Account.ID}, nil)
+		return callOnce(ctx, client, "user.delete", []any{r.Account.ID})
 	}); err != nil {
 		return OperationResult{}, statusFor(err), failedWrite(err, "deletion")
 	}
@@ -741,6 +750,9 @@ func (s *server) smbActivity(ctx context.Context, req OperationRequest) (Operati
 		},
 	}
 	if err := s.nas.call(ctx, "audit.query", query, &rows); err != nil {
+		if u := (*unexpectedReply)(nil); errors.As(err, &u) {
+			return OperationResult{}, statusFor(err), u
+		}
 		return OperationResult{}, statusFor(err), fmt.Errorf("the audit log could not be read")
 	}
 
@@ -781,18 +793,20 @@ func (s *server) smbActivity(ctx context.Context, req OperationRequest) (Operati
 // addons/contract/truenas_observed.json): activity.get reads its event, and
 // the statistics collector its sessions.
 type auditRow struct {
-	Timestamp int64           `json:"message_timestamp"`
-	Event     string          `json:"event"`
-	Success   bool            `json:"success"`
-	Address   string          `json:"address"`
-	Username  string          `json:"username"`
-	Session   string          `json:"session"`
-	AuditID   string          `json:"audit_id"`
+	Timestamp int64  `json:"message_timestamp"`
+	Event     string `json:"event"`
+	Success   bool   `json:"success"`
+	Address   string `json:"address"`
+	Username  string `json:"username"`
+	// Session and AuditID are null on a row that has none.
+	Session   *string         `json:"session"`
+	AuditID   *string         `json:"audit_id"`
 	EventData json.RawMessage `json:"event_data"`
 	// ServiceData says what an SMB event connected to (`service`, Samba's
-	// word for a share; share says whether it is one).
-	ServiceData struct {
-		Service string `json:"service"`
+	// word for a share; share says whether it is one). Null, or a null
+	// service, on an event that connected to nothing.
+	ServiceData *struct {
+		Service *string `json:"service"`
 	} `json:"service_data"`
 }
 
@@ -803,7 +817,7 @@ type auditRow struct {
 // activity.get and the collector alike.
 func (r auditRow) share(shares []smbShare) string {
 	for _, sh := range shares {
-		if sh.Name == r.ServiceData.Service {
+		if r.ServiceData != nil && r.ServiceData.Service != nil && sh.Name == *r.ServiceData.Service {
 			return sh.Name
 		}
 	}
@@ -816,16 +830,15 @@ func (r auditRow) share(shares []smbShare) string {
 // error, and leaves it zeroed. A source answering null would therefore have
 // been recorded as read-and-empty, which on the health surface is "no alerts"
 // and "no pools" — the two most reassuring things it can say, arrived at
-// without reading anything.
-//
-// ponytail: a read on an untested major decodes as on a tested one and is said
-// as read; saying it untested is the owner's decision (8g, 23 Nov 2026).
+// without reading anything. A key missing, or null where its field cannot
+// hold one, is the same reassurance one level down, so the rest is the strict
+// decode every reply takes (compat.Require, design-version-check §5).
 func decodeAnswer(raw json.RawMessage, into any) error {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || string(trimmed) == "null" {
 		return fmt.Errorf("the target answered nothing")
 	}
-	return json.Unmarshal(trimmed, into)
+	return compat.Require(trimmed, into)
 }
 
 // eventDetail pulls the result out of a payload whose shape changes with the
@@ -889,16 +902,19 @@ func (sh shareAudit) watches(memberOf map[string]bool) bool {
 	return false
 }
 
+// smbAuditRow is one `sharing.smb.query` row, as readShareAudit selects it.
+type smbAuditRow struct {
+	Name  string `json:"name"`
+	Audit struct {
+		Enable     bool     `json:"enable"`
+		WatchList  []string `json:"watch_list"`
+		IgnoreList []string `json:"ignore_list"`
+	} `json:"audit"`
+}
+
 // readShareAudit reads every SMB share's audit settings.
 func (s *server) readShareAudit(ctx context.Context) ([]shareAudit, error) {
-	var shares []struct {
-		Name  string `json:"name"`
-		Audit struct {
-			Enable     bool     `json:"enable"`
-			WatchList  []string `json:"watch_list"`
-			IgnoreList []string `json:"ignore_list"`
-		} `json:"audit"`
-	}
+	var shares []smbAuditRow
 	if err := s.nas.call(ctx, "sharing.smb.query", []any{[]any{}, map[string]any{"select": []string{"name", "audit"}}}, &shares); err != nil {
 		return nil, err
 	}
@@ -1031,6 +1047,38 @@ type ServiceState struct {
 	Enabled bool   `json:"enable"`
 }
 
+// The four health sources' replies, as targetHealth reads them. A pool's
+// sizes are null while it cannot report them (an offline pool).
+type (
+	nasSystemInfo struct {
+		Hostname      string  `json:"hostname"`
+		Version       string  `json:"version"`
+		UptimeSeconds float64 `json:"uptime_seconds"`
+	}
+	nasAlert struct {
+		Level     string  `json:"level"`
+		Klass     string  `json:"klass"`
+		Formatted *string `json:"formatted"`
+		Text      *string `json:"text"`
+		Dismissed bool    `json:"dismissed"`
+		Datetime  epochMs `json:"datetime"`
+	}
+	nasPool struct {
+		Name      string `json:"name"`
+		Status    string `json:"status"`
+		Healthy   bool   `json:"healthy"`
+		Warning   bool   `json:"warning"`
+		Free      *int64 `json:"free"`
+		Allocated *int64 `json:"allocated"`
+		Size      *int64 `json:"size"`
+	}
+	nasService struct {
+		Service string `json:"service"`
+		State   string `json:"state"`
+		Enable  bool   `json:"enable"`
+	}
+)
+
 // targetHealth composes four sources and degrades per source.
 func (s *server) targetHealth(ctx context.Context, req OperationRequest) (OperationResult, int, error) {
 	h := TargetHealth{}
@@ -1041,11 +1089,7 @@ func (s *server) targetHealth(ctx context.Context, req OperationRequest) (Operat
 		decode func(json.RawMessage) error
 	}{
 		{"system", "system.info", []any{}, func(raw json.RawMessage) error {
-			var in struct {
-				Hostname      string  `json:"hostname"`
-				Version       string  `json:"version"`
-				UptimeSeconds float64 `json:"uptime_seconds"`
-			}
+			var in nasSystemInfo
 			if err := decodeAnswer(raw, &in); err != nil {
 				return err
 			}
@@ -1053,14 +1097,7 @@ func (s *server) targetHealth(ctx context.Context, req OperationRequest) (Operat
 			return nil
 		}},
 		{"alerts", "alert.list", []any{}, func(raw json.RawMessage) error {
-			var in []struct {
-				Level     string  `json:"level"`
-				Klass     string  `json:"klass"`
-				Formatted *string `json:"formatted"`
-				Text      *string `json:"text"`
-				Dismissed bool    `json:"dismissed"`
-				Datetime  epochMs `json:"datetime"`
-			}
+			var in []nasAlert
 			if err := decodeAnswer(raw, &in); err != nil {
 				return err
 			}
@@ -1080,15 +1117,7 @@ func (s *server) targetHealth(ctx context.Context, req OperationRequest) (Operat
 			return nil
 		}},
 		{"pools", "pool.query", []any{}, func(raw json.RawMessage) error {
-			var in []struct {
-				Name      string `json:"name"`
-				Status    string `json:"status"`
-				Healthy   bool   `json:"healthy"`
-				Warning   bool   `json:"warning"`
-				Free      int64  `json:"free"`
-				Allocated int64  `json:"allocated"`
-				Size      int64  `json:"size"`
-			}
+			var in []nasPool
 			if err := decodeAnswer(raw, &in); err != nil {
 				return err
 			}
@@ -1096,17 +1125,13 @@ func (s *server) targetHealth(ctx context.Context, req OperationRequest) (Operat
 			for _, p := range in {
 				h.Pools = append(h.Pools, PoolStatus{
 					Name: p.Name, Status: p.Status, Healthy: p.Healthy, Warning: p.Warning,
-					FreeBytes: p.Free, AllocatedBytes: p.Allocated, SizeBytes: p.Size,
+					FreeBytes: orZero(p.Free), AllocatedBytes: orZero(p.Allocated), SizeBytes: orZero(p.Size),
 				})
 			}
 			return nil
 		}},
 		{"services", "service.query", []any{}, func(raw json.RawMessage) error {
-			var in []struct {
-				Service string `json:"service"`
-				State   string `json:"state"`
-				Enable  bool   `json:"enable"`
-			}
+			var in []nasService
 			if err := decodeAnswer(raw, &in); err != nil {
 				return err
 			}
@@ -1165,8 +1190,24 @@ func (s *server) targetHealth(ctx context.Context, req OperationRequest) (Operat
 // Its own type because the same wrapper appears on several reads and because a
 // plain int64 field would silently decode to zero against it — the shape of the
 // defect that kept `activity.get` broken for its whole life.
+//
+// It decodes itself, strictly: the wrapper is how the wire carries a datetime,
+// not how the method's schema declares one, so the version check keeps only
+// the field's own type (compat: a json.Unmarshaler is not descended) and the
+// wrapper is held here.
 type epochMs struct {
 	Date int64 `json:"$date"`
+}
+
+func (e *epochMs) UnmarshalJSON(b []byte) error {
+	var w struct {
+		Date *int64 `json:"$date"`
+	}
+	if err := json.Unmarshal(b, &w); err != nil || w.Date == nil {
+		return errors.New(`not a {"$date": milliseconds} timestamp`)
+	}
+	e.Date = *w.Date
+	return nil
 }
 
 func (e epochMs) RFC3339() string {

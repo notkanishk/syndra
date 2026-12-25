@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -82,8 +83,10 @@ type aclEntry struct {
 // aclPlace is one folder as read: where it is, and its ACL.
 type aclPlace struct {
 	share, folder, path, dataset string
-	ownerGID                     int64
-	acl                          []aclEntry
+	// ownerGID is nil for a folder with no owning group, whose group@ then
+	// applies to nobody (never gid 0, which is root's).
+	ownerGID *int64
+	acl      []aclEntry
 }
 
 // principals is who an evaluation is for: the groups an account is in, by gid.
@@ -97,7 +100,7 @@ func (p aclPlace) allowed(who principals, perm string) bool {
 		if e.Flags["INHERIT_ONLY"] || !e.Perms[perm] {
 			continue
 		}
-		if e.Tag == "everyone@" || (e.Tag == "GROUP" && who[e.ID]) || (e.Tag == "group@" && who[p.ownerGID]) {
+		if e.Tag == "everyone@" || (e.Tag == "GROUP" && who[e.ID]) || (e.Tag == "group@" && p.ownerGID != nil && who[*p.ownerGID]) {
 			return e.Type == "ALLOW"
 		}
 	}
@@ -232,10 +235,7 @@ func (s *server) readSharesACLs(ctx context.Context) (shareRead, error) {
 		root.share, root.dataset = sh.Name, datasetAt(datasets, sh.Path)
 		out = append(out, root)
 
-		var dirs []struct {
-			Name string `json:"name"`
-			Path string `json:"path"`
-		}
+		var dirs []dirEntry
 		if err := s.nas.call(ctx, "filesystem.listdir", []any{sh.Path,
 			[]any{[]any{"type", "=", "DIRECTORY"}}, map[string]any{"select": []string{"name", "path"}}}, &dirs); err != nil {
 			return shareRead{}, fmt.Errorf("list %s: %w", sh.Name, err)
@@ -255,24 +255,45 @@ func (s *server) readSharesACLs(ctx context.Context) (shareRead, error) {
 	return shareRead{places: out, shares: shares, mounts: datasets}, nil
 }
 
+// dirEntry is one `filesystem.listdir` row, as selected.
+type dirEntry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+// aclRead is the part of a `filesystem.getacl` reply this add-on reads of
+// every ACL. The owning group is null for a path with none.
+type aclRead struct {
+	ACLType string `json:"acltype"`
+	GID     *int64 `json:"gid"`
+}
+
+// nfs4ACL is what an NFS4 ACL is read for besides: its entries. A POSIX1E
+// ACL's have another shape (tag, id, perms, default) and are not held to it.
+type nfs4ACL struct {
+	ACL []aclEntry `json:"acl"`
+}
+
 // readACL reads one folder's ACL. A POSIX ACL reads as opening nothing.
 //
 // ponytail: NFS4 only, which is what TrueNAS gives every SMB dataset by
 // default. Evaluate POSIX1E entries here if a share ever carries one.
 func (s *server) readACL(ctx context.Context, at string) (aclPlace, error) {
-	var got struct {
-		ACLType string     `json:"acltype"`
-		GID     int64      `json:"gid"`
-		ACL     []aclEntry `json:"acl"`
+	const method = "filesystem.getacl"
+	var raw json.RawMessage
+	var got aclRead
+	err := s.nas.call(ctx, method, []any{at, false, false}, &raw)
+	if err == nil {
+		err = s.nas.require(method, raw, &got)
 	}
-	if err := s.nas.call(ctx, "filesystem.getacl", []any{at, false, false}, &got); err != nil {
+	var entries nfs4ACL
+	if err == nil && got.ACLType == "NFS4" {
+		err = s.nas.require(method, raw, &entries)
+	}
+	if err != nil {
 		return aclPlace{}, fmt.Errorf("read the permissions of %s: %w", at, err)
 	}
-	p := aclPlace{path: at, ownerGID: got.GID}
-	if got.ACLType == "NFS4" {
-		p.acl = got.ACL
-	}
-	return p, nil
+	return aclPlace{path: at, ownerGID: got.GID, acl: entries.ACL}, nil
 }
 
 type smbShare struct {
@@ -352,6 +373,17 @@ type datasetMap struct {
 	locked map[string]bool
 }
 
+// datasetRow is one `pool.dataset.query` row, as selected.
+type datasetRow struct {
+	Name string `json:"name"`
+	// null for an unmounted dataset, a locked one likely (UNVERIFIED).
+	Mountpoint *string `json:"mountpoint"`
+	// Optional: UNVERIFIED, not in the recording yet (record-truenas.py now
+	// asks for it); TrueNAS's pool.dataset.query documents it on every
+	// dataset, true for an encrypted one whose key is not loaded.
+	Locked bool `json:"locked" nas:"optional"`
+}
+
 // datasetMounts reads where each dataset is mounted, and which are locked.
 //
 // A locked dataset may answer no mountpoint (UNVERIFIED on the real NAS, as
@@ -367,13 +399,7 @@ type datasetMap struct {
 // name puts it, not where it would mount; if the real NAS answers its own
 // mountpoint even while locked, that answer is used instead (tasks 6.10m).
 func (s *server) datasetMounts(ctx context.Context) (datasetMap, error) {
-	var rows []struct {
-		Name string `json:"name"`
-		// null for an unmounted dataset, a locked one likely (UNVERIFIED).
-		Mountpoint string `json:"mountpoint"`
-		// shape-optional: UNVERIFIED, not in the recording yet (record-truenas.py now asks for it); TrueNAS's pool.dataset.query documents it on every dataset, true for an encrypted one whose key is not loaded.
-		Locked bool `json:"locked"`
-	}
+	var rows []datasetRow
 	if err := s.nas.call(ctx, "pool.dataset.query", []any{[]any{}, map[string]any{"select": []string{"name", "mountpoint", "locked"}}}, &rows); err != nil {
 		return datasetMap{}, fmt.Errorf("read datasets: %w", err)
 	}
@@ -384,7 +410,7 @@ func (s *server) datasetMounts(ctx context.Context) (datasetMap, error) {
 		if r.Locked {
 			out.locked[r.Name] = true
 		}
-		if mp := strings.TrimRight(r.Mountpoint, "/"); strings.HasPrefix(mp, "/") {
+		if mp := strings.TrimRight(orZero(r.Mountpoint), "/"); strings.HasPrefix(mp, "/") {
 			out.at[mp], byName[r.Name] = r.Name, mp
 		} else if r.Locked {
 			placed = append(placed, r.Name)
@@ -564,21 +590,26 @@ func (s *server) memberPlaces(ctx context.Context, fresh bool, groupIDs []apiID,
 	return places, seen, nil
 }
 
+// quotaRow is one `pool.dataset.get_quota` row: a uid's limit and use, for
+// the home folder's limit and the places' usage alike.
+type quotaRow struct {
+	ID        int64 `json:"id"`
+	UsedBytes int64 `json:"used_bytes"`
+	// Optional: TrueNAS 25.10's get_quota schema says "absent if no quota is
+	// set", and the production NAS had none set when recorded.
+	Quota int64 `json:"quota" nas:"optional"`
+}
+
 // userQuotas reads one dataset's user quota table by uid, nil when it can't be
 // read.
 func (s *server) userQuotas(ctx context.Context, dataset string) map[int64]PlaceUsage {
-	var rows []struct {
-		ID        int64 `json:"id"`
-		UsedBytes int64 `json:"used_bytes"`
-		// shape-optional: TrueNAS omits `quota` for a uid with no limit set.
-		QuotaBytes int64 `json:"quota"`
-	}
+	var rows []quotaRow
 	if err := s.nas.call(ctx, "pool.dataset.get_quota", []any{dataset, "USER"}, &rows); err != nil {
 		return nil
 	}
 	out := make(map[int64]PlaceUsage, len(rows))
 	for _, r := range rows {
-		out[r.ID] = PlaceUsage{UsedBytes: r.UsedBytes, QuotaBytes: r.QuotaBytes}
+		out[r.ID] = PlaceUsage{UsedBytes: r.UsedBytes, QuotaBytes: r.Quota}
 	}
 	return out
 }

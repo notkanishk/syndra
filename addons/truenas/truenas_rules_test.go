@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -30,6 +32,8 @@ type observedRules struct {
 		Accepted         bool     `json:"accepted"`
 		RefusedFields    []string `json:"refused_fields"`
 		PasswordDisabled *bool    `json:"password_disabled"`
+		Returns          string   `json:"returns"`
+		Keys             []string `json:"keys"`
 	} `json:"write_rules"`
 }
 
@@ -267,5 +271,52 @@ func TestCreateGivesNoLoginShell(t *testing.T) {
 	}
 	if m.creates[0]["shell"] != "/usr/sbin/nologin" {
 		t.Fatalf("want shell /usr/sbin/nologin (a value from user.shell_choices), got %v", m.creates[0]["shell"])
+	}
+}
+
+// recordedCreate is a NAS whose user.create answers in the recorded form: an
+// object of exactly the recorded keys, the record key set, the rest null.
+type recordedCreate struct {
+	*mutatingRPC
+	keys []string
+}
+
+func (n recordedCreate) Call(method string, timeout int64, params any) (json.RawMessage, error) {
+	raw, err := n.mutatingRPC.Call(method, timeout, params)
+	if method != "user.create" || err != nil {
+		return raw, err
+	}
+	record := map[string]any{}
+	for _, k := range n.keys {
+		record[k] = nil
+	}
+	record["id"] = n.nextID
+	out, _ := json.Marshal(record)
+	return envelope(string(out)), nil
+}
+
+// The target answers user.create with the account's record, not a bare id;
+// read as one, a create that landed is a "may have landed" failure every time.
+func TestAUserCreateAnsweredWithItsRecordIsApplied(t *testing.T) {
+	o := observed(t)
+	var keys []string
+	for _, r := range o.WriteRules {
+		if r.Case == "user.create returns" {
+			if r.Returns != "record" || !slices.Contains(r.Keys, "id") {
+				t.Fatalf("the recording says user.create returns %q with %v; this test reads a record with an id", r.Returns, r.Keys)
+			}
+			keys = r.Keys
+		}
+	}
+	if keys == nil {
+		t.Skip("the recording holds no user.create answer")
+	}
+	s, m := applyServer(t, `[]`)
+	s.nas = newNAS(func() (rpc, error) { return recordedCreate{m, keys}, nil }, []string{"25.04"})
+	s.nas.version, s.nas.probed = "25.04.2", true
+	s.nas.selfName, s.nas.selfUID = "syndra", 3001
+	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.org","desired":{"enabled":true}}`)
+	if rr.Code != http.StatusOK || decodeOutcome(t, rr).Effect != EffectApplied || len(m.creates) != 1 {
+		t.Fatalf("want 200 applied after one create, got %d %s", rr.Code, rr.Body.String())
 	}
 }

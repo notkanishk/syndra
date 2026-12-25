@@ -59,12 +59,15 @@ type homeDecision struct {
 	note string
 }
 
+// fileStat is the part of a `filesystem.stat` reply this add-on reads.
+type fileStat struct {
+	UID int64 `json:"uid"`
+}
+
 // statOwner returns the owner uid of a path, or ErrNoSuchPath. A stat that
 // fails for any other reason is an error, never "free".
 func (s *server) statOwner(ctx context.Context, p string) (int64, error) {
-	var st struct {
-		UID int64 `json:"uid"`
-	}
+	var st fileStat
 	if err := s.nas.call(ctx, "filesystem.stat", []any{p}, &st); err != nil {
 		if errors.Is(err, ErrNoSuchPath) {
 			return 0, ErrNoSuchPath
@@ -182,12 +185,7 @@ func (s *server) quotaOwed(ctx context.Context, desired desiredState, home strin
 	if dataset == "" {
 		return "", 0, false, nil
 	}
-	var rows []struct {
-		ID int64 `json:"id"`
-		// shape-optional: TrueNAS 25.10's get_quota schema says "absent if no
-		// quota is set", and the production NAS had none set when recorded.
-		Quota int64 `json:"quota"`
-	}
+	var rows []quotaRow
 	if err := s.nas.call(ctx, "pool.dataset.get_quota", []any{dataset, "USER", []any{[]any{"id", "=", uid}}}, &rows); err != nil {
 		return "", 0, false, fmt.Errorf("read the home folder limit: %w", err)
 	}

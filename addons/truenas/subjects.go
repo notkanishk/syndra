@@ -92,10 +92,14 @@ var errGroupsTruncated = errors.New("the target has more groups than one read re
 // been tested against and as quoted strings on some directory-service rows, and
 // this add-on never does arithmetic on one — it reads an id and hands the same
 // id back. Round-tripping the token means being wrong about which form a given
-// release uses costs nothing.
+// release uses costs nothing. An object, array or bool is refused: it is no
+// id, and taken as one it would be handed back to the NAS by the next write.
 type apiID struct{ raw json.RawMessage }
 
 func (i *apiID) UnmarshalJSON(b []byte) error {
+	if len(b) == 0 || !strings.ContainsRune(`"n-0123456789`, rune(b[0])) {
+		return errors.New("a record id is a number or a string")
+	}
 	i.raw = append(json.RawMessage(nil), b...)
 	return nil
 }
@@ -295,6 +299,22 @@ func (s *server) readGroups(ctx context.Context) ([]nasGroup, error) {
 	return groups, nil
 }
 
+// memberRow is an account's groups, as groupsOf and smbMemberships select
+// them.
+type memberRow struct {
+	// The primary group is its OWN field and is not repeated in `groups`.
+	// Membership through it counts for both audit lists, so leaving it out
+	// would miss an ignore_list naming somebody's primary group and report
+	// them as watched.
+	//
+	// Raw for the same reason `event_data` is: the inner shape of this one
+	// is not in the recorded contract, some releases answer the record and
+	// some the bare id, and a surprise in it must cost this field rather
+	// than the whole read.
+	Group  json.RawMessage `json:"group"`
+	Groups []apiID         `json:"groups"`
+}
+
 // groupsOf names the groups one account belongs to.
 //
 // Names, not ids, because the only caller compares them against an SMB audit
@@ -307,19 +327,7 @@ func (s *server) readGroups(ctx context.Context) ([]nasGroup, error) {
 // and one-at-a-time; cache the group index beside the method list if a caller
 // ever makes this a loop.
 func (s *server) groupsOf(ctx context.Context, username string) (map[string]bool, error) {
-	var accounts []struct {
-		// The primary group is its OWN field and is not repeated in `groups`.
-		// Membership through it counts for both audit lists, so leaving it out
-		// would miss an ignore_list naming somebody's primary group and report
-		// them as watched.
-		//
-		// Raw for the same reason `event_data` is: the inner shape of this one
-		// is not in the recorded contract, some releases answer the record and
-		// some the bare id, and a surprise in it must cost this field rather
-		// than the whole read.
-		Group  json.RawMessage `json:"group"`
-		Groups []apiID         `json:"groups"`
-	}
+	var accounts []memberRow
 	if err := s.nas.call(ctx, "user.query",
 		[]any{[]any{[]any{"username", "=", username}},
 			map[string]any{"select": []string{"group", "groups"}}},
@@ -363,10 +371,7 @@ func memberOfNames(primary json.RawMessage, groups []apiID, names map[string]str
 // to watch to record everyone (shareAudit.recordsEveryone). One user read and
 // one group read.
 func (s *server) smbMemberships(ctx context.Context) ([]map[string]bool, error) {
-	var accounts []struct {
-		Group  json.RawMessage `json:"group"` // as groupsOf reads it
-		Groups []apiID         `json:"groups"`
-	}
+	var accounts []memberRow
 	if err := s.nas.call(ctx, "user.query",
 		[]any{[]any{[]any{"smb", "=", true}, []any{"locked", "=", false}},
 			map[string]any{"select": []string{"group", "groups"}}},
@@ -403,15 +408,13 @@ func primaryGroupID(raw json.RawMessage) (apiID, bool) {
 		}
 		return record.ID, record.ID.known()
 	}
-	// A bare token, and only a scalar one. `apiID` keeps whatever arrived and
-	// never fails to unmarshal, so without this an array or any other surprise
-	// becomes an "id" that matches no group — carried around and compared
-	// against real ones rather than reported as the nothing it is.
-	if trimmed[0] == '[' {
+	// A bare token. `apiID` refuses an array, a bool or any other surprise, so
+	// one is reported as the nothing it is, never carried around as an "id"
+	// that matches no group.
+	var bare apiID
+	if json.Unmarshal(trimmed, &bare) != nil {
 		return apiID{}, false
 	}
-	var bare apiID
-	_ = json.Unmarshal(trimmed, &bare)
 	return bare, bare.known()
 }
 
@@ -537,6 +540,9 @@ func lookupRefusal(err error) error {
 	case errors.Is(err, errAmbiguousAccount):
 		detail, next := ambiguityWords()
 		return errors.New(detail + " " + next)
+	case errors.As(err, new(*unexpectedReply)):
+		// Answered in a form the add-on does not know: never "not found".
+		return err
 	default:
 		return errAccountNotFound
 	}
