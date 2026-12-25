@@ -222,6 +222,9 @@ func (s *server) collectSessions(ctx context.Context, now time.Time, snap Snapsh
 	if failed == nil {
 		audits, failed = s.readShareAudit(ctx)
 	}
+	if failed == nil { // settings read through a changed function judge no share (§6.1)
+		failed = unchecked(ctx)
+	}
 	var counted map[string]bool
 	if failed == nil { // the settings were seen: the chain is judged now, whatever fails below
 		counted, failed = s.coverSessions(ctx, &meta, audits, now)

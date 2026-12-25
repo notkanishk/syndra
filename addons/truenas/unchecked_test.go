@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -14,6 +17,11 @@ import (
 // never concluded from: current false, stale.reason unchecked, the function
 // named in the note. Until 9d the verdict is the release gate's (verdictOf),
 // so an untested major makes every function changed.
+
+// uncheckedCopy is design-version-check §9's operator row for a read marked
+// unchecked, word for word: it names who acts and no function (the list is
+// health's version_check).
+const uncheckedCopy = "TrueNAS changed how it answers this. Syndra shows it but doesn't act on it or count it. Update the add-on."
 
 func TestAReadThroughAChangedFunctionIsUnchecked(t *testing.T) {
 	s := testServer(t, &fakeRPC{users: fixtureUsers, groups: fixtureGroups, version: "27.10.0"})
@@ -27,15 +35,11 @@ func TestAReadThroughAChangedFunctionIsUnchecked(t *testing.T) {
 		if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || rr.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", path, rr.Code, rr.Body)
 		}
-		if got.Current || got.Stale == nil || got.Stale.Reason != "unchecked" || !strings.Contains(got.Stale.Note, "user.query") {
-			t.Errorf("%s: current %v, stale %+v; want current false, unchecked, naming user.query", path, got.Current, got.Stale)
+		if got.Current || got.Stale == nil || got.Stale.Reason != "unchecked" || got.Stale.Note != uncheckedCopy {
+			t.Errorf("%s: current %v, stale %+v; want current false, unchecked, the operator's sentence", path, got.Current, got.Stale)
 		}
 		if i == 2 && (got.Stale == nil || got.Stale.RetryAfter < 1) {
 			t.Errorf("inside the cooldown: stale %+v; an unchecked copy still says when to ask again", got.Stale)
-		}
-		// The check's own reads (system.version, auth.me, on the reconnect) are not functions it judges.
-		if got.Stale != nil && (strings.Contains(got.Stale.Note, "system.version") || strings.Contains(got.Stale.Note, "auth.me")) {
-			t.Errorf("%s: %q names a read of the check's own", path, got.Stale.Note)
 		}
 		if got.TakenAt == "" {
 			t.Errorf("%s: an unchecked read keeps the moment it was taken", path)
@@ -79,8 +83,8 @@ func TestAPlanThroughAChangedFunctionIsUnchecked(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || rr.Code != http.StatusOK {
 		t.Fatalf("%d %s", rr.Code, rr.Body)
 	}
-	if got.Current || got.Stale == nil || got.Stale.Reason != "unchecked" || !strings.Contains(got.Stale.Note, "user.query") {
-		t.Errorf("current %v, stale %+v; want current false, unchecked, naming user.query", got.Current, got.Stale)
+	if got.Current || got.Stale == nil || got.Stale.Reason != "unchecked" || got.Stale.Note != uncheckedCopy {
+		t.Errorf("current %v, stale %+v; want current false, unchecked, the operator's sentence", got.Current, got.Stale)
 	}
 }
 
@@ -128,5 +132,141 @@ func TestAnUncheckedCopyServedInAnOutageStaysUnchecked(t *testing.T) {
 	})
 	if err != nil || obs.Current || obs.Stale == nil || obs.Stale.Reason != "unchecked" {
 		t.Errorf("err %v, observed %+v; the outage's copy is the unchecked read", err, obs)
+	}
+}
+
+// An unchecked run judges no share: the settings it read through a changed
+// function leave the sessions chain as it was, even when they say auditing
+// is off, so the held days are not gaps with a reason they never had.
+func TestAnUncheckedRunLeavesTheSessionsChainAsItWas(t *testing.T) {
+	off := strings.Replace(statsShares, `"name":"main","path":"/mnt/tank/main","enabled":true,"audit":{"enable":true`,
+		`"name":"main","path":"/mnt/tank/main","enabled":true,"audit":{"enable":false`, 1)
+	for name, shares := range map[string]string{"as they were": statsShares, "auditing off": off} {
+		t.Run(name, func(t *testing.T) {
+			s, nas, at := statsServer(t)
+			s.collectStatsOnce(t.Context()) // 9 Nov, tested: main seen recording
+			before, _, err := s.store.StatsMeta(metricSessions)
+			if err != nil || before.Recording["main"].IsZero() {
+				t.Fatalf("meta %+v, %v; main is recorded before the change", before, err)
+			}
+			nas.mu.Lock()
+			nas.version, nas.shares = "27.10.0", shares
+			nas.mu.Unlock()
+			s.nas.mu.Lock()
+			s.nas.version = "27.10.0"
+			s.nas.mu.Unlock()
+			*at = day0.Add(26 * time.Hour)
+			s.collectStatsOnce(t.Context())
+
+			after, _, err := s.store.StatsMeta(metricSessions)
+			if err != nil || !maps.EqualFunc(before.Recording, after.Recording, time.Time.Equal) ||
+				!maps.EqualFunc(before.LastSeen, after.LastSeen, time.Time.Equal) {
+				t.Errorf("recording %v, last seen %v; was %v, %v (%v)", after.Recording, after.LastSeen, before.Recording, before.LastSeen, err)
+			}
+		})
+	}
+}
+
+// A fresher read inside another's live read keeps its mark on the outer one:
+// the outer read and its copy were served through the same changed function.
+func TestANestedReadsUncheckedReachesTheOuterRead(t *testing.T) {
+	f := &fresher{}
+	for _, what := range []string{"the read now", "its copy"} {
+		_, obs, err := f.read(t.Context(), "subjects", false, func(ctx context.Context) (any, time.Time, error) {
+			_, _, err := f.read(ctx, "quota", true, func(ctx context.Context) (any, time.Time, error) {
+				noteUnchecked(ctx, "pool.dataset.get_quota")
+				return "quota", time.Now(), nil
+			})
+			return "accounts", time.Now(), err
+		})
+		if err != nil || obs.Current || obs.Stale == nil || obs.Stale.Reason != "unchecked" {
+			t.Errorf("%s: err %v, observed %+v; want unchecked", what, err, obs)
+		}
+	}
+}
+
+// Every caller that joined the flight of an unchecked read is told so. The
+// flight is held open until the others are in read (the clock is asked under
+// the lock, after the flight is registered), so each joins; no sleeps.
+func TestEveryCallerJoinedToAnUncheckedReadIsTold(t *testing.T) {
+	const callers = 3
+	var asked atomic.Int32
+	in := make(chan struct{})
+	f := &fresher{now: func() time.Time {
+		if asked.Add(1) == callers {
+			close(in)
+		}
+		return time.Now()
+	}}
+	got := make([]Observed, callers)
+	var wg sync.WaitGroup
+	for i := range callers {
+		wg.Go(func() {
+			_, got[i], _ = f.read(t.Context(), "subjects", false, func(ctx context.Context) (any, time.Time, error) {
+				<-in
+				noteUnchecked(ctx, "user.query")
+				return "accounts", time.Now(), nil
+			})
+		})
+	}
+	wg.Wait()
+	for i, o := range got {
+		if o.Stale == nil || o.Stale.Reason != "unchecked" {
+			t.Errorf("caller %d: %+v; a joined caller gets the flight's mark", i, o)
+		}
+	}
+}
+
+// The disk mirror is a checked read: an unchecked one is never saved over it,
+// so /subjects and /plan, with the NAS down and nothing in memory, serve and
+// plan from the older checked read, as unreachable.
+func TestTheMirrorKeepsTheLastCheckedRead(t *testing.T) {
+	fake := &fakeRPC{users: fixtureUsers, groups: fixtureGroups}
+	s := testServer(t, fake)
+	s.handleSubjects(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/subjects?fresh=true", nil), nil)
+	checked, _, _ := s.store.GetSnapshot()
+	checked.TakenAt = day0.UTC() // older, so every answer below says which read it is
+	if err := s.store.PutSnapshot(checked); err != nil {
+		t.Fatal(err)
+	}
+
+	fake.version, fake.users = "27.10.0", fixtureUsers[:strings.Index(fixtureUsers, "},")+1]+"]" // one account fewer
+	s.nas.version = "27.10.0"
+	s.fresh.forget()
+	s.handleSubjects(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/subjects?fresh=true", nil), nil)
+
+	fake.err = errReadAfterWrite
+	s.fresh.forget() // as after a restart
+	rr := httptest.NewRecorder()
+	s.handleSubjects(rr, httptest.NewRequest(http.MethodGet, "/subjects", nil), nil)
+	var got SubjectsResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || len(got.Subjects) != len(checked.Subjects) || got.TakenAt != rfc3339(day0) ||
+		got.Stale == nil || got.Stale.Reason != "unreachable" {
+		t.Errorf("%d subjects, stale %+v; want the checked mirror's %d, unreachable", len(got.Subjects), got.Stale, len(checked.Subjects))
+	}
+	rr = httptest.NewRecorder()
+	planInto(t, s, rr, `{"subjects":[]}`)
+	var plan PlanResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &plan); err != nil || plan.TakenAt != rfc3339(day0) {
+		t.Errorf("plan taken at %q, want the checked mirror's %s: %s", plan.TakenAt, rfc3339(day0), rr.Body)
+	}
+}
+
+// A plan built from the mirror after the live read failed part way is not
+// marked by what that failed read was served through: it was not planned
+// from it.
+func TestAPlanFromTheMirrorIsNotMarkedByTheFailedRead(t *testing.T) {
+	fake := &fakeRPC{users: fixtureUsers, groups: fixtureGroups}
+	s := testServer(t, fake)
+	s.handleSubjects(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/subjects?fresh=true", nil), nil)
+
+	fake.version, s.nas.version = "27.10.0", "27.10.0"
+	fake.refuse = map[string]string{"group.query": "[EFAULT] the groups could not be read"} // user.query answered, then this
+	rr := httptest.NewRecorder()
+	planInto(t, s, rr, `{"subjects":[]}`)
+	var plan PlanResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &plan); err != nil || rr.Code != http.StatusOK || plan.Current ||
+		plan.Stale == nil || plan.Stale.Reason == "unchecked" {
+		t.Errorf("%d, stale %+v; a plan from the mirror says why it is not current, not unchecked: %s", rr.Code, plan.Stale, rr.Body)
 	}
 }

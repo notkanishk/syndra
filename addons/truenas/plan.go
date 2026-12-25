@@ -120,6 +120,7 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request, body []byte)
 			return
 		}
 		snap, current = cached, false
+		ctx = withUnchecked(r.Context()) // planned from the mirror, not from what the failed read was served through
 	}
 	ix := indexAccounts(snap.Subjects) // the one lookup of accounts the wishes and the stats use too
 	claimed, err := s.store.BoundUsernames()

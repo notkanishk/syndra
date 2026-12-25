@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 )
@@ -121,12 +120,24 @@ func noteUnchecked(ctx context.Context, method string) {
 }
 
 // uncheckedRead is a read served through changed functions: shown, never
-// concluded from. Its text is the stale note.
+// concluded from. Its text is the stale note, design-version-check §9's
+// operator row; the functions are health's version_check to list.
 type uncheckedRead []string
 
 func (u uncheckedRead) Error() string {
-	return "TrueNAS changed how it answers " + strings.Join(u, ", ") +
-		" on this version, so this is shown but nothing is planned or counted from it until the add-on is updated."
+	return "TrueNAS changed how it answers this. Syndra shows it but doesn't act on it or count it. Update the add-on."
+}
+
+// noted is why, its functions also noted on ctx: a read made inside another
+// (a /plan, a collector run, an outer fresher read) was served through them
+// too, so a nested read's own note does not hide them from it.
+func noted(ctx context.Context, why error) error {
+	if u, ok := why.(uncheckedRead); ok {
+		for _, m := range u {
+			noteUnchecked(ctx, m)
+		}
+	}
+	return why
 }
 
 // unchecked is ctx's note as an error: nil when every function it was served
@@ -235,7 +246,8 @@ func (f *fresher) clock() time.Time {
 // read answers key from the copy, from a read of the NAS now (live), or from
 // a read already under way. live returns the value and the instant of the
 // read; it reads through the ctx it is given, which notes the changed
-// functions it is served through (unchecked).
+// functions it is served through (unchecked). The answer's own are noted on
+// ctx as well (noted).
 func (f *fresher) read(ctx context.Context, key string, fresh bool, live func(context.Context) (any, time.Time, error)) (any, Observed, error) {
 	f.mu.Lock()
 	if f.kept == nil {
@@ -247,7 +259,7 @@ func (f *fresher) read(ctx context.Context, key string, fresh bool, live func(co
 	switch fl := f.flights[key]; {
 	case !fresh && kept && now.Sub(k.at) < freshMaxAge:
 		f.mu.Unlock()
-		return k.val, staleAt(k.at, "cached", wait).marked(k.unchecked), nil
+		return k.val, staleAt(k.at, "cached", wait).marked(noted(ctx, k.unchecked)), nil
 	case fl != nil:
 		f.mu.Unlock()
 		<-fl.done
@@ -256,19 +268,19 @@ func (f *fresher) read(ctx context.Context, key string, fresh bool, live func(co
 			if fresh {
 				reason = "cooldown"
 			}
-			return fl.val, staleAt(fl.at, reason, f.wait(key)).marked(fl.unchecked), nil
+			return fl.val, staleAt(fl.at, reason, f.wait(key)).marked(noted(ctx, fl.unchecked)), nil
 		}
-		return f.fallback(key, fl.err)
+		return f.fallback(ctx, key, fl.err)
 	case fresh && wait > 0:
 		failed := f.failed[key]
 		f.mu.Unlock()
 		if failed != nil {
 			// The last read failed: answered as it was, the copy unreachable or
 			// the error, not as a read moments ago. Still no second attempt.
-			return f.fallback(key, failed)
+			return f.fallback(ctx, key, failed)
 		}
 		if kept {
-			return k.val, staleAt(k.at, "cooldown", wait).marked(k.unchecked), nil
+			return k.val, staleAt(k.at, "cooldown", wait).marked(noted(ctx, k.unchecked)), nil
 		}
 		return nil, Observed{}, errCooldown{retryAfter: wait}
 	}
@@ -277,9 +289,9 @@ func (f *fresher) read(ctx context.Context, key string, fresh bool, live func(co
 	gen := f.gen
 	f.mu.Unlock()
 
-	ctx = withUnchecked(ctx)
-	fl.val, fl.at, fl.err = live(ctx)
-	fl.unchecked = unchecked(ctx)
+	own := withUnchecked(ctx)
+	fl.val, fl.at, fl.err = live(own)
+	fl.unchecked = unchecked(own)
 
 	f.mu.Lock()
 	if f.flights[key] == fl { // a write may have forgotten it already
@@ -299,16 +311,16 @@ func (f *fresher) read(ctx context.Context, key string, fresh bool, live func(co
 	close(fl.done)
 	f.mu.Unlock()
 	if fl.err != nil {
-		return f.fallback(key, fl.err)
+		return f.fallback(ctx, key, fl.err)
 	}
-	return fl.val, Observed{TakenAt: rfc3339(fl.at), Current: true}.marked(fl.unchecked), nil
+	return fl.val, Observed{TakenAt: rfc3339(fl.at), Current: true}.marked(noted(ctx, fl.unchecked)), nil
 }
 
 // fallback answers a failed read: the copy, labelled unreachable (a slow or
 // failing app yields stale, never an error), unless the failure is a decision
 // about the request (an operation's 4xx: no bound account) rather than the NAS
 // failing to be read, or there is no copy to serve.
-func (f *fresher) fallback(key string, err error) (any, Observed, error) {
+func (f *fresher) fallback(ctx context.Context, key string, err error) (any, Observed, error) {
 	if refusal(err) || errors.Is(err, errStoreUnreadable) || errors.Is(err, errTornRead) {
 		// The add-on's own store failed, or TrueNAS changed mid-read (errTornRead): the copy served as
 		// "unreachable" would say the wrong thing, so the error is the answer.
@@ -320,7 +332,7 @@ func (f *fresher) fallback(key string, err error) (any, Observed, error) {
 	if !kept {
 		return nil, Observed{}, err
 	}
-	return k.val, Observed{TakenAt: rfc3339(k.at), Stale: staleSince(k.at, err)}.marked(k.unchecked), nil
+	return k.val, Observed{TakenAt: rfc3339(k.at), Stale: staleSince(k.at, err)}.marked(noted(ctx, k.unchecked)), nil
 }
 
 // refusal is a failure that is a decision about the request (an operation's

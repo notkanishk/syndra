@@ -593,11 +593,15 @@ func (s *server) handleSubjects(w http.ResponseWriter, r *http.Request, _ []byte
 		if err != nil {
 			return nil, time.Time{}, err
 		}
-		if putErr := s.store.PutSnapshot(snap); putErr != nil {
-			// The read is good; only the mirror failed. Logged and served,
-			// because refusing a current read to protect a backstop inverts
-			// which of the two matters.
-			log.Printf("[STORE] could not persist snapshot: %v", putErr)
+		// The mirror stays the last checked read: served later as unreachable
+		// and planned from, it is never one read through a changed function (§6.1).
+		if unchecked(ctx) == nil {
+			if putErr := s.store.PutSnapshot(snap); putErr != nil {
+				// The read is good; only the mirror failed. Logged and served,
+				// because refusing a current read to protect a backstop inverts
+				// which of the two matters.
+				log.Printf("[STORE] could not persist snapshot: %v", putErr)
+			}
 		}
 		read, err := s.attributed(snap.Subjects, s.homeLimits(ctx, snap.Subjects), snap.Truncated)
 		return read, snap.TakenAt, err
