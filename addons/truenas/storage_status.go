@@ -195,7 +195,7 @@ func (s *server) countFor(ctx context.Context, uid int64, fresh bool) (memberCou
 // NAS call per home per card. A write forgets it like every copy. The
 // collector reads its own tables and never this copy.
 func (s *server) quotaTable(ctx context.Context, dataset string, fresh bool) (map[int64]PlaceUsage, Observed) {
-	val, obs, err := s.fresh.read("quota:"+dataset, fresh, func() (any, time.Time, error) {
+	val, obs, err := s.fresh.read(ctx, "quota:"+dataset, fresh, func(ctx context.Context) (any, time.Time, error) {
 		t := s.userQuotas(ctx, dataset)
 		if t == nil {
 			return nil, time.Time{}, fmt.Errorf("the quota table of %s could not be read", dataset)

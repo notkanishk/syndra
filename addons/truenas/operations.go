@@ -213,7 +213,7 @@ func (s *server) readNow(ctx context.Context, w http.ResponseWriter, name string
 		return
 	}
 	params, _ := json.Marshal(publicParams(name, req.Params))
-	val, obs, err := s.fresh.read(name+":"+req.Subject+":"+string(params), req.Fresh, func() (any, time.Time, error) {
+	val, obs, err := s.fresh.read(ctx, name+":"+req.Subject+":"+string(params), req.Fresh, func(ctx context.Context) (any, time.Time, error) {
 		res, status, err := s.runOperation(ctx, name, req)
 		if err != nil {
 			return nil, time.Time{}, opFailure{status, err}

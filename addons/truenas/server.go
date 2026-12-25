@@ -588,18 +588,22 @@ func (s *server) attributed(subjects []Subject, limits map[int64]string, truncat
 // STORE_UNREADABLE, as /plan answers it, unless a copy attributed earlier is
 // kept (the copy, labelled unreachable).
 func (s *server) handleSubjects(w http.ResponseWriter, r *http.Request, _ []byte) {
-	val, obs, err := s.fresh.read("subjects", wantsFresh(r), func() (any, time.Time, error) {
-		snap, err := s.readSubjects(r.Context())
+	val, obs, err := s.fresh.read(r.Context(), "subjects", wantsFresh(r), func(ctx context.Context) (any, time.Time, error) {
+		snap, err := s.readSubjects(ctx)
 		if err != nil {
 			return nil, time.Time{}, err
 		}
-		if putErr := s.store.PutSnapshot(snap); putErr != nil {
-			// The read is good; only the mirror failed. Logged and served,
-			// because refusing a current read to protect a backstop inverts
-			// which of the two matters.
-			log.Printf("[STORE] could not persist snapshot: %v", putErr)
+		// The mirror stays the last checked read: served later as unreachable
+		// and planned from, it is never one read through a changed function (§6.1).
+		if unchecked(ctx) == nil {
+			if putErr := s.store.PutSnapshot(snap); putErr != nil {
+				// The read is good; only the mirror failed. Logged and served,
+				// because refusing a current read to protect a backstop inverts
+				// which of the two matters.
+				log.Printf("[STORE] could not persist snapshot: %v", putErr)
+			}
 		}
-		read, err := s.attributed(snap.Subjects, s.homeLimits(r.Context(), snap.Subjects), snap.Truncated)
+		read, err := s.attributed(snap.Subjects, s.homeLimits(ctx, snap.Subjects), snap.Truncated)
 		return read, snap.TakenAt, err
 	})
 	if writeCooldown(w, err) {

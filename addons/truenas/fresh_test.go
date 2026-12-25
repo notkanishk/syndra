@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,7 +22,7 @@ import (
 
 // keepCopy makes val the copy of key, read at at.
 func keepCopy(s *server, key string, val any, at time.Time) {
-	_, _, _ = s.fresh.read(key, true, func() (any, time.Time, error) { return val, at, nil })
+	_, _, _ = s.fresh.read(context.Background(), key, true, func(context.Context) (any, time.Time, error) { return val, at, nil })
 }
 
 // ageCopies moves the fresher's clock by d, so every copy and cooldown is d
@@ -180,15 +181,15 @@ func TestAGoodReadEndsTheOutage(t *testing.T) {
 	var f fresher
 	now := time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC)
 	f.now = func() time.Time { return now }
-	down := func() (any, time.Time, error) { return nil, time.Time{}, ErrNotSent }
-	up := func() (any, time.Time, error) { return "accounts", now, nil }
-	_, _, _ = f.read("subjects", true, down)
+	down := func(context.Context) (any, time.Time, error) { return nil, time.Time{}, ErrNotSent }
+	up := func(context.Context) (any, time.Time, error) { return "accounts", now, nil }
+	_, _, _ = f.read(context.Background(), "subjects", true, down)
 	now = now.Add(time.Minute)
-	if _, obs, err := f.read("subjects", true, up); err != nil || !obs.Current {
+	if _, obs, err := f.read(context.Background(), "subjects", true, up); err != nil || !obs.Current {
 		t.Fatalf("the NAS back: %+v %v", obs, err)
 	}
 	now = now.Add(5 * time.Second)
-	if _, obs, _ := f.read("subjects", true, down); obs.Stale == nil || obs.Stale.Reason != "cooldown" {
+	if _, obs, _ := f.read(context.Background(), "subjects", true, down); obs.Stale == nil || obs.Stale.Reason != "cooldown" {
 		t.Errorf("inside the cooldown of a good read: %+v, want cooldown", obs)
 	}
 }
@@ -221,7 +222,7 @@ func TestConcurrentFreshReadsAreOneRead(t *testing.T) {
 	var f fresher
 	var reads atomic.Int32
 	started, release := make(chan struct{}), make(chan struct{})
-	live := func() (any, time.Time, error) {
+	live := func(context.Context) (any, time.Time, error) {
 		if reads.Add(1) == 1 {
 			close(started)
 		}
@@ -232,10 +233,10 @@ func TestConcurrentFreshReadsAreOneRead(t *testing.T) {
 	obs := make([]Observed, 2)
 	errs := make([]error, 2)
 	wg.Add(1)
-	go func() { defer wg.Done(); _, obs[0], errs[0] = f.read("subjects", true, live) }()
+	go func() { defer wg.Done(); _, obs[0], errs[0] = f.read(context.Background(), "subjects", true, live) }()
 	<-started
 	wg.Add(1)
-	go func() { defer wg.Done(); _, obs[1], errs[1] = f.read("subjects", true, live) }()
+	go func() { defer wg.Done(); _, obs[1], errs[1] = f.read(context.Background(), "subjects", true, live) }()
 	time.Sleep(50 * time.Millisecond) // the second is waiting on the first
 	close(release)
 	wg.Wait()
@@ -411,7 +412,7 @@ func TestAReadThatBeganBeforeAWriteIsNotKept(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _, _ = f.read("subjects", false, func() (any, time.Time, error) { <-release; return "before", time.Now(), nil })
+		_, _, _ = f.read(context.Background(), "subjects", false, func(context.Context) (any, time.Time, error) { <-release; return "before", time.Now(), nil })
 	}()
 	for {
 		f.mu.Lock()
@@ -425,7 +426,7 @@ func TestAReadThatBeganBeforeAWriteIsNotKept(t *testing.T) {
 	f.forget()
 	close(release)
 	<-done
-	val, obs, _ := f.read("subjects", false, func() (any, time.Time, error) { return "after", time.Now(), nil })
+	val, obs, _ := f.read(context.Background(), "subjects", false, func(context.Context) (any, time.Time, error) { return "after", time.Now(), nil })
 	if val != "after" || !obs.Current {
 		t.Errorf("the read from before the write was kept: %v %+v", val, obs)
 	}
@@ -441,7 +442,7 @@ func TestAReadAfterAWriteNeverJoinsAReadBegunBeforeIt(t *testing.T) {
 	releaseOld, oldDone := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(oldDone)
-		_, _, _ = f.read("subjects", false, func() (any, time.Time, error) { <-releaseOld; return "before", time.Now(), nil })
+		_, _, _ = f.read(context.Background(), "subjects", false, func(context.Context) (any, time.Time, error) { <-releaseOld; return "before", time.Now(), nil })
 	}()
 	for !running() {
 		time.Sleep(time.Millisecond)
@@ -455,7 +456,7 @@ func TestAReadAfterAWriteNeverJoinsAReadBegunBeforeIt(t *testing.T) {
 	}
 	newDone := make(chan answer)
 	go func() {
-		val, obs, _ := f.read("subjects", true, func() (any, time.Time, error) {
+		val, obs, _ := f.read(context.Background(), "subjects", true, func(context.Context) (any, time.Time, error) {
 			close(startedNew)
 			<-releaseNew
 			return "after", time.Now(), nil
@@ -474,7 +475,7 @@ func TestAReadAfterAWriteNeverJoinsAReadBegunBeforeIt(t *testing.T) {
 	joined := make(chan any)
 	var thirdRead atomic.Bool
 	go func() {
-		val, _, _ := f.read("subjects", false, func() (any, time.Time, error) { thirdRead.Store(true); return "third", time.Now(), nil })
+		val, _, _ := f.read(context.Background(), "subjects", false, func(context.Context) (any, time.Time, error) { thirdRead.Store(true); return "third", time.Now(), nil })
 		joined <- val
 	}()
 	time.Sleep(20 * time.Millisecond) // the third is waiting on the read after the write

@@ -199,7 +199,7 @@ type reachRead struct {
 // fresh asks for a read of the NAS now. A write that must be judged against
 // what is there reads readSharesACLs itself.
 func (s *server) reach(ctx context.Context, fresh bool) (reachRead, Observed, error) {
-	val, obs, err := s.fresh.read("reach", fresh, func() (any, time.Time, error) {
+	val, obs, err := s.fresh.read(ctx, "reach", fresh, func(ctx context.Context) (any, time.Time, error) {
 		groups, err := s.readGroups(ctx)
 		if err != nil {
 			return nil, time.Time{}, err

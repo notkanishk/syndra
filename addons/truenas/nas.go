@@ -607,7 +607,14 @@ func (n *NAS) call(ctx context.Context, method string, params any, out any) erro
 		return fmt.Errorf("%s is not a read this add-on makes; a write goes through the mutation log", method)
 	}
 	n.reads.Add(1)
-	return n.roundTrip(ctx, method, params, out)
+	err := n.roundTrip(ctx, method, params, out)
+	// A function the check judges (deps; never the check's own reads), served
+	// on a version read and changed: the reply is unchecked
+	// (design-version-check §6.1). A version not read is unread, 9d's.
+	if _, judged := deps[method]; judged && err == nil && n.Version() != "" && n.verdictOf(method) == compat.Changed {
+		noteUnchecked(ctx, method)
+	}
+	return err
 }
 
 // sendWrite issues one write. Only server.send calls it, inside server.mutate
@@ -724,7 +731,8 @@ func orZero[T any](p *T) T {
 	return *p
 }
 
-// verdictOf is a method's verdict, for an unexpected reply's details.
+// verdictOf is a method's verdict, for an unexpected reply's details and a
+// read's unchecked note (call).
 //
 // ponytail: the old gate's whole-version answer (MajorSupported), as
 // versionCheck gives it; slice 9d reads the per-function report instead.

@@ -88,6 +88,12 @@ func collectStats(ctx context.Context, s *server, every time.Duration) {
 // NAS paging its audit log is still answering.
 func (s *server) collectStatsOnce(ctx context.Context) {
 	ctx = withCallLimit(ctx, collectCallTimeout)
+	// A read through a changed function fails each metric that asks after
+	// it was made, as an unread NAS does (design-version-check §6.1).
+	// ponytail: one note per run, so usage is also held when only a function
+	// the sessions read changed; split the note per metric if 9d's
+	// per-function verdicts make that day's sample matter.
+	ctx = withUnchecked(ctx)
 	now := s.stats.clock()
 	snap, errAccounts := s.readSubjects(ctx)
 	bound, errBound := s.boundUIDs(snap.Subjects) // unread, the run fails like any other
@@ -216,6 +222,12 @@ func (s *server) collectSessions(ctx context.Context, now time.Time, snap Snapsh
 	if failed == nil {
 		audits, failed = s.readShareAudit(ctx)
 	}
+	if failed == nil { // settings read through a changed function judge no share (§6.1)
+		// ponytail: asked before coverSessions, whose smbMemberships reads user.query and group.query
+		// after this check. Safe only because readSubjects read those same functions earlier in this
+		// run, on this note. Ask again inside coverSessions if 9d splits the note per metric.
+		failed = unchecked(ctx)
+	}
 	var counted map[string]bool
 	if failed == nil { // the settings were seen: the chain is judged now, whatever fails below
 		counted, failed = s.coverSessions(ctx, &meta, audits, now)
@@ -230,6 +242,9 @@ func (s *server) collectSessions(ctx context.Context, now time.Time, snap Snapsh
 	}
 	if failed == nil {
 		rows, capped, failed = s.auditConnects(ctx, c.midnight(count))
+	}
+	if failed == nil {
+		failed = unchecked(ctx)
 	}
 	if failed != nil {
 		s.failedRun(metricSessions, meta, now, failed)
@@ -568,6 +583,12 @@ func (s *server) collectUsage(ctx context.Context, now time.Time, snap Snapshot,
 		} else if t[sub.UID].UsedBytes > 0 {
 			unboundOf(sub.UID, homeUnbound)
 		}
+	}
+	if why := unchecked(ctx); why != nil { // every read made: a quota table through a changed function
+		for m, meta := range metas {
+			s.failedRun(m, meta, now, why)
+		}
+		return
 	}
 	home = append(home, point("", nil, homeTotal))
 	if len(lockedHomes) > 0 {
