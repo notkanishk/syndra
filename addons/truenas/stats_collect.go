@@ -223,6 +223,9 @@ func (s *server) collectSessions(ctx context.Context, now time.Time, snap Snapsh
 		audits, failed = s.readShareAudit(ctx)
 	}
 	if failed == nil { // settings read through a changed function judge no share (§6.1)
+		// ponytail: asked before coverSessions, whose smbMemberships reads user.query and group.query
+		// after this check. Safe only because readSubjects read those same functions earlier in this
+		// run, on this note. Ask again inside coverSessions if 9d splits the note per metric.
 		failed = unchecked(ctx)
 	}
 	var counted map[string]bool

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -167,21 +168,96 @@ func TestAnUncheckedRunLeavesTheSessionsChainAsItWas(t *testing.T) {
 	}
 }
 
-// A fresher read inside another's live read keeps its mark on the outer one:
-// the outer read and its copy were served through the same changed function.
+// A fresher read inside another's live read keeps its mark on the outer one,
+// however the inner read is served: the outer read and its copy were served
+// through the same changed function.
 func TestANestedReadsUncheckedReachesTheOuterRead(t *testing.T) {
-	f := &fresher{}
-	for _, what := range []string{"the read now", "its copy"} {
-		_, obs, err := f.read(t.Context(), "subjects", false, func(ctx context.Context) (any, time.Time, error) {
-			_, _, err := f.read(ctx, "quota", true, func(ctx context.Context) (any, time.Time, error) {
-				noteUnchecked(ctx, "pool.dataset.get_quota")
-				return "quota", time.Now(), nil
-			})
-			return "accounts", time.Now(), err
-		})
-		if err != nil || obs.Current || obs.Stale == nil || obs.Stale.Reason != "unchecked" {
-			t.Errorf("%s: err %v, observed %+v; want unchecked", what, err, obs)
+	marked := func(ctx context.Context) (any, time.Time, error) {
+		noteUnchecked(ctx, "pool.dataset.get_quota")
+		return "quota", time.Now(), nil
+	}
+	unread := func(context.Context) (any, time.Time, error) {
+		t.Error("the inner read was read again")
+		return nil, time.Time{}, nil
+	}
+	quota := func(f *fresher, fresh bool, live func(context.Context) (any, time.Time, error)) func(context.Context) error {
+		return func(ctx context.Context) error {
+			_, _, err := f.read(ctx, "quota", fresh, live)
+			return err
 		}
+	}
+	// primed has an unchecked copy of quota, taken at *at.
+	primed := func(at *time.Time) *fresher {
+		f := &fresher{now: func() time.Time { return *at }}
+		if _, _, err := f.read(t.Context(), "quota", true, marked); err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T) (*fresher, func(context.Context) error)
+	}{
+		{"read now", func(*testing.T) (*fresher, func(context.Context) error) {
+			f := &fresher{}
+			return f, quota(f, true, marked)
+		}},
+		{"from its cached copy", func(*testing.T) (*fresher, func(context.Context) error) {
+			at := time.Now()
+			f := primed(&at)
+			return f, quota(f, false, unread)
+		}},
+		{"inside its cooldown", func(*testing.T) (*fresher, func(context.Context) error) {
+			at := time.Now()
+			f := primed(&at)
+			return f, quota(f, true, unread)
+		}},
+		{"through fallback after a failed read", func(*testing.T) (*fresher, func(context.Context) error) {
+			at := time.Now()
+			f := primed(&at)
+			at = at.Add(f.cooldownOr() + time.Second)
+			return f, quota(f, true, func(context.Context) (any, time.Time, error) {
+				return nil, time.Time{}, errors.New("the NAS did not answer")
+			})
+		}},
+		{"by joining a flight", func(t *testing.T) (*fresher, func(context.Context) error) {
+			// The flight is held open until the joiner is in read: the clock is
+			// asked a third time (flight, outer read, inner read) under the
+			// lock, before the joiner looks for the flight. No sleeps.
+			var asked atomic.Int32
+			started, in := make(chan struct{}), make(chan struct{})
+			f := &fresher{now: func() time.Time {
+				if asked.Add(1) == 3 {
+					close(in)
+				}
+				return time.Now()
+			}}
+			var wg sync.WaitGroup
+			t.Cleanup(wg.Wait)
+			wg.Go(func() {
+				_, _, _ = f.read(t.Context(), "quota", false, func(ctx context.Context) (any, time.Time, error) {
+					close(started)
+					<-in
+					return marked(ctx)
+				})
+			})
+			<-started
+			return f, quota(f, false, unread)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, inner := tc.setup(t)
+			_, obs, err := f.read(t.Context(), "subjects", true, func(ctx context.Context) (any, time.Time, error) {
+				return "accounts", time.Now(), inner(ctx)
+			})
+			if err != nil || obs.Current || obs.Stale == nil || obs.Stale.Reason != "unchecked" {
+				t.Errorf("the read now: err %v, observed %+v; want unchecked", err, obs)
+			}
+			_, obs, err = f.read(t.Context(), "subjects", false, unread)
+			if err != nil || obs.Current || obs.Stale == nil || obs.Stale.Reason != "unchecked" {
+				t.Errorf("its copy: err %v, observed %+v; want unchecked", err, obs)
+			}
+		})
 	}
 }
 
