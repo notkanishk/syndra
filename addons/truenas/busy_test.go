@@ -203,7 +203,7 @@ func holdTheLine(_ *testing.T, s *server, release chan struct{}) string {
 // with the wait, never unreachable.
 func TestACopyServedWhileBusySaysBusy(t *testing.T) {
 	f := &fresher{cooldown: time.Nanosecond}
-	if _, _, err := f.read("k", true, func() (any, time.Time, error) { return 1, time.Now(), nil }); err != nil {
+	if _, _, err := f.read(context.Background(), "k", true, func(context.Context) (any, time.Time, error) { return 1, time.Now(), nil }); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(time.Millisecond)
@@ -211,7 +211,7 @@ func TestACopyServedWhileBusySaysBusy(t *testing.T) {
 		fmt.Errorf("%w: %w: in line", ErrNotSent, ErrBusy): "busy",
 		ErrNotSent: "unreachable",
 	} {
-		_, obs, err := f.read("k", true, func() (any, time.Time, error) { return nil, time.Time{}, cause })
+		_, obs, err := f.read(context.Background(), "k", true, func(context.Context) (any, time.Time, error) { return nil, time.Time{}, cause })
 		if err != nil || obs.Stale == nil || obs.Stale.Reason != want {
 			t.Errorf("a copy served after %q said %+v (%v); want stale %s", cause, obs.Stale, err, want)
 		}

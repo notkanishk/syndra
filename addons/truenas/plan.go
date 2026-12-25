@@ -105,8 +105,9 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request, body []byte)
 	// operator can approve; what it cannot do is prove that diff still describes
 	// the target, and the fingerprint carried into the apply is what settles
 	// that at the moment of writing.
+	ctx := withUnchecked(r.Context())
 	current := true
-	snap, readErr := s.readSubjects(r.Context())
+	snap, readErr := s.readSubjects(ctx)
 	if readErr != nil {
 		cached, found, cacheErr := s.store.GetSnapshot()
 		if cacheErr != nil || !found {
@@ -142,7 +143,7 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request, body []byte)
 		out.Stale = staleSince(snap.TakenAt, readErr)
 	}
 	for _, subject := range req.Subjects {
-		outcome, err := s.planOne(r.Context(), subject, ix, at, claimed, snap, current)
+		outcome, err := s.planOne(ctx, subject, ix, at, claimed, snap, current)
 		switch {
 		case errors.Is(err, errStoreUnreadable):
 			writeError(w, http.StatusInternalServerError, CodeStoreUnreadable, planStoreUnreadable, nil)
@@ -155,6 +156,10 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request, body []byte)
 		}
 		out.Outcomes = append(out.Outcomes, outcome)
 	}
+	// Read through a changed function: never current, so nothing plans from
+	// it (design-version-check §6.1). Asked once every read is made.
+	o := Observed{Current: out.Current, Stale: out.Stale}.marked(unchecked(ctx))
+	out.Current, out.Stale = o.Current, o.Stale
 	writeJSON(w, http.StatusOK, out)
 }
 

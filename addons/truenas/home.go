@@ -305,8 +305,8 @@ type HomesResponse struct {
 // handleHomes answers every home folder: the copy, or a read of the NAS now
 // (fresh.go).
 func (s *server) handleHomes(w http.ResponseWriter, r *http.Request, _ []byte) {
-	val, obs, err := s.fresh.read("homes", wantsFresh(r), func() (any, time.Time, error) {
-		out, err := s.readHomes(r.Context())
+	val, obs, err := s.fresh.read(r.Context(), "homes", wantsFresh(r), func(ctx context.Context) (any, time.Time, error) {
+		out, err := s.readHomes(ctx)
 		return out, time.Now(), err
 	})
 	if writeCooldown(w, err) {

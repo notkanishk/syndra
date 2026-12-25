@@ -588,8 +588,8 @@ func (s *server) attributed(subjects []Subject, limits map[int64]string, truncat
 // STORE_UNREADABLE, as /plan answers it, unless a copy attributed earlier is
 // kept (the copy, labelled unreachable).
 func (s *server) handleSubjects(w http.ResponseWriter, r *http.Request, _ []byte) {
-	val, obs, err := s.fresh.read("subjects", wantsFresh(r), func() (any, time.Time, error) {
-		snap, err := s.readSubjects(r.Context())
+	val, obs, err := s.fresh.read(r.Context(), "subjects", wantsFresh(r), func(ctx context.Context) (any, time.Time, error) {
+		snap, err := s.readSubjects(ctx)
 		if err != nil {
 			return nil, time.Time{}, err
 		}
@@ -599,7 +599,7 @@ func (s *server) handleSubjects(w http.ResponseWriter, r *http.Request, _ []byte
 			// which of the two matters.
 			log.Printf("[STORE] could not persist snapshot: %v", putErr)
 		}
-		read, err := s.attributed(snap.Subjects, s.homeLimits(r.Context(), snap.Subjects), snap.Truncated)
+		read, err := s.attributed(snap.Subjects, s.homeLimits(ctx, snap.Subjects), snap.Truncated)
 		return read, snap.TakenAt, err
 	})
 	if writeCooldown(w, err) {

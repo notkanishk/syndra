@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -92,6 +96,69 @@ func (o Observed) with(p Observed) Observed {
 	return o
 }
 
+// uncheckedKey holds a read's note of the changed functions it was served
+// through (design-version-check §6.1): NAS.call writes it, the reader asks
+// unchecked. Each reader that stamps a reply (the fresher's read, /plan, the
+// collector's run) opens its own with withUnchecked.
+type uncheckedKey struct{}
+
+type uncheckedNote struct {
+	mu      sync.Mutex
+	methods map[string]bool
+}
+
+func withUnchecked(ctx context.Context) context.Context {
+	return context.WithValue(ctx, uncheckedKey{}, &uncheckedNote{methods: map[string]bool{}})
+}
+
+// noteUnchecked records method on ctx's note, if it has one.
+func noteUnchecked(ctx context.Context, method string) {
+	if n, ok := ctx.Value(uncheckedKey{}).(*uncheckedNote); ok {
+		n.mu.Lock()
+		n.methods[method] = true
+		n.mu.Unlock()
+	}
+}
+
+// uncheckedRead is a read served through changed functions: shown, never
+// concluded from. Its text is the stale note.
+type uncheckedRead []string
+
+func (u uncheckedRead) Error() string {
+	return "TrueNAS changed how it answers " + strings.Join(u, ", ") +
+		" on this version, so this is shown but nothing is planned or counted from it until the add-on is updated."
+}
+
+// unchecked is ctx's note as an error: nil when every function it was served
+// through is unchanged.
+func unchecked(ctx context.Context) error {
+	n, ok := ctx.Value(uncheckedKey{}).(*uncheckedNote)
+	if !ok {
+		return nil
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if len(n.methods) == 0 {
+		return nil
+	}
+	return uncheckedRead(slices.Sorted(maps.Keys(n.methods)))
+}
+
+// marked is o, for a value read through changed functions (why, from
+// unchecked): never current, stale `unchecked`, whatever else it is a copy
+// for, keeping a cooldown's wait. A value read through none is o.
+func (o Observed) marked(why error) Observed {
+	if why == nil {
+		return o
+	}
+	retry := 0
+	if o.Stale != nil {
+		retry = o.Stale.RetryAfter
+	}
+	o.Current, o.Stale = false, &Stale{Reason: "unchecked", RetryAfter: retry, Note: why.Error()}
+	return o
+}
+
 // errCooldown is a fresh read inside the cooldown with nothing at all to
 // serve: no copy and no failure. A finished read leaves one or the other, so
 // it answers only a read begun and gone without either, never an outage.
@@ -111,16 +178,20 @@ type opFailure struct {
 func (e opFailure) Error() string { return e.err.Error() }
 func (e opFailure) Unwrap() error { return e.err }
 
+// keptRead and flight carry unchecked, the value's own (unchecked's error),
+// so every copy of it says so.
 type keptRead struct {
-	val any
-	at  time.Time
+	val       any
+	at        time.Time
+	unchecked error
 }
 
 type flight struct {
-	done chan struct{}
-	val  any
-	at   time.Time
-	err  error
+	done      chan struct{}
+	val       any
+	at        time.Time
+	err       error
+	unchecked error
 }
 
 // fresher keeps the last read of each thing. Its zero value is ready.
@@ -162,8 +233,10 @@ func (f *fresher) clock() time.Time {
 }
 
 // read answers key from the copy, from a read of the NAS now (live), or from
-// a read already under way. live returns the value and the instant of the read.
-func (f *fresher) read(key string, fresh bool, live func() (any, time.Time, error)) (any, Observed, error) {
+// a read already under way. live returns the value and the instant of the
+// read; it reads through the ctx it is given, which notes the changed
+// functions it is served through (unchecked).
+func (f *fresher) read(ctx context.Context, key string, fresh bool, live func(context.Context) (any, time.Time, error)) (any, Observed, error) {
 	f.mu.Lock()
 	if f.kept == nil {
 		f.kept, f.began, f.flights, f.failed = map[string]keptRead{}, map[string]time.Time{}, map[string]*flight{}, map[string]error{}
@@ -174,7 +247,7 @@ func (f *fresher) read(key string, fresh bool, live func() (any, time.Time, erro
 	switch fl := f.flights[key]; {
 	case !fresh && kept && now.Sub(k.at) < freshMaxAge:
 		f.mu.Unlock()
-		return k.val, staleAt(k.at, "cached", wait), nil
+		return k.val, staleAt(k.at, "cached", wait).marked(k.unchecked), nil
 	case fl != nil:
 		f.mu.Unlock()
 		<-fl.done
@@ -183,7 +256,7 @@ func (f *fresher) read(key string, fresh bool, live func() (any, time.Time, erro
 			if fresh {
 				reason = "cooldown"
 			}
-			return fl.val, staleAt(fl.at, reason, f.wait(key)), nil
+			return fl.val, staleAt(fl.at, reason, f.wait(key)).marked(fl.unchecked), nil
 		}
 		return f.fallback(key, fl.err)
 	case fresh && wait > 0:
@@ -195,7 +268,7 @@ func (f *fresher) read(key string, fresh bool, live func() (any, time.Time, erro
 			return f.fallback(key, failed)
 		}
 		if kept {
-			return k.val, staleAt(k.at, "cooldown", wait), nil
+			return k.val, staleAt(k.at, "cooldown", wait).marked(k.unchecked), nil
 		}
 		return nil, Observed{}, errCooldown{retryAfter: wait}
 	}
@@ -204,7 +277,9 @@ func (f *fresher) read(key string, fresh bool, live func() (any, time.Time, erro
 	gen := f.gen
 	f.mu.Unlock()
 
-	fl.val, fl.at, fl.err = live()
+	ctx = withUnchecked(ctx)
+	fl.val, fl.at, fl.err = live(ctx)
+	fl.unchecked = unchecked(ctx)
 
 	f.mu.Lock()
 	if f.flights[key] == fl { // a write may have forgotten it already
@@ -212,7 +287,7 @@ func (f *fresher) read(key string, fresh bool, live func() (any, time.Time, erro
 	}
 	if gen == f.gen {
 		if fl.err == nil {
-			f.kept[key] = keptRead{val: fl.val, at: fl.at}
+			f.kept[key] = keptRead{val: fl.val, at: fl.at, unchecked: fl.unchecked}
 			delete(f.failed, key)
 		} else {
 			f.failed[key] = fl.err
@@ -226,7 +301,7 @@ func (f *fresher) read(key string, fresh bool, live func() (any, time.Time, erro
 	if fl.err != nil {
 		return f.fallback(key, fl.err)
 	}
-	return fl.val, Observed{TakenAt: rfc3339(fl.at), Current: true}, nil
+	return fl.val, Observed{TakenAt: rfc3339(fl.at), Current: true}.marked(fl.unchecked), nil
 }
 
 // fallback answers a failed read: the copy, labelled unreachable (a slow or
@@ -245,7 +320,7 @@ func (f *fresher) fallback(key string, err error) (any, Observed, error) {
 	if !kept {
 		return nil, Observed{}, err
 	}
-	return k.val, Observed{TakenAt: rfc3339(k.at), Stale: staleSince(k.at, err)}, nil
+	return k.val, Observed{TakenAt: rfc3339(k.at), Stale: staleSince(k.at, err)}.marked(k.unchecked), nil
 }
 
 // refusal is a failure that is a decision about the request (an operation's
