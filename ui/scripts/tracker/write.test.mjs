@@ -1,0 +1,102 @@
+import { expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { makeRepo, SAMPLE } from "./fixtures.mjs";
+import { loadFiles, parse, repoRoot } from "./parse.mjs";
+import { apply, write } from "./write.mjs";
+
+const FILE = "openspec/changes/demo/tasks.md";
+const idOf = (title) => parse(SAMPLE, "demo").items.find((i) => i.title.startsWith(title)).id;
+
+/** Run one op against the fixture and return [line number, before, after] per changed line. */
+function diff(title, op, arg) {
+  const root = makeRepo();
+  write(root, idOf(title), op, arg);
+  const before = SAMPLE.split("\n");
+  const after = readFileSync(join(root, FILE), "utf8").split("\n");
+  expect(after.length).toBe(before.length);
+  return before.flatMap((line, i) => (line === after[i] ? [] : [[i + 1, line, after[i]]]));
+}
+
+test("claim puts (claimed) right after the number", () => {
+  expect(diff("A wrapped", "claim")).toEqual([[5, "- [ ] 1.1 A wrapped item whose first line", "- [ ] 1.1 (claimed) A wrapped item whose first line"]]);
+});
+
+test("claim on an item with no number puts it after the checkbox", () => {
+  expect(diff("No number", "claim")[0][2]).toStartWith("- [ ] (claimed) No number here");
+});
+
+test("claim refuses a claimed or done item", () => {
+  expect(() => diff("Being built", "claim")).toThrow("already claimed");
+  expect(() => diff("Already done", "claim")).toThrow("already done");
+});
+
+test("unclaim removes the mark", () => {
+  expect(diff("Being built", "unclaim")).toEqual([[9, "- [ ] 1.3 (claimed) P2 Being built [ready-for-agent]", "- [ ] 1.3 P2 Being built [ready-for-agent]"]]);
+});
+
+test("done ticks the box and drops (claimed)", () => {
+  expect(diff("Being built", "done")[0][2]).toBe("- [x] 1.3 P2 Being built [ready-for-agent]");
+  expect(diff("Half done", "done")[0][2]).toBe("- [x] 3.3 Half done");
+});
+
+test("reopen unticks the box", () => {
+  expect(diff("Already done", "reopen")).toEqual([[8, "- [x] 1.2 P1 Already done", "- [ ] 1.2 P1 Already done"]]);
+});
+
+test("a new priority goes after the number, an old one is replaced or removed", () => {
+  expect(diff("A wrapped", "priority", "P0")[0][2]).toBe("- [ ] 1.1 P0 A wrapped item whose first line");
+  expect(diff("Already done", "priority", "P3")[0][2]).toBe("- [x] 1.2 P3 Already done");
+  expect(diff("Already done", "priority", "none")[0][2]).toBe("- [x] 1.2 Already done");
+});
+
+test("a new triage tag ends the first line of a wrapped item", () => {
+  expect(apply("- [ ] 1 a\n  wrapped", "triage", "wontfix")).toBe("- [ ] 1 a [wontfix]\n  wrapped");
+});
+
+test("an old triage tag is replaced where it stands, or removed", () => {
+  expect(diff("A wrapped", "triage", "wontfix")).toEqual([[7, "  - A sub-bullet with detail. [needs-info]", "  - A sub-bullet with detail. [wontfix]"]]);
+  expect(diff("A wrapped", "triage", "none")[0][2]).toBe("  - A sub-bullet with detail.");
+  expect(diff("No number", "triage", "none")[0][2]).toBe("- [ ] No number here, `[wontfix]` is only a mention");
+});
+
+test("removing a tag that was a continuation line of its own drops the line", () => {
+  expect(apply("- [ ] 1 a\n  #needs-triage", "triage", "none")).toBe("- [ ] 1 a");
+});
+
+test("an id that is not there is refused and nothing is written", () => {
+  const root = makeRepo();
+  expect(() => write(root, "demo:9.9", "done")).toThrow("No ticket");
+  expect(readFileSync(join(root, FILE), "utf8")).toBe(SAMPLE);
+});
+
+test("a repeated number or title is refused as ambiguous", () => {
+  expect(() => write(makeRepo(), "demo:1.5", "done")).toThrow(/ambiguous.*demo:[0-9a-f]{8}/);
+  const root = makeRepo({ [FILE]: "- [ ] same\n- [ ] same\n" });
+  expect(() => write(root, loadFiles(root)[0].doc.items[0].id, "done")).toThrow("ambiguous");
+});
+
+test("unknown ops and values are refused", () => {
+  expect(() => apply("- [ ] a", "delete")).toThrow("Unknown");
+  expect(() => apply("- [ ] a", "priority", "P9")).toThrow("Unknown");
+  expect(() => apply("- [ ] a", "triage", "soon")).toThrow("Unknown");
+});
+
+test("no temp file is left beside the tasks file", () => {
+  const root = makeRepo();
+  write(root, "demo:1.1", "done");
+  expect(readdirSync(join(root, "openspec/changes/demo"))).toEqual(["tasks.md"]);
+});
+
+test("on every real open ticket, no edit changes its id", () => {
+  for (const f of loadFiles(repoRoot())) {
+    for (const block of f.doc.blocks) {
+      if (!block.item || block.item.status !== "later") continue;
+      const text = block.lines.join("\n");
+      for (const [op, arg] of [["claim"], ["done"], ["priority", "P0"], ["priority", "none"], ["triage", "wontfix"], ["triage", "none"]]) {
+        const [after] = parse(apply(text, op, arg), f.change).items;
+        expect([block.item.id, op, arg, after.title]).toEqual([block.item.id, op, arg, block.item.title]);
+      }
+    }
+  }
+});

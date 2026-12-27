@@ -9,9 +9,10 @@
     "start": "bun next start",
     "lint": "bun next lint",
     "typecheck": "tsc --noEmit -p . && tsc -p .design-sync/tsconfig.previews.json",
-    "test": "vitest run",
+    "test": "vitest run && bun test ./scripts/tracker",
     "sweep:touch": "bun scripts/touch-sweep.mjs",
-    "layout:check": "bun scripts/layout-check/check.mjs"
+    "layout:check": "bun scripts/layout-check/check.mjs",
+    "tracker": "bun scripts/tracker/cli.mjs serve"
   },
   "dependencies": {
     "@tanstack/react-query": "5.107.1",

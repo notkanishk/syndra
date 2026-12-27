@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="root" content="__ROOT__">
+<title>Syndra tracker</title>
+<style>
+  :root { color-scheme: light dark;
+    --bg: light-dark(#fbfaf8, #141416); --panel: light-dark(#fff, #1c1c20); --ink: light-dark(#1d1d20, #ececee);
+    --mute: light-dark(#5f5f66, #a4a4ad); --line: light-dark(#e3e1dc, #303036); --pick: light-dark(#ece8ff, #2c2747);
+    --accent: light-dark(#4b32c3, #b3a4ff); }
+  * { box-sizing: border-box; }
+  body { margin: 0; display: flex; flex-direction: column; height: 100vh; font: 14px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  button, select, input, textarea { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+  button { cursor: pointer; }
+  select { max-width: 100%; }
+  button[aria-pressed="true"] { background: var(--pick); border-color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input[type="search"] { flex: 1; min-width: 160px; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); flex: 1; min-height: 0; }
+  #list, #detail { overflow: auto; padding: 8px 16px 32px; }
+  #detail { border-left: 1px solid var(--line); }
+  @media (max-width: 760px) { body { height: auto; } main { display: block; } #detail { border-left: 0; border-top: 1px solid var(--line); } }
+  .row { display: flex; gap: 8px; width: 100%; text-align: left; border-color: transparent; background: none; }
+  .row[aria-current="true"] { background: var(--pick); }
+  .row .t { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .m { color: var(--mute); }
+  .row .m { white-space: nowrap; }
+  summary { cursor: pointer; padding: 4px 0; }
+  h2 { font-size: 15px; margin: 8px 0; overflow-wrap: anywhere; }
+  h3 { font-size: 13px; margin: 16px 0 4px; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 8px 0; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  textarea { width: 100%; min-height: 64px; }
+  a { color: var(--accent); }
+  #status { padding: 2px 16px; min-height: 24px; color: var(--mute); }
+</style>
+<header>
+  <div id="tabs" role="group" aria-label="Status"></div>
+  <select id="change" aria-label="Change"></select>
+  <select id="triage" aria-label="Triage"></select>
+  <select id="priority" aria-label="Priority"></select>
+  <input id="q" type="search" placeholder="Search  ( / )" aria-label="Search">
+</header>
+<div id="status" role="status"></div>
+<main>
+  <div id="list"></div>
+  <section id="detail" aria-label="Ticket"></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const ROOT = document.querySelector('meta[name="root"]').content;
+const TABS = ["done", "doing", "later"];
+const TAGS = ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"];
+const PRIORITIES = ["P0", "P1", "P2", "P3"];
+let data = { items: [], changes: [], orphans: [] };
+const open = new Set(); // Done groups the reader opened
+const drafts = new Map(); // unsent comments, by ticket
+
+// Text is only ever set as text, so nothing in a ticket is markup.
+function el(tag, props, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids.filter(Boolean));
+  return node;
+}
+const view = () => {
+  const p = new URLSearchParams(location.hash.slice(1));
+  return { tab: TABS.includes(p.get("tab")) ? p.get("tab") : "later", change: p.get("change") ?? "", triage: p.get("triage") ?? "",
+    priority: p.get("priority") ?? "", q: p.get("q") ?? "", id: p.get("id") ?? "" };
+};
+function go(patch) {
+  const p = new URLSearchParams(Object.entries({ ...view(), ...patch }).filter(([, v]) => v));
+  history.replaceState(null, "", "#" + p);
+  render();
+}
+function options(select, any, values, value) {
+  select.replaceChildren(new Option(any, ""), ...values.map((v) => new Option(v, v)));
+  select.value = value;
+}
+const matches = (v) => {
+  const q = v.q.toLowerCase();
+  return data.items.filter((i) => (!v.change || i.change === v.change) && (!v.triage || i.triage === v.triage) &&
+    (!v.priority || i.priority === v.priority) && (!q || `${i.id}\n${i.body}`.toLowerCase().includes(q)));
+};
+const byNumber = new Intl.Collator("en", { numeric: true }).compare;
+const order = (a, b) => (a.priority ?? "P9").localeCompare(b.priority ?? "P9") || a.change.localeCompare(b.change) || byNumber(a.number ?? "~", b.number ?? "~");
+
+function row(i, selected) {
+  const b = el("button", { className: "row", onclick: () => {
+    go({ id: i.id });
+    if (matchMedia("(max-width: 760px)").matches) $("detail").scrollIntoView();
+  } },
+    el("span", { className: "m", textContent: i.priority ?? "" }),
+    el("span", { className: "m", textContent: i.number ?? "" }),
+    el("span", { className: "t", textContent: i.title, title: i.title }),
+    el("span", { className: "m", textContent: [view().tab !== "done" && i.change, i.triage, i.comments.length && `${i.comments.length} comment(s)`].filter(Boolean).join(" · ") }));
+  b.dataset.id = i.id;
+  if (i.id === selected) b.ariaCurrent = "true";
+  return b;
+}
+
+function group(slug, items, selected) {
+  const head = el("summary", { textContent: `${slug} (${items.length})` });
+  head.dataset.id = `group:${slug}`;
+  const d = el("details", { open: open.has(slug) }, head);
+  const fill = () => d.children.length === 1 && d.append(...items.map((i) => row(i, selected)));
+  if (d.open) fill();
+  d.ontoggle = () => { d.open ? (open.add(slug), fill()) : open.delete(slug); };
+  return d;
+}
+
+function renderList(v, found) {
+  const items = found.filter((i) => i.status === v.tab);
+  let nodes;
+  if (v.tab === "done") {
+    const groups = Map.groupBy(items, (i) => i.change);
+    nodes = [...groups].map(([slug, list]) => group(slug, list, v.id));
+  } else if (v.tab === "later") {
+    nodes = items.sort(order).map((i) => row(i, v.id));
+  } else {
+    nodes = items.map((i) => row(i, v.id));
+  }
+  if (!items.length) nodes = [el("p", { className: "m", textContent: "No tickets here." })];
+  if (data.orphans.length) {
+    nodes.push(el("h3", { textContent: "Orphaned comments" }), ...data.orphans.map((o) =>
+      el("div", {}, el("strong", { textContent: o.id }), ...o.comments.map((c) => el("pre", { textContent: `${c.at}  ${c.text}` })))));
+  }
+  $("list").replaceChildren(...nodes);
+}
+
+async function send(path, body, said) {
+  try {
+    const res = await fetch(path, { method: "POST", body: JSON.stringify(body) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `The server said ${res.status}.`);
+    await load();
+    $("status").textContent = said;
+    return true;
+  } catch (e) {
+    await load().catch(() => {});
+    $("status").textContent = `Not saved. ${e.message}`;
+    return false;
+  }
+}
+
+function renderDetail(v) {
+  const i = data.items.find((x) => x.id === v.id);
+  const box = $("detail");
+  if (!i) return box.replaceChildren(el("p", { className: "m", textContent: "Pick a ticket." }));
+  const op = (name, arg) => send("/api/op", { id: i.id, op: name, arg }, `Saved ${i.id}.`);
+  const button = (key, label, name) => Object.assign(el("button", { textContent: label, onclick: () => op(name) }), { id: key });
+  const pick = (key, any, values, value) => {
+    const s = el("select", { id: key, ariaLabel: any });
+    options(s, any, values, value ?? "");
+    s.onchange = () => op(key.slice(4), s.value || "none");
+    return s;
+  };
+  // Ids name the seat, not the verb, so focus stays put when Done becomes Reopen.
+  const actions = i.status === "done"
+    ? [button("act-main", "Reopen", "reopen")]
+    : [i.status === "doing" ? button("act-claim", "Unclaim", "unclaim") : button("act-claim", "Start", "claim"), button("act-main", "Done", "done")];
+  const draft = el("textarea", { id: "draft", ariaLabel: "New comment", placeholder: "Private comment", value: drafts.get(i.id) ?? "" });
+  draft.oninput = () => drafts.set(i.id, draft.value);
+  const add = el("button", { id: "add", textContent: "Add comment", onclick: async () => {
+    if (await send("/api/comment", { id: i.id, text: draft.value }, "Comment added.")) { drafts.delete(i.id); render(); }
+    $("draft")?.focus();
+  } });
+  const blockers = i.blockedBy.map((n) => {
+    const hit = data.items.find((x) => x.change === i.change && x.number === n);
+    return hit ? el("button", { textContent: `${n} (${hit.status})`, onclick: () => go({ id: hit.id }) }) : el("span", { textContent: n });
+  });
+  box.replaceChildren(...[
+    el("h2", { textContent: i.id }),
+    el("div", { className: "m", textContent: `${i.change}${i.archived ? " (archived)" : ""} · ${i.section}` }),
+    el("a", { href: `vscode://file${encodeURI(`${ROOT}/${i.file}`)}:${i.line}`, textContent: `${i.file}:${i.line}` }),
+    el("div", { className: "actions" }, ...actions, pick("set-priority", "No priority", PRIORITIES, i.priority), pick("set-triage", "No triage", TAGS, i.triage)),
+    blockers.length > 0 && el("div", { className: "actions" }, el("strong", { textContent: "Blocked by" }), ...blockers),
+    el("pre", { textContent: i.body }),
+    el("h3", { textContent: "Comments" }),
+    ...i.comments.map((c) => el("pre", { textContent: `${new Date(c.at).toLocaleString()}  ${c.text}` })),
+    draft,
+    add].filter(Boolean));
+}
+
+function render() {
+  const v = view();
+  const found = matches(v);
+  const focused = document.activeElement;
+  const keep = focused?.id || focused?.dataset?.id;
+  $("tabs").replaceChildren(...TABS.map((t, n) => el("button", { id: `tab-${t}`, ariaPressed: String(v.tab === t), title: `Key ${n + 1}`,
+    textContent: `${t[0].toUpperCase()}${t.slice(1)} ${found.filter((i) => i.status === t).length}`, onclick: () => go({ tab: t }) })));
+  options($("change"), "All changes", data.changes.map((c) => c.slug).sort(), v.change);
+  options($("triage"), "Any triage", TAGS, v.triage);
+  options($("priority"), "Any priority", PRIORITIES, v.priority);
+  if ($("q").value !== v.q) $("q").value = v.q;
+  const scroll = $("list").scrollTop;
+  renderList(v, found);
+  renderDetail(v);
+  $("list").scrollTop = scroll;
+  if (keep && !focused.isConnected) {
+    ($(keep) ?? document.querySelector(`[data-id="${CSS.escape(keep)}"]`) ?? $("act-main") ?? $(`tab-${v.tab}`)).focus({ preventScroll: true });
+  }
+}
+
+async function load() {
+  const res = await fetch("/api/data");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `The server said ${res.status}.`);
+  const next = await res.json();
+  // Redraw only when something changed: a redraw between a press and its release loses the click.
+  const same = (d) => JSON.stringify({ ...d, generatedAt: "" });
+  if (same(next) === same(data)) return;
+  data = next;
+  render();
+}
+
+for (const key of ["change", "triage", "priority"]) $(key).onchange = (e) => go({ [key]: e.target.value });
+$("q").oninput = (e) => go({ q: e.target.value });
+addEventListener("hashchange", render);
+addEventListener("keydown", (e) => {
+  if (e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.("input, textarea, select")) return;
+  if (e.key === "/") { e.preventDefault(); $("q").focus(); }
+  else if (TABS[e.key - 1]) go({ tab: TABS[e.key - 1] });
+});
+// Files change under the page (agents, git), so read again when it is looked at.
+addEventListener("focus", () => load().catch((e) => { $("status").textContent = `Could not read. ${e.message}`; }));
+load().catch((e) => { $("status").textContent = `Could not read. ${e.message}`; });
+</script>

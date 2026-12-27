@@ -1,0 +1,76 @@
+// The one writer of openspec tasks.md files, used by the CLI and the server.
+import { renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { cut, loadFiles, PRIORITIES, serialise, tokens, TRIAGE } from "./parse.mjs";
+
+const insert = (text, at, token) => `${text.slice(0, at)} ${token}${text.slice(at)}`;
+const replace = (text, { start, end }, token) => text.slice(0, start) + token + text.slice(end);
+const tick = (text, mark) => text.replace(/\[[ xX~]\]/, `[${mark}]`);
+const isDone = (text) => /^\s*- \[[xX]\]/.test(text);
+
+/** Remove tokens; a continuation line that held nothing else goes with them. */
+function remove(text, spans) {
+  const before = text.split("\n");
+  const after = cut(text, spans).split("\n");
+  if (after.length !== before.length) return after.join("\n");
+  return after.filter((line, i) => i === 0 || line.trim() || !before[i].trim()).join("\n");
+}
+
+const OPS = {
+  claim(text, t) {
+    if (isDone(text)) throw new Error("This ticket is already done.");
+    if (t.claimed.length) throw new Error("This ticket is already claimed.");
+    return insert(text, t.insertAt, "(claimed)");
+  },
+  unclaim: (text, t) => remove(text, t.claimed),
+  done: (text, t) => (isDone(text) ? text : tick(remove(text, t.claimed), "x")),
+  reopen: (text) => (isDone(text) ? tick(text, " ") : text),
+  priority(text, t, value) {
+    if (value === "none") return t.priority ? remove(text, [t.priority]) : text;
+    if (!PRIORITIES.includes(value)) throw new Error(`Unknown priority "${value}". Use ${PRIORITIES.join(", ")} or none.`);
+    return t.priority ? replace(text, t.priority, value) : insert(text, t.insertAt, value);
+  },
+  triage(text, t, value) {
+    if (value === "none") return remove(text, t.triage);
+    if (!TRIAGE.includes(value)) throw new Error(`Unknown triage tag "${value}". Use ${TRIAGE.join(", ")} or none.`);
+    const [first, ...rest] = t.triage;
+    if (first) return replace(remove(text, rest), first, `[${value}]`);
+    const [head, ...tail] = text.split("\n");
+    return [`${head.trimEnd()} [${value}]`, ...tail].join("\n");
+  },
+};
+
+/** One item's text after an op. */
+export function apply(text, op, arg) {
+  if (!Object.hasOwn(OPS, op)) throw new Error(`Unknown operation "${op}".`);
+  return OPS[op](text, tokens(text), arg);
+}
+
+export function writeAtomic(path, text, mode = 0o644) {
+  const tmp = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, text, { mode });
+    renameSync(tmp, path);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+/** The one item with this id, with its file and block. Throws if not exactly one. */
+export function find(files, id) {
+  const hits = files.flatMap((f) => f.doc.blocks.filter((b) => b.item?.id === id).map((block) => ({ f, block })));
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) throw new Error(`"${id}" is ambiguous: ${hits.length} tickets have the same text. Edit the file by hand.`);
+  const same = files.flatMap((f) => f.doc.items.filter((i) => `${i.change}:${i.number}` === id));
+  if (same.length) throw new Error(`"${id}" is ambiguous: that number repeats. Use one of ${same.map((i) => i.id).join(", ")}.`);
+  throw new Error(`No ticket "${id}".`);
+}
+
+// ponytail: read, edit, rename with no lock; two writers in the same
+// millisecond could lose one edit. Add a lock file if agents ever race here.
+export function write(root, id, op, arg) {
+  const { f, block } = find(loadFiles(root), id);
+  block.lines = apply(block.lines.join("\n"), op, arg).split("\n");
+  const path = join(root, f.file);
+  writeAtomic(path, serialise(f.doc), statSync(path).mode);
+}

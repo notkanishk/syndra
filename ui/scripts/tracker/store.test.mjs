@@ -1,0 +1,67 @@
+import { expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { makeRepo } from "./fixtures.mjs";
+import { addComment, commentsPath, snapshot } from "./store.mjs";
+
+const gitRepo = () => {
+  const root = makeRepo();
+  Bun.spawnSync(["git", "init", "-q", root]);
+  return root;
+};
+
+test("comments live in the git common dir, shared by every worktree", () => {
+  const root = gitRepo();
+  const git = (...args) => Bun.spawnSync(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args]);
+  git("commit", "-q", "--allow-empty", "-m", "x");
+  git("worktree", "add", "-q", `${root}-wt`);
+  expect(commentsPath(root)).toEndWith("/.git/tracker-comments.json");
+  expect(commentsPath(`${root}-wt`)).toBe(commentsPath(root));
+});
+
+test("a comment is stored with its time and shown on its ticket", () => {
+  const root = gitRepo();
+  addComment(root, commentsPath(root), "demo:1.1", " hello ");
+  addComment(root, commentsPath(root), "demo:1.1", "again");
+  const item = snapshot(root, commentsPath(root)).items.find((i) => i.id === "demo:1.1");
+  expect(item.comments.map((c) => c.text)).toEqual(["hello", "again"]);
+  expect(item.comments[0].at).toMatch(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/);
+});
+
+test("an empty comment or an unknown ticket is refused", () => {
+  const root = gitRepo();
+  expect(() => addComment(root, commentsPath(root), "demo:1.1", "  ")).toThrow("empty");
+  expect(() => addComment(root, commentsPath(root), "demo:9.9", "x")).toThrow("No ticket");
+});
+
+test("a comment whose ticket is gone is listed as orphaned, and kept", () => {
+  const root = gitRepo();
+  const path = commentsPath(root);
+  writeFileSync(path, JSON.stringify({ "demo:8.8": [{ at: "2026-01-01T00:00:00.000Z", text: "lost" }] }));
+  addComment(root, path, "demo:1.1", "new");
+  expect(snapshot(root, path).orphans).toEqual([{ id: "demo:8.8", comments: [{ at: "2026-01-01T00:00:00.000Z", text: "lost" }] }]);
+});
+
+test("a damaged comments file is an error, never overwritten", () => {
+  const root = gitRepo();
+  const path = commentsPath(root);
+  writeFileSync(path, "{half");
+  expect(() => addComment(root, path, "demo:1.1", "x")).toThrow();
+  expect(readFileSync(path, "utf8")).toBe("{half");
+});
+
+test("the snapshot has the documented shape and counts per change", () => {
+  const root = makeRepo({
+    "openspec/changes/demo/tasks.md": "- [ ] 1 a\n- [ ] 2 (claimed) b\n- [x] 3 c\n",
+    "openspec/changes/archive/old/tasks.md": "- [x] 1 d\n",
+  });
+  const data = snapshot(root, join(root, "comments.json"));
+  expect(Object.keys(data)).toEqual(["generatedAt", "items", "changes", "orphans"]);
+  expect(Object.keys(data.items[0]).sort()).toEqual(
+    ["archived", "blockedBy", "body", "change", "comments", "file", "id", "line", "number", "priority", "section", "status", "title", "triage"],
+  );
+  expect(data.changes).toEqual([
+    { slug: "demo", archived: false, later: 1, doing: 1, done: 1 },
+    { slug: "old", archived: true, later: 0, doing: 0, done: 1 },
+  ]);
+});

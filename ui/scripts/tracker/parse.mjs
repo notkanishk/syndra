@@ -1,0 +1,158 @@
+// The one reader of openspec tasks.md files. A ticket is a checkbox item; see
+// docs/agents/issue-tracker.md.
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+export const TRIAGE = ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"];
+export const PRIORITIES = ["P0", "P1", "P2", "P3"];
+
+const BOX = /^(\s*)- \[([ xX~])\]/;
+const HEADING = /^#{1,6}\s+(.*)$/;
+const FENCE = /^\s*```/;
+const SUB_BULLET = /^\s*([-*+]|\d+\.)\s/;
+// 3.2, 1.7b, 4, 9j, BIA-35, OCR-S1-01, 7t-1, 6b.f1, S6-canary. Never a bare P0-P3.
+const NUMBER = String.raw`(?!P[0-3](?![\w.:\-]))(?:[A-Z]{1,5}-)?[A-Z]{0,5}\d+[a-z]{0,2}(?:[.\-–](?:[A-Za-z]{0,3}\d+[a-z]?|[a-z]{1,8}))*`;
+// The checkbox, and the number if there is one (perhaps bold, perhaps with ":").
+const HEAD = new RegExp(String.raw`^\s*- \[[ xX~]\](?:[ \t]+(?:\*\*)?(${NUMBER})(?=[:.]?(?:\*\*)?(?:\s|$))[:.]?(?:\*\*)?)?`);
+const HEAD_TOKENS = /^(?:[ \t]+(?:\(claimed\)|P[0-3](?![\w.:\-])))*/;
+const TAG = TRIAGE.join("|");
+const TAG_SPAN = new RegExp(`^\`(?:${TAG})\`$`);
+
+/** Blank out code spans (same length), so a quoted token is not read as one. */
+const unquoted = (text) => text.replace(/`[^`]*`/g, (span) => (TAG_SPAN.test(span) ? span : "_".repeat(span.length)));
+
+const spans = (text, re) => [...unquoted(text).matchAll(re)].map((m) => ({ start: m.index, end: m.index + m[0].length, match: m }));
+
+/** Where each token sits in an item's text. The writer edits exactly these spans. */
+export function tokens(text) {
+  const head = HEAD.exec(text);
+  const numberEnd = head[1] ? head[0].length : text.indexOf("]") + 1;
+  const run = HEAD_TOKENS.exec(text.slice(numberEnd))[0];
+  const priority = /P[0-3]/.exec(run);
+  return {
+    number: head[1] ?? null,
+    insertAt: numberEnd,
+    priority: priority && { value: priority[0], start: numberEnd + priority.index, end: numberEnd + priority.index + 2 },
+    claimed: spans(text, /\(claimed\)/g),
+    triage: spans(text, new RegExp(String.raw`\[(${TAG})\]|#(${TAG})(?![\w-])|\`(${TAG})\``, "g")).map((s) => ({
+      ...s,
+      value: s.match[1] ?? s.match[2] ?? s.match[3],
+    })),
+  };
+}
+
+export function cut(text, list) {
+  let out = text;
+  for (const { start, end } of [...list].sort((a, b) => b.start - a.start)) {
+    const from = out[start - 1] === " " ? start - 1 : start;
+    const to = from === start && out[end] === " " ? end + 1 : end;
+    out = out.slice(0, from) + out.slice(to);
+  }
+  return out;
+}
+
+function blockers(flat) {
+  const found = [];
+  for (const m of flat.matchAll(/blocked by\s+/gi)) {
+    let rest = flat.slice(m.index + m[0].length);
+    for (let n; (n = new RegExp(`^(${NUMBER})(?:\\s*(?:,|and|&)\\s*)*`).exec(rest)); rest = rest.slice(n[0].length)) found.push(n[1]);
+  }
+  return found;
+}
+
+function item(lines, line, section) {
+  const text = lines.join("\n");
+  const t = tokens(text);
+  const box = BOX.exec(text);
+
+  // The title is the lead paragraph, without the tokens an edit can change,
+  // so a title hash survives every write.
+  let lead = 1;
+  while (lead < lines.length && lines[lead].trim() && !SUB_BULLET.test(lines[lead]) && !FENCE.test(lines[lead])) lead++;
+  const leadText = lines.slice(0, lead).join("\n");
+  const l = tokens(leadText);
+  const marks = [{ start: 0, end: l.insertAt }, ...l.claimed, ...l.triage, ...(l.priority ? [l.priority] : [])];
+  const title = cut(leadText, marks).replace(/\*\*/g, "").replace(/\(\s*\)/g, "").replace(/\s+/g, " ").trim();
+
+  const done = box[2] === "x" || box[2] === "X";
+  return {
+    number: t.number,
+    line,
+    section,
+    title,
+    body: lines.map((s) => s.slice(box[1].length)).join("\n"),
+    status: done ? "done" : t.claimed.length ? "doing" : "later",
+    triage: t.triage[0]?.value ?? null,
+    priority: t.priority?.value ?? null,
+    blockedBy: blockers(text.replace(/\s+/g, " ")),
+  };
+}
+
+const hash = (title) => createHash("sha1").update(title).digest("hex").slice(0, 8);
+
+/**
+ * `blocks` is the whole file in order, each either loose lines or one item's
+ * lines, so that writing them back loses nothing.
+ */
+export function parse(text, change, { archived = false, file = "" } = {}) {
+  const lines = text.split("\n");
+  const blocks = [];
+  const items = [];
+  let section = "";
+  let fenced = false;
+  let loose = null;
+
+  for (let i = 0; i < lines.length; ) {
+    const line = lines[i];
+    if (!fenced && BOX.test(line)) {
+      const indent = BOX.exec(line)[1].length;
+      let end = i + 1;
+      let inner = false;
+      for (let j = i + 1; j < lines.length; j++) {
+        const next = lines[j];
+        if (!next.trim()) continue;
+        if (next.search(/\S/) <= indent || (!inner && BOX.test(next))) break;
+        if (FENCE.test(next)) inner = !inner;
+        end = j + 1;
+      }
+      const own = lines.slice(i, end);
+      const found = { change, archived, file, ...item(own, i + 1, section) };
+      blocks.push({ lines: own, item: found });
+      items.push(found);
+      loose = null;
+      i = end;
+      continue;
+    }
+    if (FENCE.test(line)) fenced = !fenced;
+    else if (!fenced && HEADING.test(line)) section = HEADING.exec(line)[1].trim();
+    if (!loose) blocks.push((loose = { lines: [] }));
+    loose.lines.push(line);
+    i++;
+  }
+
+  const seen = new Map();
+  for (const it of items) if (it.number) seen.set(it.number, (seen.get(it.number) ?? 0) + 1);
+  for (const it of items) it.id = `${change}:${it.number && seen.get(it.number) === 1 ? it.number : hash(it.title)}`;
+  return { blocks, items };
+}
+
+export const serialise = (doc) => doc.blocks.flatMap((b) => b.lines).join("\n");
+
+export function loadFiles(root) {
+  const out = [];
+  for (const [dir, archived] of [["openspec/changes", false], ["openspec/changes/archive", true]]) {
+    if (!existsSync(join(root, dir))) continue;
+    for (const change of readdirSync(join(root, dir)).sort()) {
+      const file = `${dir}/${change}/tasks.md`;
+      if ((!archived && change === "archive") || !existsSync(join(root, file))) continue;
+      out.push({ change, archived, file, doc: parse(readFileSync(join(root, file), "utf8"), change, { archived, file }) });
+    }
+  }
+  return out;
+}
+
+/** The checkout these scripts live in, whatever the cwd. */
+export function repoRoot() {
+  return Bun.spawnSync(["git", "-C", import.meta.dir, "rev-parse", "--show-toplevel"]).stdout.toString().trim();
+}

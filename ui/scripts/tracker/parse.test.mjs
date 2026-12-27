@@ -1,0 +1,99 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { makeRepo, SAMPLE } from "./fixtures.mjs";
+import { loadFiles, parse, repoRoot, serialise } from "./parse.mjs";
+
+const items = () => parse(SAMPLE, "demo").items;
+const by = (title) => items().find((i) => i.title.startsWith(title));
+
+describe("every real tasks.md", () => {
+  const root = repoRoot();
+  const files = loadFiles(root);
+
+  test("round trips byte for byte", () => {
+    expect(files.length).toBeGreaterThan(50);
+    for (const f of files) expect(serialise(f.doc)).toBe(readFileSync(join(root, f.file), "utf8"));
+  });
+
+  test("turns every checkbox line outside a fence into an item", () => {
+    for (const f of files) {
+      let fenced = false;
+      let boxes = 0;
+      for (const line of readFileSync(join(root, f.file), "utf8").split("\n")) {
+        if (/^\s*```/.test(line)) fenced = !fenced;
+        else if (!fenced && /^\s*- \[[ xX~]\]/.test(line)) boxes++;
+      }
+      expect([f.file, f.doc.items.length]).toEqual([f.file, boxes]);
+    }
+  });
+});
+
+test("a wrapped item keeps its continuation lines and sub-bullets", () => {
+  const item = by("A wrapped item");
+  expect(item.title).toBe("A wrapped item whose first line runs on to a second line. Blocked by 1.2, 1.3 and 7t-1.");
+  expect(item.body).toContain("A sub-bullet with detail.");
+  expect(item.line).toBe(5);
+});
+
+test("a blank line inside an indented item does not end it", () => {
+  const [item] = parse("- [ ] 1 a\n\n  second paragraph\n\nloose prose", "d").items;
+  expect(item.body).toBe("- [ ] 1 a\n\n  second paragraph");
+});
+
+test("a checkbox inside a code fence is not a ticket", () => {
+  expect(by("not an item")).toBeUndefined();
+});
+
+test("the nearest heading is the section", () => {
+  expect(by("A wrapped").section).toBe("1. First section");
+  expect(by("Half done").section).toBe("2. Second section");
+});
+
+test("status: done, doing when claimed, otherwise later", () => {
+  expect(by("Already done").status).toBe("done");
+  expect(by("Being built").status).toBe("doing");
+  expect(by("A wrapped").status).toBe("later");
+  expect(by("Half done").status).toBe("later");
+});
+
+test("numbers, including none, nested and bold ones", () => {
+  expect(by("A wrapped").number).toBe("1.1");
+  expect(by("No number").number).toBeNull();
+  expect(by("A nested").number).toBe("1.3a");
+  expect(by("Bold number").number).toBe("7t-1");
+});
+
+test("an id is change:number, or a title hash when there is no usable number", () => {
+  expect(by("A wrapped").id).toBe("demo:1.1");
+  expect(by("No number").id).toMatch(/^demo:[0-9a-f]{8}$/);
+  const [a, b] = items().filter((i) => i.number === "1.5");
+  expect(a.id).toMatch(/^demo:[0-9a-f]{8}$/);
+  expect(b.id).not.toBe(a.id);
+});
+
+test("priority is the bare token at the head of the item", () => {
+  expect(by("Already done").priority).toBe("P1");
+  expect(by("Being built").priority).toBe("P2");
+  expect(parse("- [ ] P0 urgent", "d").items[0].priority).toBe("P0");
+  expect(parse("- [ ] 4 Owner said P2, later", "d").items[0].priority).toBeNull();
+});
+
+test("a triage tag in any of its three written forms, but not quoted as code", () => {
+  expect(by("A wrapped").triage).toBe("needs-info");
+  expect(by("Being built").triage).toBe("ready-for-agent");
+  expect(by("No number").triage).toBe("needs-triage");
+  expect(parse("- [ ] a `ready-for-human`", "d").items[0].triage).toBe("ready-for-human");
+  expect(parse("- [ ] a `[wontfix]`", "d").items[0].triage).toBeNull();
+});
+
+test("blockers are the numbers after Blocked by", () => {
+  expect(by("A wrapped").blockedBy).toEqual(["1.2", "1.3", "7t-1"]);
+  expect(parse("- [ ] blocked by a conflict", "d").items[0].blockedBy).toEqual([]);
+});
+
+test("archived changes are marked", () => {
+  const root = makeRepo({ "openspec/changes/archive/old/tasks.md": "- [x] 1 gone\n" });
+  const [f] = loadFiles(root);
+  expect(f.doc.items[0]).toMatchObject({ change: "old", archived: true, file: "openspec/changes/archive/old/tasks.md" });
+});
