@@ -81,7 +81,7 @@ export function describeDrain(
     return {
       tone: "warning",
       message: `${[went, ...rest].filter(Boolean).join(". ")}. ${halted
-        .map((pass) => `${nameOf(pass.target)} ${maintenance(pass.reason) ?? busy(pass) ?? "didn't answer"}`)
+        .map((pass) => `${nameOf(pass.target)} ${maintenance(pass.reason) ?? busy(pass) ?? held(pass.reason) ?? "didn't answer"}`)
         .join(" and ")}, so ${still} ${left === 1 ? "is" : "are"} still here.`,
       detail: haltDetail(result.reason, stalled, left || undefined, auto),
     };
@@ -113,6 +113,13 @@ export function describeDrain(
           message: `${stalled ?? "The connected system"} ${maintenance(result.reason)}. Nothing was sent.`,
           detail: MAINTENANCE_DETAIL,
           next: maintenanceNext(auto),
+        };
+      case "addon_outdated":
+        return {
+          tone: "warning",
+          message: heldLine(stalled, halted.every((pass) => typeof pass.waiting === "number") && halted.length ? halted.reduce((n, pass) => n + (pass.waiting ?? 0), 0) : undefined),
+          detail: "Nothing counts against the retry limit.",
+          next: heldNext(auto),
         };
       case "busy":
         return {
@@ -159,6 +166,9 @@ export function describeDrain(
   // Neither asks anything of the operator: the background drain sends them
   // again at their next try, which each row below names.
   if (requeued || errored) {
+    // Whose answer was missing: the systems whose passes put changes back, never Zitadel by default.
+    const requeuedBy = (result?.passes ?? []).filter((pass) => pass.requeued > 0).map((pass) => nameOf(pass.target));
+    const who = requeuedBy.length ? requeuedBy.join(" and ") : "Zitadel";
     if (auto === null) {
       // Not known yet whether the background drain is on (N3): no promise.
       return {
@@ -167,7 +177,7 @@ export function describeDrain(
         message: `${counts}.`,
         detail: errored
           ? "Syndra could not record how a change went. It stays in Pending changes until it is settled."
-          : `Zitadel didn't answer for ${requeued === 1 ? "one change" : `${requeued} changes`}, so ${requeued === 1 ? "it is" : "they are"} still in Pending changes.`,
+          : `${who} didn't answer for ${requeued === 1 ? "one change" : `${requeued} changes`}, so ${requeued === 1 ? "it is" : "they are"} still in Pending changes.`,
         next: DRAIN_UNKNOWN_NEXT,
       };
     }
@@ -178,7 +188,7 @@ export function describeDrain(
         message: `${counts}.`,
         detail: errored
           ? "Syndra could not record how a change went. This Syndra server doesn't settle it on its own, so press Send on Pending changes to try again."
-          : `Zitadel didn't answer for ${requeued === 1 ? "one change" : `${requeued} changes`}. This Syndra server doesn't send ${requeued === 1 ? "it" : "them"} again on its own, so ${requeued === 1 ? "it waits" : "they wait"} in Pending changes until you press Send.`,
+          : `${who} didn't answer for ${requeued === 1 ? "one change" : `${requeued} changes`}. This Syndra server doesn't send ${requeued === 1 ? "it" : "them"} again on its own, so ${requeued === 1 ? "it waits" : "they wait"} in Pending changes until you press Send.`,
       };
     }
     return {
@@ -187,7 +197,7 @@ export function describeDrain(
       message: `${counts}.`,
       detail: errored
         ? "Syndra could not record how a change went. It settles it on its own at the next try; each change below says when."
-        : `Zitadel didn't answer for ${requeued === 1 ? "one change" : `${requeued} changes`}. Syndra sends ${requeued === 1 ? "it" : "them"} again on its own; each change below says when.`,
+        : `${who} didn't answer for ${requeued === 1 ? "one change" : `${requeued} changes`}. Syndra sends ${requeued === 1 ? "it" : "them"} again on its own; each change below says when.`,
     };
   }
 
@@ -282,6 +292,8 @@ function haltDetail(reason: string | undefined, system: string | undefined, wait
       return `${its} still waiting, and nothing counts against the retry limit. ${maintenanceNext(auto)}`;
     case "busy":
       return `${its} still waiting, and nothing counts against the retry limit. ${busyNext(auto, system)}`;
+    case "addon_outdated":
+      return `${heldLine(system, waiting)} ${heldNext(auto)}`;
     default:
       return "The rest of the queue went through.";
   }
@@ -306,6 +318,19 @@ function maintenance(reason: string | undefined): string | undefined {
 function busy(pass: { reason?: string; busy_since?: string }): string | undefined {
   return pass.reason === "busy" ? `has been busy since ${formatWhen(pass.busy_since)}` : undefined;
 }
+
+/**
+ * A pass held because its system changed functions its add-on relies on (design-version-check §7, §14):
+ * nothing in it was sent, and it waits for an add-on update, never for the system to answer.
+ */
+function held(reason: string | undefined): string | undefined {
+  return reason === "addon_outdated" ? "is waiting for an add-on update" : undefined;
+}
+const heldLine = (system: string | undefined, n: number | undefined) =>
+  `${system ?? "The connected system"} is waiting for an add-on update, so ${
+    n === undefined ? "its changes were" : n === 1 ? "one change was" : `${n} changes were`
+  } not sent.`;
+const heldNext = (auto: AutoRetry): string => sendsNext(auto, "the add-on is updated");
 
 const MAINTENANCE_DETAIL = "It refuses every change until it is active again, so Syndra holds them. Nothing counts against the retry limit.";
 /**

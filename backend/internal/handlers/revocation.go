@@ -195,15 +195,22 @@ func handleRevokeTargetAccess(w http.ResponseWriter, r *http.Request) {
 }
 
 // notYetLanded is what a recorded revocation says until it lands: recorded,
-// not yet applied, why when the monitor holds the system down, that the
-// account still works meanwhile, and that Syndra applies it by itself.
+// not yet applied, why when the monitor holds the system down or a version
+// hold stops its sends, that the account still works meanwhile, and that
+// Syndra applies it by itself.
 func notYetLanded(ctx context.Context, target, system string, rotated bool) string {
 	out := "Recorded. Not yet applied on " + system + "."
+	ending := " Until it is, the account there still works. Syndra applies it by itself when " + system + " answers."
 	if why, held := addonsHeld(target); held {
 		_, product := systemAndProduct(ctx, target)
 		out = "Recorded. Not yet applied on " + system + ": " + whySentence(system, product, why, false)
+	} else if addonsVersionHeld(target) {
+		// A version hold is lifted by an add-on update, not by the system
+		// answering (copy guide §19, slice 9h).
+		out = "Recorded. Not yet applied on " + system + ": it waits for an add-on update."
+		ending = " Until it is, the account there still works. Syndra applies it by itself once the add-on is updated."
 	}
-	out += " Until it is, the account there still works. Syndra applies it by itself when " + system + " answers."
+	out += ending
 	if rotated {
 		out += " The credential is already replaced. Sessions already established end when they next reconnect — this system has no way to close one."
 	}

@@ -1,0 +1,294 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { TargetOverview } from "@/components/targets/TargetOverview";
+import { UiViewProvider } from "@/lib/ui-view";
+import type { TargetHealthWire, TargetSummary, VersionFunction } from "@/lib/queries/useTargets";
+import { asRead, readNow } from "@/test-utils/wire";
+
+/**
+ * Slice 9h, option B: the version check on the system page. A notice that says who still has access and
+ * what to do; in Advanced, the health report's row "Functions Syndra uses" and its dialog. Calm at rest.
+ */
+
+const miss = { value: undefined, resolved: true } as const;
+vi.mock("@/lib/queries/useNameResolver", () => ({
+  useNameResolver: () => ({ resolveUser: () => miss, resolveProject: () => miss, resolveRole: () => miss, resolveBundle: () => miss }),
+}));
+
+const state = {
+  health: {} as TargetHealthWire,
+  /** What the next Read again answers with. */
+  next: undefined as TargetHealthWire | undefined,
+};
+
+vi.mock("@/lib/queries/useTargetSystemHealth", () => ({
+  useTargetSystemHealth: () => ({ data: asRead({ alerts: [], pools: [], services: [] }), isLoading: false, isError: false, dataUpdatedAt: Date.now() }),
+}));
+
+const roster: TargetSummary[] = [
+  {
+    target: "truenas",
+    name: "Ringside NAS",
+    name_from: "operator",
+    registered: true,
+    auth_mode: "derived",
+    callable: true,
+    operations: [],
+    circuit_open: false,
+    project: { id: "p1", name: "Network storage" },
+  } as unknown as TargetSummary,
+];
+
+vi.mock("@/lib/queries/useTargets", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/queries/useTargets")>("@/lib/queries/useTargets");
+  const inert = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false, error: null, data: undefined, reset: vi.fn() });
+  return {
+    ...actual,
+    useTargets: () => ({ data: roster, isLoading: false, error: null }),
+    useTargetHealth: () => ({ data: actual.healthReplyOf({ read: readNow(), ...state.health }), isLoading: false, error: null }),
+    // A real press: Reading while it asks, then the page has the fresh read.
+    useTargetHealthAgain: () => {
+      const [pending, setPending] = useState(false);
+      return {
+        pending,
+        error: null,
+        errorAt: undefined,
+        press: async () => {
+          setPending(true);
+          await Promise.resolve();
+          if (state.next) state.health = state.next;
+          setPending(false);
+        },
+      };
+    },
+    useTargetInventory: () => ({ data: asRead({ target: "truenas", bound: 0, unmanaged: [] }), isLoading: false, error: null, refetch: vi.fn() }),
+    useMergeFindings: () => ({ data: [], isLoading: false, error: null }),
+    useUnconfirmedOperations: () => ({ data: [], isLoading: false, error: null }),
+    useSetLifecycle: inert,
+    useTargetHomes: () => ({ data: asRead({ accounts: [] }), isLoading: false, error: null }),
+    useTargetSettings: () => ({ data: asRead({ settings: [] }), isLoading: false, error: null, refetch: vi.fn() }),
+    useReconcileTarget: inert,
+    useReleaseBinding: inert,
+    useAdoptAccount: inert,
+    useResolveLogFinding: inert,
+  };
+});
+vi.mock("@/components/targets/MergeFindings", () => ({ MergeFindings: () => null }));
+vi.mock("@/components/targets/DormantAccounts", () => ({ DormantAccounts: () => null }));
+vi.mock("@/components/targets/PeopleOnTarget", () => ({ PeopleOnTarget: () => null }));
+
+const fn = (name: string, effect: "read" | "write", verdict: VersionFunction["verdict"] = "unchanged", more: Partial<VersionFunction> = {}): VersionFunction => ({
+  name,
+  effect,
+  verdict,
+  ...more,
+});
+const FUNCTIONS = [
+  fn("user.update", "write", "changed", { detail: "smb: was boolean, now string", holds: ["password.set", "mystery.op"] }),
+  fn("Pool.query", "read"),
+  fn("audit.query", "read", "missing"),
+  fn("group.create", "write"),
+];
+const answering = { reachable: true, lifecycle: "active", status: "answering", product: "TrueNAS", product_version: "TrueNAS-26.04.0" } as const;
+const held = (more: Partial<TargetHealthWire> = {}): TargetHealthWire => ({
+  ...answering,
+  version_check: { state: "changed", version: "TrueNAS-26.04.0", functions: FUNCTIONS },
+  ...more,
+});
+const atRest = (more: Partial<TargetHealthWire> = {}): TargetHealthWire => ({
+  ...answering,
+  version_check: { state: "unchanged", version: "TrueNAS-99.1", functions: FUNCTIONS.map((f) => ({ ...f, verdict: "unchanged" as const, detail: undefined, holds: undefined })) },
+  ...more,
+});
+
+function renderTarget(view: "basic" | "advanced" = "advanced") {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <UiViewProvider isOperator initialView={view}>
+        <TargetOverview target="truenas" />
+      </UiViewProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const notice = () => screen.queryByText(/changed (a function|\d+ functions|functions) Syndra uses\.|whose access was revoked/);
+const showTheList = () => screen.queryByRole("button", { name: "Show the list" });
+
+beforeEach(() => {
+  state.health = atRest();
+  state.next = undefined;
+});
+
+describe("at rest", () => {
+  it("draws no notice and no version row on any version, and the row keeps its seat in Advanced", () => {
+    renderTarget();
+    expect(notice()).toBeNull();
+    expect(screen.queryByText(/Untested|version/i, { selector: "[data-card-row] *" })).toBeNull();
+    expect(screen.getByText("Accepting changes. Nothing is in flight.")).toBeTruthy();
+    const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
+    expect(within(row).getByText("4")).toBeTruthy();
+    expect(row.tagName).not.toBe("BUTTON");
+    expect(showTheList()?.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(showTheList()?.hasAttribute("aria-expanded")).toBe(false);
+  });
+});
+
+describe("while held", () => {
+  it("draws one warn notice, and no 'Accepting changes'", () => {
+    state.health = held();
+    renderTarget();
+    expect(screen.getByText("TrueNAS 26.04.0 changed 2 functions Syndra uses.")).toBeTruthy();
+    expect(screen.getByText(/Changes that need them wait unsent\. Everything else works\./)).toBeTruthy();
+    expect(screen.queryByText(/Accepting changes/)).toBeNull();
+  });
+
+  it("leads with the people when revocations wait, and is danger", () => {
+    state.health = held({ waiting_removals: 3 });
+    renderTarget();
+    const title = screen.getByText("3 people whose access was revoked still have it on Ringside NAS.");
+    expect(title.closest('[role="status"]')?.className).toMatch(/danger/);
+  });
+
+  it("still draws when the add-on did not answer and revocations wait", () => {
+    state.health = { read: { state: "none", reason: "addon_unreachable", cause: "no_answer" }, status: "answering", waiting_removals: 3 } as TargetHealthWire;
+    renderTarget();
+    expect(screen.getByText("3 people whose access was revoked still have it on Ringside NAS.")).toBeTruthy();
+    expect(screen.getByText(/Their revocations wait unsent until Ringside NAS's add-on is updated\./)).toBeTruthy();
+  });
+
+  it("names the changed functions under the row in Advanced, and none anywhere in Basic", () => {
+    state.health = held();
+    const { unmount } = renderTarget();
+    const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
+    expect(within(row).getByText("user.update, audit.query".split(", ").sort().join(", "))).toBeTruthy();
+    expect(within(row).getByText("2 of 4 changed")).toBeTruthy();
+    unmount();
+    renderTarget("basic");
+    expect(showTheList()).toBeNull();
+    expect(document.body.textContent).not.toMatch(/user\.update|audit\.query|group\.create/);
+  });
+});
+
+describe("the dialog", () => {
+  it("holds every function once, A to Z without regard to case, the changed ones in place; Close is its only control", async () => {
+    state.health = held({ waiting_removals: 3, waiting_by_function: { "user.update": 5, "audit.query": 1, "group.create": 4, "not.in.report": 9 } });
+    renderTarget();
+    fireEvent.click(showTheList()!);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Functions Syndra uses")).toBeTruthy();
+    const names = within(dialog).getAllByRole("listitem").map((li) => li.querySelector("[data-mono], .type-mono, code")?.textContent ?? li.textContent);
+    expect(names.map((n) => n!.split(/Read|Write/)[0])).toEqual(["audit.query", "group.create", "Pool.query", "user.update"]);
+    // The people line first, word for word the notice's title.
+    expect(within(dialog).getByText(/^3 people whose access was revoked still have it on Ringside NAS\. TrueNAS 26\.04\.0 changed 2 functions Syndra uses\. Update the add-on\.$/)).toBeTruthy();
+    expect(within(dialog).getByText("smb: was boolean, now string")).toBeTruthy();
+    expect(within(dialog).getByText("TrueNAS no longer lists it for Syndra's key.")).toBeTruthy();
+    // A held operation in What it can do's words; one with no label never as its id.
+    expect(within(dialog).getByText(/^Held because of it: Lets a member set their own storage password, never logged; Something Ringside NAS can do that Syndra has no name for\.$/)).toBeTruthy();
+    expect(dialog.textContent).not.toContain("mystery.op");
+    // Each its own count; none for an unchanged function, none drawn for a name the report does not list.
+    expect(within(dialog).getByText("5 changes wait on it.")).toBeTruthy();
+    expect(within(dialog).getByText("1 change waits on it.")).toBeTruthy();
+    expect(dialog.textContent?.match(/not\.in\.report|[49] changes|[^.\d]0 changes? wait/)?.[0]).toBeUndefined();
+    const controls = within(dialog).getAllByRole("button").filter((b) => b.tabIndex !== -1);
+    expect(controls.map((b) => b.textContent)).toEqual(["Close"]);
+  });
+
+  it("says no count when nothing sends one, and never 0", async () => {
+    state.health = held();
+    renderTarget();
+    fireEvent.click(showTheList()!);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).not.toMatch(/wait(s)? on it/);
+  });
+
+  it("says when the functions were checked, once, and the read alone when the add-on gives no time", async () => {
+    state.health = held({ version_check: { state: "changed", version: "TrueNAS-26.04.0", functions: FUNCTIONS, checked_at: new Date().toISOString() } });
+    const { unmount } = renderTarget();
+    fireEvent.click(showTheList()!);
+    let dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent?.match(/Checked at \d\d:\d\d/g)).toHaveLength(1);
+    expect(dialog.textContent).toMatch(/Checked at \d\d:\d\d[^.]*today\. Ringside NAS was read just now\./);
+    expect(within(dialog).getAllByRole("listitem").some((li) => /\d\d:\d\d/.test(li.textContent ?? ""))).toBe(false);
+    unmount();
+    state.health = held();
+    renderTarget();
+    fireEvent.click(showTheList()!);
+    dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).not.toMatch(/Checked at/);
+    expect(dialog.textContent).toMatch(/Ringside NAS was read just now\./);
+  });
+
+  it("at rest ends on Nothing for you to do; Esc closes it and focus is back on Show the list", async () => {
+    renderTarget();
+    const opener = showTheList()!;
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/answers every function Syndra uses the way its add-on expects\. Nothing for you to do\.$/)).toBeTruthy();
+    fireEvent.keyDown(document.activeElement ?? dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(showTheList()));
+  });
+
+  it("redraws in place when a read lands while it is open", async () => {
+    state.health = held();
+    const { rerender } = renderTarget();
+    fireEvent.click(showTheList()!);
+    await screen.findByRole("dialog");
+    state.health = atRest();
+    const client = new QueryClient();
+    rerender(
+      <QueryClientProvider client={client}>
+        <UiViewProvider isOperator initialView="advanced">
+          <TargetOverview target="truenas" />
+        </UiViewProvider>
+      </QueryClientProvider>,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByText("Changed")).toBeNull();
+    expect(within(dialog).getAllByText("Checked fine")).toHaveLength(4);
+  });
+});
+
+describe("still checking", () => {
+  it("is a neutral row in the reach card, never a notice, and the functions row has no button", () => {
+    state.health = { ...answering, version_check: { state: "unread", functions: [] } };
+    renderTarget();
+    expect(notice()).toBeNull();
+    expect(screen.getByText("Still checking TrueNAS")).toBeTruthy();
+    expect(screen.queryByText(/Accepting changes/)).toBeNull();
+    expect(screen.getByText("Not checked yet")).toBeTruthy();
+    expect(showTheList()).toBeNull();
+  });
+});
+
+describe("Read again", () => {
+  it("says the hold still stands when it does", async () => {
+    state.health = held();
+    state.next = held();
+    renderTarget();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Read again" })));
+    await waitFor(() => expect(screen.getByText("Read just now: TrueNAS still answers them differently. Update the add-on, then read again.")).toBeTruthy());
+  });
+
+  it("puts the outcome in the notice's seat when it finds nothing held, and moves focus to it", async () => {
+    state.health = held();
+    state.next = atRest({ version_check: { state: "unchanged", version: "TrueNAS-26.04.0", functions: [] } });
+    renderTarget();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Read again" })));
+    const outcome = await screen.findByText("TrueNAS 26.04.0 answers every function Syndra uses the way its add-on expects.");
+    expect(screen.getByText("Checked fine")).toBeTruthy();
+    expect(screen.getByText("Syndra sends what waited, or it waits for you in Pending changes.")).toBeTruthy();
+    await waitFor(() => expect(outcome.closest("[tabindex='-1']")).toBe(document.activeElement));
+  });
+
+  it("never shows the outcome to a visit that found nothing held by itself", () => {
+    renderTarget();
+    expect(screen.queryByText("Checked fine", { selector: ".font-display" })).toBeNull();
+  });
+});

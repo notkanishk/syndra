@@ -526,6 +526,9 @@ var (
 	addonsLastHealth = addons.LastHealth
 	addonsHealthOf   = addons.HealthOf
 	addonsHeld       = addons.Held
+	// addonsVersionHeld is whether the monitor's last answer holds every send
+	// to target for a version hold (design-version-check §7).
+	addonsVersionHeld = func(target string) bool { return addons.HealthOf(target).HoldsApply }
 	// The held set the unconfirmed-revocation count exempts from escalation.
 	addonsHeldTargets = addons.HeldTargets
 	// How a member reaches a target, for the instructions on their own page.

@@ -441,3 +441,21 @@ func TestTheRecordedTimeComesWithTheRecord(t *testing.T) {
 		t.Fatalf("want 202 with the row's time and the rotation sent, got %d, %d sent, %s", rr.Code, len(h.dispatched), rr.Body)
 	}
 }
+
+// During a version hold a recorded revocation waits for an add-on update, not
+// for the system to answer (9h, PR 273 review): "when {system} answers" would
+// promise a landing that answering does not bring.
+func TestARevocationDuringAVersionHoldWaitsForTheAddOn(t *testing.T) {
+	stubRevocation(t)
+	was := addonsVersionHeld
+	addonsVersionHeld = func(string) bool { return true }
+	t.Cleanup(func() { addonsVersionHeld = was })
+
+	body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
+	if !strings.Contains(body, ": it waits for an add-on update. Until it is, the account there still works. Syndra applies it by itself once the add-on is updated.") {
+		t.Errorf("want the hold's ending: %s", body)
+	}
+	if strings.Contains(body, " answers.") {
+		t.Errorf("a version hold is not lifted by the system answering: %s", body)
+	}
+}

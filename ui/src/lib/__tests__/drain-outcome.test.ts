@@ -243,3 +243,23 @@ describe("a send with more than one connected system", () => {
     expect(out.message).toBe("TrueNAS's add-on is running but can't reach TrueNAS. Nothing was sent.");
   });
 });
+
+// Owed by 9h (PR 269 review): a requeued add-on row was blamed on Zitadel, and a version hold read as
+// a system that didn't answer.
+describe("a send that put an add-on system's changes back", () => {
+  const pass = { applied: 0, failed: 0, errored: 0, abandoned: 0, halted: false };
+  it("names the system whose changes went back, never Zitadel", () => {
+    const out = named(result({ requeued: 2, passes: [{ target: "truenas", ...pass, requeued: 2 }] }));
+    expect(out.detail).toMatch(/^TrueNAS didn't answer for 2 changes\./);
+  });
+
+  it("says a version hold waits for an add-on update, with who sends next", () => {
+    const held = { target: "truenas", ...pass, requeued: 0, halted: true, reason: "addon_outdated", waiting: 1 };
+    expect(named(result({ halted: true, reason: "addon_outdated", passes: [held] })).message).toBe(
+      "TrueNAS is waiting for an add-on update, so one change was not sent.",
+    );
+    expect(named(result({ halted: true, reason: "addon_outdated", passes: [held] }), false).next).toBe(
+      "Once the add-on is updated, press Send on Pending changes to try again.",
+    );
+  });
+});

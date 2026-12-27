@@ -25,7 +25,7 @@ export interface Stale {
  * (`common/stale.json`). Named here, never written as a
  * quoted value after `reason:`, which the repo guard reads as a fixed reason Syndra writes.
  */
-export const STALE = { cached: "cached", cooldown: "cooldown", unreachable: "unreachable" } as const;
+export const STALE = { cached: "cached", cooldown: "cooldown", unreachable: "unreachable", unchecked: "unchecked" } as const;
 
 /** The same path, asking the target itself. Only the literal `true` is read by the backend. */
 export function withFresh(path: string): string {

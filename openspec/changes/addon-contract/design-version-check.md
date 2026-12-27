@@ -556,7 +556,7 @@ the system's name, `{n}`/`{m}`/`{k}` counts.
 |---|---|
 | Operator, system page, `unchanged` | nothing. No notice at rest, on any version. |
 | Operator, `changed` | {product} {version} changed {m} functions Syndra uses: user.update (changed), audit.query (missing). They stay off; everything else works. Update the add-on. |
-| the same, when removals wait | {k} people who left still have access to {system}. Syndra removes it by itself once the add-on is updated. |
+| the same, when removals wait | {k} people whose access was revoked still have it on {system}. The next step through the one ending (`sendsNext`): drain on, Update the add-on. Syndra then sends their revocations by itself.; drain off, Update the add-on, then press Send on Pending changes.; not known, Update the add-on. (9h: the copy guide §19 block is the final word.) |
 | Operator, `unread` | Syndra's add-on hasn't finished checking {product} yet. Changes wait, and it checks again by itself. Nothing for you to do. |
 | the same, once the send has halted as busy (30 minutes) | Syndra's add-on still can't check {product}. Read the add-on's log. |
 | Operator, the list, per function | Checked fine · Changed: {detail} · Missing |

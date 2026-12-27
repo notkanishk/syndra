@@ -75,6 +75,10 @@ const (
 	// configuration (added 23 Nov 2026 from the PR 264 review, so Detail stays
 	// the add-on's words only).
 	CauseNotConfigured = "not_configured"
+	// CauseUnchecked is addon_outdated's cause for a read the add-on made
+	// through a function its app changed (ReasonUnchecked): shown, never acted
+	// on, and said in its own sentence, not as an add-on that lacks the read.
+	CauseUnchecked = "unchecked"
 )
 
 // Unreachable says the reply is one of the two outages: the reason a queued

@@ -1,0 +1,264 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import { copyLine, cooldownLine, READ_AGAIN, READING, whyLine, type Reader } from "@/components/results/copy";
+import * as copy from "@/components/targets/versionCopy";
+import { ActionOutcome } from "@/components/ui/ActionOutcome";
+import { Mono, StatusDot } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { CardRow } from "@/components/ui/Card";
+import { Modal, ModalFooter, ModalHeader, mountedWhileOpen } from "@/components/ui/Modal";
+import { Notice } from "@/components/ui/Notice";
+import { StatusSeat } from "@/components/ui/StatusSeat";
+import { formatAt, formatRelative, versionLabel } from "@/lib/format";
+import { failureMessage, sentence } from "@/lib/outcome";
+import { cooldownOf, useCountdown } from "@/lib/queries/fresh";
+import { useAutoRetry } from "@/lib/queries/useIndicators";
+import { dataOf, notRead, type Answered } from "@/lib/queries/read";
+import type { TargetHealth, TargetHealthReply, VersionCheck, VersionFunction } from "@/lib/queries/useTargets";
+import { sortByName } from "@/lib/sort";
+
+/**
+ * The version check on the system page (addon-contract slice 9h, option B; design-version-check §9, §14):
+ * a Notice that says who still has access and what to do, and in Advanced the health report's own row,
+ * "Functions Syndra uses", whose button opens every function in a dialog. Calm at rest: an `unchanged`
+ * check, on any version, draws no notice, no word and no dot.
+ */
+
+/** What the read says about the check, counted once: the functions A to Z, and those that are not `unchanged`. */
+export function checkOf(check: VersionCheck | undefined) {
+  const functions = sortByName(check?.functions ?? [], (f) => f.name.toLowerCase(), (f) => f.name);
+  const changed = functions.filter((f) => f.verdict !== "unchanged");
+  return { functions, changed, held: check?.state === "changed" };
+}
+
+/** The product and its short version, as the page's own meta line says them. */
+function productOf(said: TargetHealth | undefined, name: string) {
+  const product = said?.product || name;
+  const version = versionLabel(product, said?.version_check?.version ?? said?.product_version) || undefined;
+  return { product, version };
+}
+
+type HealthAgain = { press: () => Promise<void>; pending: boolean; error: unknown; errorAt?: number };
+
+const OPERATOR: Reader = { audience: "operator", person: "" };
+
+/**
+ * The notice, above the two cards. Danger while someone whose access was revoked still has it, warn
+ * otherwise; drawn while the check holds work, or while Syndra's own record says revocations wait and
+ * the add-on did not answer. It stays mounted and folds when the hold ends. After a Read again of yours
+ * that finds nothing held, the seat holds the outcome instead, until the page is left.
+ */
+export function VersionNotice({ name, health, again }: { name: string; health: TargetHealthReply | undefined; again: HealthAgain }) {
+  const auto = useAutoRetry();
+  const said = health ? dataOf(health.addon) : undefined;
+  const answered = health !== undefined && !notRead(health.addon);
+  const { changed, held } = checkOf(said?.version_check);
+  const people = health?.waiting_removals;
+  const show = held || (health !== undefined && !answered && (people ?? 0) > 0);
+  const { product, version } = productOf(said, name);
+  const words = copy.versionNotice(
+    answered ? { system: name, product, version, changed: changed.length, people, auto } : { system: name, people, auto },
+  );
+  // The words it closes with are the ones it showed: a fold never rewrites itself on the way out.
+  const shown = useRef(words);
+  if (show) shown.current = words;
+
+  // A press of mine, and what it found once it landed. Consumed by the press, never by a clock, so the
+  // outcome is never replayed by a re-render or a poll.
+  const [asked, setAsked] = useState(false);
+  const [found, setFound] = useState<"held" | "cleared" | "not_read" | null>(null);
+  if (asked && !again.pending) {
+    setAsked(false);
+    setFound(again.error ? null : !answered ? "not_read" : held ? "held" : "cleared");
+  }
+  const cleared = found === "cleared" && !held;
+
+  const outcomeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The button it was pressed on folds away with the notice: focus goes to what replaced it.
+    if (cleared) outcomeRef.current?.focus();
+  }, [cleared]);
+
+  const cooldown = cooldownOf(again.error, again.errorAt);
+  const left = useCountdown(cooldown?.retry_after, cooldown?.since);
+  const line = again.pending ? (
+    copy.readingNow(name)
+  ) : cooldown && left > 0 ? (
+    cooldownLine(name, left)
+  ) : again.error && !cooldown ? (
+    <>
+      <strong className="font-semibold">Not read.</strong> {sentence(failureMessage(again.error))}
+    </>
+  ) : found === "not_read" && health && notRead(health.addon) ? (
+    <>
+      <strong className="font-semibold">Not read.</strong> {whyLine(health.addon.why, name, OPERATOR, said?.product)}
+    </>
+  ) : found === "held" ? (
+    copy.stillHeld(product, changed.length)
+  ) : (
+    ""
+  );
+
+  const outcome = copy.clearedOutcome(product, version);
+  return (
+    <>
+      <Notice open={show && !cleared} tone={shown.current.tone} title={shown.current.title} next={shown.current.next}>
+        {shown.current.body}
+        {/* A block of its own: a button is never inside the Notice's sentence (D-1 §4). Its words are said
+            by the Notice's own live region. */}
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Button
+            variant="outline"
+            size="sm"
+            keepFocus
+            isPending={again.pending}
+            disabled={left > 0}
+            onClick={() => {
+              setAsked(true);
+              setFound(null);
+              void again.press().catch(() => {});
+            }}
+          >
+            {/* One width for both words, so the pressed button never moves or resizes. */}
+            <span className="grid">
+              <span aria-hidden className="invisible [grid-area:1/1]">
+                {READ_AGAIN}
+              </span>
+              <span className="[grid-area:1/1]">{again.pending ? READING : READ_AGAIN}</span>
+            </span>
+          </Button>
+          <span data-version-said className="text-small text-muted">
+            {line}
+          </span>
+        </div>
+      </Notice>
+      {cleared && (
+        <div ref={outcomeRef} tabIndex={-1} className="px-(--card-x)">
+          <ActionOutcome placement="block" word={outcome.word} outcome={{ kind: "applied", message: outcome.message, next: outcome.next }} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * The reach card's row while the add-on has not finished its check (`unread`): neutral, never a notice,
+ * and once the send has halted on it (`busySince`), the busy row in its own words.
+ */
+export function uncheckedReach(check: VersionCheck | undefined, product: string, busySince: string | undefined, time: (iso: string) => string) {
+  if (check?.state !== "unread") return undefined;
+  return busySince
+    ? { tone: "warn" as const, label: copy.cannotCheck(product), body: copy.cannotCheckWhy(time(busySince)) }
+    : { tone: "neutral" as const, label: copy.stillChecking(product), body: copy.stillCheckingWhy(product) };
+}
+
+/**
+ * "Functions Syndra uses", the last row of what the system reports (Advanced only). Not a button: its
+ * seat holds one, which opens the dialog, and the seat keeps its width when there is none (`unread`).
+ */
+export function FunctionsRow({ name, health, labelOf }: {
+  name: string;
+  health: TargetHealthReply | undefined;
+  /** An operation id in What it can do's words, so a held operation is never said as its id. */
+  labelOf: (id: string) => string;
+}) {
+  const [open, setOpen] = useState(false);
+  const said = health ? dataOf(health.addon) : undefined;
+  const check = said?.version_check;
+  if (!health || !check) return null;
+  const { functions, changed, held } = checkOf(check);
+  const unread = check.state === "unread";
+  return (
+    <CardRow
+      top
+      seat="default"
+      action={
+        unread ? undefined : (
+          <Button variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+            {copy.SHOW_THE_LIST}
+          </Button>
+        )
+      }
+    >
+      <span className="flex min-w-0 flex-[1_1_200px] flex-col gap-0.5">
+        <span className="text-body">{copy.FUNCTIONS}</span>
+        {held && changed.length > 0 && <Mono className="text-small [overflow-wrap:anywhere]">{changed.map((f) => f.name).join(", ")}</Mono>}
+      </span>
+      {unread ? (
+        <span className="text-small text-muted">{copy.NOT_CHECKED_YET}</span>
+      ) : held ? (
+        <StatusSeat tone="warn" word={copy.changedOf(changed.length, functions.length)} />
+      ) : (
+        <span className="w-(--seat-number) text-right text-body">{functions.length}</span>
+      )}
+      <FunctionsDialog open={open} onClose={() => setOpen(false)} name={name} health={health} labelOf={labelOf} />
+    </CardRow>
+  );
+}
+
+const FunctionsDialog = mountedWhileOpen(function FunctionsDialog({
+  onClose,
+  name,
+  health,
+  labelOf,
+}: {
+  open: boolean;
+  onClose: () => void;
+  name: string;
+  health: TargetHealthReply;
+  labelOf: (id: string) => string;
+}) {
+  // Read from the reply each render: a read that lands while it is open redraws the list in place.
+  const said = dataOf(health.addon as Answered<TargetHealth>);
+  const check = said?.version_check;
+  const { functions, changed, held } = checkOf(check);
+  const { product, version } = productOf(said, name);
+  const waiting = health.waiting_by_function ?? {};
+  const takenAt = health.addon.state === "now" || health.addon.state === "kept" ? health.addon.takenAt : undefined;
+  const readLine = takenAt ? `${copyLine(name, formatRelative(takenAt))}.` : "";
+  const note = [check?.checked_at ? copy.checkedAt(formatAt(check.checked_at)) : "", readLine].filter(Boolean).join(" ");
+  return (
+    <Modal open onClose={onClose} size="md">
+      <ModalHeader
+        title={copy.FUNCTIONS}
+        lede={copy.dialogLede({ system: name, product, version, changed: changed.length, people: health.waiting_removals, held })}
+      />
+      <ul data-functions className="px-6" aria-label={`${copy.FUNCTIONS} on ${product}`}>
+        {functions.map((f) => (
+          <FunctionItem key={f.name} f={f} product={product} labelOf={labelOf} waiting={f.verdict === "unchanged" ? undefined : waiting[f.name]} />
+        ))}
+      </ul>
+      <p className="px-6 pt-3 text-fine text-faint">{copy.caption(product)}</p>
+      <ModalFooter note={note || undefined}>
+        <Button variant="outline" onClick={onClose}>
+          {copy.CLOSE}
+        </Button>
+      </ModalFooter>
+    </Modal>
+  );
+});
+
+/** One function: its name, Read or Write, the verdict; under a changed or missing one, what the read says about it. */
+function FunctionItem({ f, product, labelOf, waiting }: { f: VersionFunction; product: string; labelOf: (id: string) => string; waiting?: number }) {
+  const off = f.verdict === "changed" || f.verdict === "missing";
+  const holds = (f.holds ?? []).map(labelOf);
+  return (
+    <li className="row-divider grid grid-cols-[minmax(0,1fr)_44px_96px] items-baseline gap-x-3 py-2.5 first:border-t-0 tablet:grid-cols-[minmax(0,1fr)_64px_150px]">
+      <Mono className="min-w-0 text-small [overflow-wrap:anywhere]">{f.name}</Mono>
+      <span className="text-small text-faint">{copy.EFFECT[f.effect] ?? f.effect}</span>
+      <span className={`inline-flex items-center gap-2 text-small ${off ? "font-semibold text-warn-text" : "text-muted"}`}>
+        {off && <StatusDot tone="warn" />}
+        {copy.VERDICT[f.verdict] ?? f.verdict}
+      </span>
+      {off && (
+        <span className="col-span-3 flex flex-col gap-1 pt-1 text-small text-muted">
+          {f.verdict === "missing" ? <span>{copy.missingWhy(product)}</span> : f.detail?.trim() ? <Mono className="[overflow-wrap:anywhere]">{f.detail}</Mono> : null}
+          {holds.length > 0 && <span>{copy.heldBecause(holds)}</span>}
+          {waiting !== undefined && waiting > 0 && <span className="text-ink">{copy.waitOnIt(waiting)}</span>}
+        </span>
+      )}
+    </li>
+  );
+}

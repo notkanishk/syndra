@@ -943,7 +943,6 @@ One meter draws every "used of limit" in the product (`components/ui/Meter.tsx`)
 | The add-on's own records can't be read (STORE_UNREADABLE; add-on words, shown as written; slice 7t-2), never the store's own error, which names a record by id | About one person (an apply, an operation, an adoption): Syndra's record of this person's account on TrueNAS can't be read. Check the add-on's storage, then try again. A plan, about many: Syndra's records of who has which account on TrueNAS can't be read, so nothing was planned. Check the add-on's storage, then try again. The account list (/subjects): Syndra's records of who has which account on TrueNAS can't be read. Check the add-on's storage, then try again. |
 | TrueNAS changed while the add-on was reading the accounts a person's account is judged by (an apply or operation; 503 TARGET_CHANGED, nothing was sent; add-on words, shown as written; slice 7t-2) | TrueNAS changed while Syndra was reading it. Try again. A member's action answered so (Syndra's words): That system changed while Syndra was reading it. Nothing went out. Try again. |
 | Why a change to a system waits or stopped (an outbox row's `last_error`, which the pages that give a row's reason show; Syndra's words, the system by its configured name, `addons.SystemNameOf`; slice 7t-3) | Not answered: {system} could not be reached. Changed mid-read (TARGET_CHANGED): {system} changed while Syndra was reading it. Held for the app's version (TARGET_VERSION_UNSUPPORTED): {system} changed something this needs; nothing was sent. Update the add-on. Syndra sends it again by itself. (Background drain off, or a row that waits for you: Then press Send on Pending changes. The same ending as busy's, `sendsAgain`.) Paused (draining or read-only): {system} is not taking changes right now. Refused: the add-on's own sentence and then its next step (`detail`, `consequence`), as written, shown after "{system} refused it:"; with no sentence: {system} gave no reason. (Never the HTTP status, §8.) |
-| The target page's untested-version notice (`health.version_check` not `unchanged`; the old notice kept until slice 9h draws its own) | Label Untested {system} version. Body: the add-on's `note`, or This version of {system} has not been tested with Syndra., then Reads keep working; changes are held. Update the add-on. Never "refused": a held change waits unspent (503). |
 | Check now, when the add-on refused the read itself (`read_refused`, e.g. STORE_UNREADABLE; the add-on's words carry the next step; slice 7t-3) | The check stopped before it concluded anything. {the add-on's sentence, as written: Syndra's records of who has which account on TrueNAS can't be read. Check the add-on's storage, then try again.} With no sentence: The check stopped before it concluded anything. It answered and would not serve the read: something to fix rather than wait out. Check {system}'s add-on, then check again. Any other stop: the reason in words (`whyNotChecked`), then Nothing was learned about {system}; try again once it is reachable. Never the reason's code. |
 | An add-on older than this Syndra (`addon_outdated`: its `/subjects` says whose no account is; the reconcile pass, the inventory and `/homes` stop; slice 7t-3) | Check now: {system}'s add-on is older than this Syndra, so Syndra stopped checking it. Update the add-on from the same release as Syndra, then check again. Home and the other reason lists (`whyNotChecked`): Its add-on is older than this Syndra, so Syndra stopped checking it. Update the add-on from the same release as Syndra. Never "try again once it is reachable": waiting does not end it. |
 | Home folders whose owner could not be said (`/homes` answered `read: false` with a reason: `addon_outdated`, or whose they are could not be learned; slice 7t-3), the Accounts card | Home folders aren't shown. {whyNotChecked(reason)}. Never homes shown empty, never the reason's code. |
@@ -1038,13 +1037,17 @@ Two outages, never one word: the add-on itself (only Syndra can know it) and the
 | operator | read_refused | — | — | {system}'s add-on didn't take this. Read the add-on's log. |
 | operator | read_refused | not_configured | — | Syndra's configuration names no add-on for {system}. Check Syndra's add-on configuration. |
 | operator | addon_outdated | — | — | {system}'s add-on doesn't offer this. Update the add-on. |
+| operator | addon_outdated | functions named | — | {product} answers {functions} differently from what {system}'s add-on expects. Update the add-on. |
+| operator | addon_outdated | unchecked | — | {product} changed how it answers this, so Syndra won't use it. Update the add-on. |
 | operator | cooldown | — | {n} | {system} was read moments ago. Read it again in {n} s. |
 | operator | busy | — | {n} | {product} is busy right now. Try again in {n} s. |
 | member read | addon_unreachable, app_unreachable | — | — | {system} can't be read right now. Nothing for you to do. |
 | member read | read_refused, addon_outdated | — | — | {system} can't be read right now. Ask makerspace staff. |
+| member read | addon_outdated | unchecked | — | {system} can't be read right now. Ask makerspace staff. |
 | member read | busy | — | {n} | {system} is busy right now. Try again in {n} s. |
 | member write | addon_unreachable, app_unreachable | — | — | Nothing went out. {system} isn't answering right now. Try again when {system} answers. |
 | member write | read_refused, addon_outdated | — | — | Nothing went out. {system} can't do this right now. Ask makerspace staff. |
+| member write | addon_outdated | functions named | — | Nothing went out. {system} was updated and makerspace staff need to update Syndra first. Ask makerspace staff. |
 | member write | busy | — | {n} | Nothing went out. {system} is busy right now. Try again in {n} s. |
 
 `busy` (added 22 Nov 2026 from the 8g staging run; a busy add-on queue or busy app is not an outage) is the add-on's `TARGET_BUSY`, or a kept copy it served as `busy`: nothing was sent, nothing is down, and the wait is the add-on's `Retry-After`. An operator's `app_unreachable` and `read_refused` say the add-on's own sentence instead, when it gave one. An operator's write where nothing went out is "Nothing went out." before the sentence above, and "Try again when {system} answers." after it for either outage. `not_configured` (added 23 Nov 2026) is Syndra refusing before it sent anything because no configuration names an add-on for the system; it is `read_refused`'s only cause, and Syndra's own words are never put in `detail`. `unusable` is the add-on's `NO_CURRENT_READ` or `TARGET_UNREADABLE` with no words of its own; it reaches the page only inside a 503's message.
@@ -1054,6 +1057,7 @@ Two outages, never one word: the add-on itself (only Syndra can know it) and the
 | A write sent whose answer was lost (202 `unconfirmed`): the word, then the line, then the step | Not confirmed yet · This may have been applied. · Syndra is checking; don't send it again. |
 | A write where nothing went out (503 `NOTHING_SENT`): the word | Not sent |
 | A revocation, on its reply: the word, then the backend's sentence | Recorded · Recorded. Not yet applied on {system}. Until it is, the account there still works. Syndra applies it by itself when {system} answers. |
+| A revocation, on its reply, during a version hold | Recorded. Not yet applied on {system}: it waits for an add-on update. Until it is, the account there still works. Syndra applies it by itself once the add-on is updated. |
 | The credential half of a revocation that may have landed | The credential may have been replaced. Syndra is checking; don't send it again. |
 | Withdrawn access, a row still on its way to a connected system | Recorded {date}. Not yet applied on {system}; until it is, the account there still works. Syndra applies it by itself when {system} answers. |
 | The same, while Syndra's checks hold {system} down (design §13.4) | Recorded {date}. Not yet applied on {system}: {§13.1's sentence} Until it is, the account there still works. Syndra applies it by itself when {system} answers. |
@@ -1068,3 +1072,48 @@ Two outages, never one word: the add-on itself (only Syndra can know it) and the
 The busy step names the system or says nothing of it: with no name it is the step alone ("Press Send on Pending changes to try again."), never "once it answers". Busy is not down, so it never says "isn't answering".
 | Home, a system not checked because its add-on did not answer | Its add-on did not answer when Syndra last tried. Check that the add-on is running. |
 | Home, a system not checked because its app did not | Its add-on answered and could not reach the system behind it. Check that the system is on. |
+
+`unchecked` (added 28 Dec 2026, slice 9h) is a read the add-on made through a function its app changed: shown, never acted on or counted (design-version-check §6.1). On the wire it is `addon_outdated` with the cause `unchecked`, so every rule for an outdated add-on (no wait of Syndra's own, a member asked to ask staff) holds for it. `functions named` is `addon_outdated` whose detail names the functions the add-on is behind on (`TARGET_VERSION_UNSUPPORTED`'s `details.functions`); `{functions}` is that detail, as the add-on wrote it.
+
+### When a system changed under its add-on (addon-contract slice 9h, design-version-check §9)
+
+`{product}` TrueNAS, `{version}` the short version ("26.04.0"), `{system}` the system's name, `{m}` functions changed or missing, `{t}` functions checked, `{k}` people from `waiting_removals`, `{n}` a count. Function names are `{product}`'s own words: shown in mono, in Advanced's row and its dialog and in the add-on's own sentences shown as written, never in a sentence Syndra writes for Basic, never to a member. `{age}` is the read strip's own age. `versionCheckCopyGuide.test.ts` holds the notice, the row, its button, the dialog, the list and the outcome to these rows; the hold decides per change (design-version-check §14), so a change that needs no changed function is sent.
+
+| Where | Says |
+|---|---|
+| The system page, the version check `unchanged` | Nothing. No notice, no word and no dot, on any version. In Advanced, the row Functions Syndra uses with its count, {t}, and its button; no word and no dot beside them. |
+| The notice, nobody waiting: title | {product} {version} changed {m} functions Syndra uses. (One: {product} {version} changed a function Syndra uses.) |
+| The same: body | Changes that need them wait unsent. Everything else works. (One: Changes that need it wait unsent.) |
+| The same: next | Update the add-on. What waited is then sent, or waits for you in Pending changes. |
+| The notice, revocations waiting: title | {k} people whose access was revoked still have it on {system}. (One: 1 person whose access was revoked still has it on {system}.) |
+| The same: body | {product} {version} changed {m} functions Syndra uses, so their revocations wait unsent. They are listed under Unfinished revocations. Everything else works. (One person: so that revocation waits unsent. It is listed under Unfinished revocations.) |
+| The same: body, when the add-on did not answer this read | Their revocations wait unsent until {system}'s add-on is updated. They are listed under Unfinished revocations. (One person: That revocation waits unsent until {system}'s add-on is updated. It is listed under Unfinished revocations.) |
+| The same: next, the background drain on | Update the add-on. Syndra then sends their revocations by itself. |
+| The same: next, the drain off | Update the add-on, then press Send on Pending changes. |
+| The same: next, not known yet whether the drain is on | Update the add-on. |
+| The notice's control | **Read again**; **Reading** while it runs (section 13's words). |
+| Beside it, while it runs | Reading {system} now. |
+| Beside it, still held | Read just now: {product} still answers them differently. Update the add-on, then read again. (One: still answers it differently.) |
+| Beside it, refused or failed | Section 13's rows, unchanged: the cooldown line, or **Not read** and the failure's own sentence. |
+| The seat, after Read again found nothing held: word, sentence, step | Checked fine · {product} {version} answers every function Syndra uses the way its add-on expects. · Syndra sends what waited, or it waits for you in Pending changes. |
+| The reach card, `unread`: label, then sentence | Still checking {product} · Syndra's add-on hasn't finished checking {product} yet. Changes wait, and it checks again by itself. Nothing for you to do. |
+| The same, once the send has halted (30 minutes): label, then sentence | Syndra's add-on can't check {product} · It has been trying since {time}, and no change was sent. Read the add-on's log. |
+| The reach card's own sentence while held or `unread` | Nothing: the word, the pips and the faint line only. Never "Accepting changes." |
+| The functions row: label; seat at rest, held, `unread` | Functions Syndra uses · {t} · {m} of {t} changed · Not checked yet |
+| The functions row's button, the same words in every state | **Show the list** |
+| The dialog: title | Functions Syndra uses |
+| The dialog: lede, nothing held | {product} {version} answers every function Syndra uses the way its add-on expects. Nothing for you to do. |
+| The dialog: lede, held | {product} {version} changed {m} functions Syndra uses. Update the add-on. (One: {product} {version} changed a function Syndra uses. Update the add-on.) |
+| The dialog: lede, held, revocations waiting | {k} people whose access was revoked still have it on {system}. Then the held lede, unchanged. (One: 1 person whose access was revoked still has it on {system}.) |
+| The dialog: its note | Checked {when}. Then the page's read strip, word for word: {system} was read {age}. ({when} is the moment the add-on compared, in the configured zone: "at 14:05 today", "on 23 Dec at 14:05". With no `checked_at`, the read strip's sentence alone.) |
+| The dialog: its control | **Close** |
+| The list, per function: the kind | Read · Write |
+| The list, per function: the verdict | Checked fine · Changed, then the add-on's `detail` as written, in mono · Missing, then: {product} no longer lists it for Syndra's key. |
+| The list, a changed function that holds work | Held because of it: {the operations' labels as What it can do says them, A to Z}. |
+| The list, a changed or missing function that waiting changes need: its own line, last | {n} changes wait on it. Never drawn for none. (One: 1 change waits on it.) |
+| The list's caption | The add-on compares these with the {product} it was built for, every time it connects. |
+| A read marked `unchecked`, to an operator (the read strip; no control) | {product} changed how it answers this. Syndra shows it but doesn't act on it or count it. Update the add-on. |
+| The same, to a member | {system} was updated, so this may be incomplete. Nothing for you to do. |
+| The send summary, a pass held for the hold: the detail | {system} is waiting for an add-on update, so {n} changes were not sent. (One: so one change was not sent.) |
+| The same: the step, the drain on (`sendsNext`) | Once the add-on is updated, revocations go on their own; send the rest again. |
+| The same: the step, the drain off, or a change held for you | Once the add-on is updated, press Send on Pending changes to try again. |

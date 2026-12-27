@@ -306,6 +306,9 @@ func TestEveryReasonSaysItsSection13Sentence(t *testing.T) {
 			"Ringside NAS's add-on doesn't offer this. Update the add-on.", "Ringside NAS can't do this right now. Ask makerspace staff."},
 		{"addon_outdated, functions named", addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update, user.query"},
 			"TrueNAS answers user.update, user.query differently from what Ringside NAS's add-on expects. Update the add-on.",
+			"Ringside NAS was updated and makerspace staff need to update Syndra first. Ask makerspace staff."},
+		{"addon_outdated, unchecked", addons.Why{Reason: addons.ReasonAddonOutdated, Cause: addons.CauseUnchecked},
+			"TrueNAS changed how it answers this, so Syndra won't use it. Update the add-on.",
 			"Ringside NAS can't do this right now. Ask makerspace staff."},
 		{"cooldown", addons.Why{Reason: addons.ReasonCooldown, RetryAfter: 5},
 			"Ringside NAS was read moments ago. Read it again in 5 s.", "Ringside NAS was read moments ago. Read it again in 5 s."},
@@ -432,7 +435,7 @@ func TestTheCopyGuideSaysEverySection13Sentence(t *testing.T) {
 	}
 	guide := string(raw)
 	section := guide[strings.Index(guide, "## 19. When a system is not answering"):]
-	fill := strings.NewReplacer("{system}", "Ringside NAS", "{product}", "TrueNAS", "{n}", "9")
+	fill := strings.NewReplacer("{system}", "Ringside NAS", "{product}", "TrueNAS", "{n}", "9", "{functions}", "user.update")
 	checked := 0
 	for _, line := range strings.Split(section, "\n") {
 		if !strings.HasPrefix(line, "| operator |") && !strings.HasPrefix(line, "| member write |") {
@@ -446,6 +449,9 @@ func TestTheCopyGuideSaysEverySection13Sentence(t *testing.T) {
 			case "—":
 			case "unusable":
 				why = addons.Unread(addons.CallResponse{Outcome: addons.OutcomeRejected, Status: 503, Code: "NO_CURRENT_READ"})
+			case "functions named":
+				// Not a cause on the wire: TARGET_VERSION_UNSUPPORTED's details.functions, as the detail.
+				why.Detail = "user.update"
 			default:
 				why.Cause = cause
 			}

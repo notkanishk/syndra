@@ -39,11 +39,12 @@ func (s ReadState) None() bool { return s.State != ReadNow && s.State != ReadKep
 
 // Why is the state's account of why it is not a reading now. An unchecked
 // copy is not one because the add-on is behind its app: addon_outdated, the
-// reason with the next step (design-version-check §6.1), and its note is not
-// a function list, so it is not the detail.
+// reason with the next step (design-version-check §6.1), with the cause
+// unchecked so it is said in its own sentence (9h), and its note is not a
+// function list, so it is not the detail.
 func (s ReadState) Why() Why {
 	if s.Reason == ReasonUnchecked {
-		return Why{Reason: ReasonAddonOutdated}
+		return Why{Reason: ReasonAddonOutdated, Cause: CauseUnchecked}
 	}
 	return Why{Reason: s.Reason, Cause: s.Cause, Detail: s.Detail, RetryAfter: s.RetryAfter}
 }

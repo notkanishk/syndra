@@ -57,6 +57,8 @@ export const REASON = {
   appUnreachable: "app_unreachable",
   readRefused: "read_refused",
   addonOutdated: "addon_outdated",
+  /** A kept copy read through a function the add-on's app changed: shown, never concluded from. */
+  unchecked: "unchecked",
 } as const;
 
 function whyOf(w: { reason?: string; cause?: string; detail?: string; retry_after?: number }, since?: number, message?: string): Why {

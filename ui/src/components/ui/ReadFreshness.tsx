@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-import { copyLine, cooldownLine, FIRST_PART_READ, READ_AGAIN, READING, retryingLine, STOP_WAITING, unreachableLine, whyLine, type Reader } from "@/components/results/copy";
+import { copyLine, cooldownLine, FIRST_PART_READ, READ_AGAIN, READING, retryingLine, STOP_WAITING, uncheckedLine, unreachableLine, whyLine, type Reader } from "@/components/results/copy";
 import { ActionOutcome } from "@/components/ui/ActionOutcome";
 import { StatusDot, type StatusTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -60,7 +60,12 @@ export function readStateOfQuery(q: { dataUpdatedAt: number; isError: boolean })
 }
 
 /** A kept copy's reason in the strip's words (`common/stale.json`): the app down is `unreachable`. */
-const STALE_OF: Record<string, string> = { [REASON.cached]: STALE.cached, [REASON.cooldown]: STALE.cooldown, [REASON.appUnreachable]: STALE.unreachable };
+const STALE_OF: Record<string, string> = {
+  [REASON.cached]: STALE.cached,
+  [REASON.cooldown]: STALE.cooldown,
+  [REASON.appUnreachable]: STALE.unreachable,
+  [REASON.unchecked]: STALE.unchecked,
+};
 
 /**
  * The strip's state of an add-on read that has data (`now` or `kept`); undefined for one that has
@@ -293,6 +298,8 @@ type StripProps = {
   refreshing?: boolean;
   /** When the press is somewhere else on the page (a header button), its `useRefreshPress`. */
   refresh?: RefreshPress;
+  /** The product the add-on fronts ("TrueNAS"), for a read marked unchecked; the subject when not given. */
+  product?: string;
   className?: string;
 };
 
@@ -318,7 +325,7 @@ export function ReadFreshness({
   if (notRead(read)) {
     return <NotReadLine why={read.why} system={system} product={product} reader={strip.reader} onRefresh={strip.onRefresh} refreshing={strip.refreshing} className={strip.className} />;
   }
-  return <Strip {...strip} state={stateOfRead(read, truncated)!} />;
+  return <Strip {...strip} product={product} state={stateOfRead(read, truncated)!} />;
 }
 
 /** The name a sentence uses when the page knows none (copy guide section 3, rule 10). */
@@ -358,7 +365,7 @@ export function NotReadLine({
           {cooling ? cooldownLine(system, left) : whyLine(why, system, reader, product)}
         </span>
       </span>
-      {onRefresh && why.reason !== REASON.addonOutdated && (
+      {onRefresh && why.reason !== REASON.addonOutdated && why.reason !== REASON.unchecked && (
         <span className="tint-in flex h-[var(--tap)] items-center desktop:h-0">
           <ReadAgainButton
             onClick={() => void press(onRefresh)}
@@ -379,6 +386,7 @@ function Strip({
   refreshing = false,
   refresh,
   reader = UNNAMED_OPERATOR,
+  product,
   className = "",
 }: StripProps & { state: ReadState }) {
   // A read with no moment is no copy (Go's zero time, 0001-01-01, from a read that never happened):
@@ -416,7 +424,10 @@ function Strip({
   // Coloured by what the line says: the cooldown while it counts, then a copy is a copy (a copy of a
   // read that failed is still neutral) and anything else is drawn by its age.
   const said = cooling || why !== STALE.cooldown ? why : state.current === false ? STALE.cached : undefined;
-  const tone = toneOf(reading, said);
+  // Read through a function the add-on's app changed: shown, never acted on. Amber, the ring of a read
+  // that can't be confirmed (`provisional`), and no Read again: only an add-on update helps.
+  const unchecked = why === STALE.unchecked;
+  const tone = unchecked ? toneOf("provisional", undefined) : toneOf(reading, said);
   const aCopy = why === STALE.cached || why === STALE.cooldown;
   const cannotReach = why === STALE.unreachable && Boolean(state.readAt);
   const lineId = useId();
@@ -437,7 +448,9 @@ function Strip({
       {/* The new line crossfades in over the old one when a read the reader asked for lands (S17). */}
       <Crossfade id={glowing ? `landed:${landed}` : "read"}>
         <span id={lineId} className={tone.text}>
-          {cooling
+          {unchecked
+            ? uncheckedLine(product ?? subject, subject, reader)
+            : cooling
             ? cooldownLine(subject, left, age ?? undefined)
             : cannotReach
               ? unreachableLine(subject, formatClock(state.readAt), reader)
@@ -454,7 +467,7 @@ function Strip({
         // that was cut off.
         <span className="text-faint">· not the whole list, {FIRST_PART_READ}</span>
       )}
-      {onRefresh && (reading === "stale" || aCopy) && (
+      {onRefresh && !unchecked && (reading === "stale" || aCopy) && (
         // It tints in where the line ends. Its slot is zero tall, so the button
         // overflows the line's own height instead of making the line taller: the
         // sentence beside it stays where it was (on desktop only: on touch the slot
