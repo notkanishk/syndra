@@ -397,21 +397,25 @@ func TestGroupAtOnAFolderWithNoOwningGroupAppliesToNobody(t *testing.T) {
 }
 
 // An ACL entry's id is `int | null` in both the NFS4 and the POSIX1E branch
-// of filesystem.getacl's reply (the 25.10.7 capture), so an entry with a null
-// id reads: a special entry needs none, and a GROUP entry with none applies
-// to nobody, never to gid 0.
-func TestAnACLEntryWithANullIDReadsAndAGroupEntryWithoutOneOpensNothing(t *testing.T) {
+// of filesystem.getacl's reply (the 25.10.7 capture). A special entry needs
+// none, but a USER or GROUP entry without one leaves who it opens the folder
+// to unknown: that is a read error, never a guess.
+func TestAUserOrGroupACLEntryWithANullIDIsAReadError(t *testing.T) {
 	entry := func(tag string) string {
 		return `{"tag":"` + tag + `","id":null,"type":"ALLOW","perms":` + string(mustJSON(t, permRead)) + `,"flags":{},"who":null}`
 	}
-	s := testServer(t, &fakeRPC{verbatim: true, answers: map[string]string{
-		"filesystem.getacl /x": `{"acltype":"NFS4","gid":4000,"acl":[` + entry("owner@") + `,` + entry("GROUP") + `]}`,
-	}})
-	p, err := s.readACL(t.Context(), "/x")
-	if err != nil {
-		t.Fatal(err)
+	for _, tag := range []string{"USER", "GROUP"} {
+		s := testServer(t, &fakeRPC{verbatim: true, answers: map[string]string{
+			"filesystem.getacl /x": `{"acltype":"NFS4","gid":4000,"acl":[` + entry("owner@") + `,` + entry(tag) + `]}`,
+		}})
+		if _, err := s.readACL(t.Context(), "/x"); err == nil || !strings.Contains(err.Error(), "read the permissions of /x: a "+tag+" entry has no id") {
+			t.Errorf("%s entry with a null id: %v, want a read error", tag, err)
+		}
 	}
-	if got := p.access(principals{0: true, 4000: true}); got != accessNone {
-		t.Errorf("a GROUP entry with a null id opened the folder: %q", got)
+	s := testServer(t, &fakeRPC{verbatim: true, answers: map[string]string{
+		"filesystem.getacl /x": `{"acltype":"NFS4","gid":4000,"acl":[` + entry("owner@") + `,` + entry("everyone@") + `]}`,
+	}})
+	if _, err := s.readACL(t.Context(), "/x"); err != nil {
+		t.Errorf("special entries with a null id: %v, want them read", err)
 	}
 }

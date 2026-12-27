@@ -229,20 +229,32 @@ func replies(p map[string]any, path string, nodes []any, t reflect.Type) {
 // that declare each. A free-form object (TrueNAS's `dict`: no properties)
 // holds what its additionalProperties allows (JSON Schema 2020-12 Core;
 // absent is true, any key): its fields are the reply's to carry, and Require
-// alone holds them (§5). An object that names its keys declares only those,
-// so a field it does not name is a typo or an extra.
+// alone holds them (§5). An object that names its keys, even as none,
+// declares only those, so a field it does not name is a typo or an extra.
+// An object shaped by a keyword this check does not evaluate (closedBy) is
+// not free-form: its fields are not declared, failing closed.
 func fields(p map[string]any, path string, branches []map[string]any, t reflect.Type) {
 	for name, f := range jsonFields(t) {
 		var next []any
 		for _, b := range branches {
 			props, named := b["properties"].(map[string]any)
-			switch extra := b["additionalProperties"]; {
-			case named && props[name] != nil:
-				next = append(next, props[name])
-			case !named && hasType(b, "object"):
-				if extra == nil || extra == true {
-					extra = map[string]any{} // any value; false is no schema, so none
+			if named {
+				if props[name] != nil {
+					next = append(next, props[name])
 				}
+				continue
+			}
+			if !hasType(b, "object") || slices.ContainsFunc(closedBy, func(k string) bool { return b[k] != nil }) {
+				continue
+			}
+			switch extra := b["additionalProperties"].(type) {
+			case nil:
+				next = append(next, map[string]any{}) // absent is true: any value
+			case bool:
+				if extra {
+					next = append(next, map[string]any{})
+				} // false is no schema, so none
+			case map[string]any:
 				next = append(next, extra)
 			}
 		}
@@ -284,6 +296,11 @@ func jsonFields(t reflect.Type) iter.Seq2[string, reflect.StructField] {
 		}
 	}
 }
+
+// closedBy are the keywords that limit an object's keys beyond properties and
+// additionalProperties. The check does not evaluate them, so an object that
+// carries one is never read as open.
+var closedBy = []string{"patternProperties", "unevaluatedProperties", "allOf", "$ref", "propertyNames"}
 
 func deref(t reflect.Type) reflect.Type {
 	for t.Kind() == reflect.Pointer {
