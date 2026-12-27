@@ -265,6 +265,16 @@ deployed, the staging stack is not touched, and the staging add-on stays
   - A path is present when at least one branch holds it. A relied-on path no
     branch holds fails the test: the struct names something TrueNAS never
     declared.
+  - **A free-form object holds any key** (JSON Schema 2020-12 Core,
+    `additionalProperties`): an `object` branch with no `properties` (TrueNAS's `dict`)
+    descends into its `additionalProperties`, absent or `true` being any
+    value and `false` none. So a field read inside one is declared, and the
+    strict decode (§5) alone holds it. The real 25.10.7 capture has one the
+    add-on reads into: `audit.query`'s `service_data`, `object | null`, whose
+    `service` is Samba's key, not the schema's. An object that names its
+    keys declares only those, even where it allows extras
+    (`additionalProperties: true` on the audit entry and the dataset row), so
+    a misspelt tag is still caught.
 
   At each path the projection keeps `enum`, `format`, `const` and the `type`
   of **every** branch at that node, descended or not, so a field that

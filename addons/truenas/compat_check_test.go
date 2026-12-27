@@ -297,6 +297,46 @@ func TestAFieldNoSchemaDeclaresIsChanged(t *testing.T) {
 	}
 }
 
+// A free-form object (TrueNAS's `dict`: `{"type": "object"}`, no properties)
+// holds any key (JSON Schema 2020-12 Core, additionalProperties), so a field
+// read inside it is declared: audit.query's service_data, whose `service`
+// is Samba's, not the method schema's. Closed, or given properties without
+// the field, it is not.
+func TestAFieldInsideAFreeFormObjectIsDeclaredUntilTheObjectNamesItsKeys(t *testing.T) {
+	freeForm := func(edit func(obj map[string]any)) func(map[string]any) {
+		return func(e map[string]any) {
+			property(e, "returns", "service_data", func(p map[string]any) {
+				visit(p, func(b map[string]any) {
+					if b["type"] == "object" {
+						edit(b)
+					}
+				})
+			})
+		}
+	}
+	if v := checkEdited(t, deps, "audit.query", func(map[string]any) {}); v.State != compat.Unchanged {
+		t.Errorf("as captured: %s (%s), want unchanged", v.State, v.Detail)
+	}
+	openSaid := freeForm(func(b map[string]any) { b["additionalProperties"] = true })
+	if v := checkEdited(t, deps, "audit.query", openSaid); v.State != compat.Unchanged {
+		t.Errorf("additionalProperties true: %s (%s), want unchanged", v.State, v.Detail)
+	}
+	for _, c := range []struct {
+		name string
+		edit func(obj map[string]any)
+	}{
+		{"closed", func(b map[string]any) { b["additionalProperties"] = false }},
+		{"named without it", func(b map[string]any) {
+			b["properties"] = map[string]any{"session_id": map[string]any{"type": "string"}}
+		}},
+	} {
+		v := checkEdited(t, deps, "audit.query", freeForm(c.edit))
+		if v.State != compat.Changed || !strings.Contains(v.Detail, "returns/[]/service_data/service: was absent, now not declared") {
+			t.Errorf("%s: %s (%s), want changed naming service_data/service", c.name, v.State, v.Detail)
+		}
+	}
+}
+
 func TestARemovedEntryIsMissing(t *testing.T) {
 	if v := checkEdited(t, deps, "audit.query", nil); v.State != compat.Missing {
 		t.Errorf("got %s, want missing", v.State)

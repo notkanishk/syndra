@@ -172,26 +172,26 @@ func TestAGroupOpensWhatTheFolderACLsGiveIt(t *testing.T) {
 func TestTheFirstEntryThatNamesAPermissionDecidesIt(t *testing.T) {
 	staff := principals{4000: true}
 	denyFirst := aclPlace{acl: []aclEntry{
-		{Tag: "GROUP", ID: 4000, Type: "DENY", Perms: perms("WRITE_DATA")},
-		{Tag: "GROUP", ID: 4000, Type: "ALLOW", Perms: permModify},
+		{Tag: "GROUP", ID: new(int64(4000)), Type: "DENY", Perms: perms("WRITE_DATA")},
+		{Tag: "GROUP", ID: new(int64(4000)), Type: "ALLOW", Perms: permModify},
 	}}
 	if got := denyFirst.access(staff); got != accessRead {
 		t.Errorf("a deny ahead of the allow was ignored: %q", got)
 	}
 	allowFirst := aclPlace{acl: []aclEntry{
-		{Tag: "GROUP", ID: 4000, Type: "ALLOW", Perms: permModify},
-		{Tag: "GROUP", ID: 4000, Type: "DENY", Perms: perms("WRITE_DATA")},
+		{Tag: "GROUP", ID: new(int64(4000)), Type: "ALLOW", Perms: permModify},
+		{Tag: "GROUP", ID: new(int64(4000)), Type: "DENY", Perms: perms("WRITE_DATA")},
 	}}
 	if got := allowFirst.access(staff); got != accessChange {
 		t.Errorf("a deny behind the allow was applied: %q", got)
 	}
 	inheritOnly := aclPlace{acl: []aclEntry{
-		{Tag: "GROUP", ID: 4000, Type: "ALLOW", Perms: permModify, Flags: map[string]bool{"INHERIT_ONLY": true}},
+		{Tag: "GROUP", ID: new(int64(4000)), Type: "ALLOW", Perms: permModify, Flags: map[string]bool{"INHERIT_ONLY": true}},
 	}}
 	if got := inheritOnly.access(staff); got != accessNone {
 		t.Errorf("an inherit-only entry opened the folder itself: %q", got)
 	}
-	owning := aclPlace{ownerGID: new(int64(4000)), acl: []aclEntry{{Tag: "group@", ID: -1, Type: "ALLOW", Perms: permRead}}}
+	owning := aclPlace{ownerGID: new(int64(4000)), acl: []aclEntry{{Tag: "group@", ID: new(int64(-1)), Type: "ALLOW", Perms: permRead}}}
 	if got := owning.access(staff); got != accessRead {
 		t.Errorf("group@ did not apply to the folder's own group: %q", got)
 	}
@@ -202,8 +202,8 @@ func TestTheFirstEntryThatNamesAPermissionDecidesIt(t *testing.T) {
 
 func TestAFolderBehindARootTheGroupCantTraverseIsOutOfReach(t *testing.T) {
 	read := []aclPlace{
-		{share: "main", acl: []aclEntry{{Tag: "GROUP", ID: 4000, Type: "DENY", Perms: perms("EXECUTE")}}},
-		{share: "main", folder: "quack", acl: []aclEntry{{Tag: "GROUP", ID: 4000, Type: "ALLOW", Perms: permModify}}},
+		{share: "main", acl: []aclEntry{{Tag: "GROUP", ID: new(int64(4000)), Type: "DENY", Perms: perms("EXECUTE")}}},
+		{share: "main", folder: "quack", acl: []aclEntry{{Tag: "GROUP", ID: new(int64(4000)), Type: "ALLOW", Perms: permModify}}},
 	}
 	if got := placesFor(read, principals{4000: true}, nil); len(got) != 0 {
 		t.Fatalf("offered a folder nobody in the group can get to: %s", describe(got))
@@ -393,5 +393,25 @@ func TestGroupAtOnAFolderWithNoOwningGroupAppliesToNobody(t *testing.T) {
 	}
 	if got := p.access(principals{0: true}); got != accessNone {
 		t.Errorf("group@ on a folder with no owning group opened it to gid 0: %q", got)
+	}
+}
+
+// An ACL entry's id is `int | null` in both the NFS4 and the POSIX1E branch
+// of filesystem.getacl's reply (the 25.10.7 capture), so an entry with a null
+// id reads: a special entry needs none, and a GROUP entry with none applies
+// to nobody, never to gid 0.
+func TestAnACLEntryWithANullIDReadsAndAGroupEntryWithoutOneOpensNothing(t *testing.T) {
+	entry := func(tag string) string {
+		return `{"tag":"` + tag + `","id":null,"type":"ALLOW","perms":` + string(mustJSON(t, permRead)) + `,"flags":{},"who":null}`
+	}
+	s := testServer(t, &fakeRPC{verbatim: true, answers: map[string]string{
+		"filesystem.getacl /x": `{"acltype":"NFS4","gid":4000,"acl":[` + entry("owner@") + `,` + entry("GROUP") + `]}`,
+	}})
+	p, err := s.readACL(t.Context(), "/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.access(principals{0: true, 4000: true}); got != accessNone {
+		t.Errorf("a GROUP entry with a null id opened the folder: %q", got)
 	}
 }
