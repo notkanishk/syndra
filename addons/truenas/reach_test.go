@@ -172,26 +172,26 @@ func TestAGroupOpensWhatTheFolderACLsGiveIt(t *testing.T) {
 func TestTheFirstEntryThatNamesAPermissionDecidesIt(t *testing.T) {
 	staff := principals{4000: true}
 	denyFirst := aclPlace{acl: []aclEntry{
-		{Tag: "GROUP", ID: 4000, Type: "DENY", Perms: perms("WRITE_DATA")},
-		{Tag: "GROUP", ID: 4000, Type: "ALLOW", Perms: permModify},
+		{Tag: "GROUP", ID: new(int64(4000)), Type: "DENY", Perms: perms("WRITE_DATA")},
+		{Tag: "GROUP", ID: new(int64(4000)), Type: "ALLOW", Perms: permModify},
 	}}
 	if got := denyFirst.access(staff); got != accessRead {
 		t.Errorf("a deny ahead of the allow was ignored: %q", got)
 	}
 	allowFirst := aclPlace{acl: []aclEntry{
-		{Tag: "GROUP", ID: 4000, Type: "ALLOW", Perms: permModify},
-		{Tag: "GROUP", ID: 4000, Type: "DENY", Perms: perms("WRITE_DATA")},
+		{Tag: "GROUP", ID: new(int64(4000)), Type: "ALLOW", Perms: permModify},
+		{Tag: "GROUP", ID: new(int64(4000)), Type: "DENY", Perms: perms("WRITE_DATA")},
 	}}
 	if got := allowFirst.access(staff); got != accessChange {
 		t.Errorf("a deny behind the allow was applied: %q", got)
 	}
 	inheritOnly := aclPlace{acl: []aclEntry{
-		{Tag: "GROUP", ID: 4000, Type: "ALLOW", Perms: permModify, Flags: map[string]bool{"INHERIT_ONLY": true}},
+		{Tag: "GROUP", ID: new(int64(4000)), Type: "ALLOW", Perms: permModify, Flags: map[string]bool{"INHERIT_ONLY": true}},
 	}}
 	if got := inheritOnly.access(staff); got != accessNone {
 		t.Errorf("an inherit-only entry opened the folder itself: %q", got)
 	}
-	owning := aclPlace{ownerGID: new(int64(4000)), acl: []aclEntry{{Tag: "group@", ID: -1, Type: "ALLOW", Perms: permRead}}}
+	owning := aclPlace{ownerGID: new(int64(4000)), acl: []aclEntry{{Tag: "group@", ID: new(int64(-1)), Type: "ALLOW", Perms: permRead}}}
 	if got := owning.access(staff); got != accessRead {
 		t.Errorf("group@ did not apply to the folder's own group: %q", got)
 	}
@@ -202,8 +202,8 @@ func TestTheFirstEntryThatNamesAPermissionDecidesIt(t *testing.T) {
 
 func TestAFolderBehindARootTheGroupCantTraverseIsOutOfReach(t *testing.T) {
 	read := []aclPlace{
-		{share: "main", acl: []aclEntry{{Tag: "GROUP", ID: 4000, Type: "DENY", Perms: perms("EXECUTE")}}},
-		{share: "main", folder: "quack", acl: []aclEntry{{Tag: "GROUP", ID: 4000, Type: "ALLOW", Perms: permModify}}},
+		{share: "main", acl: []aclEntry{{Tag: "GROUP", ID: new(int64(4000)), Type: "DENY", Perms: perms("EXECUTE")}}},
+		{share: "main", folder: "quack", acl: []aclEntry{{Tag: "GROUP", ID: new(int64(4000)), Type: "ALLOW", Perms: permModify}}},
 	}
 	if got := placesFor(read, principals{4000: true}, nil); len(got) != 0 {
 		t.Fatalf("offered a folder nobody in the group can get to: %s", describe(got))
@@ -393,5 +393,29 @@ func TestGroupAtOnAFolderWithNoOwningGroupAppliesToNobody(t *testing.T) {
 	}
 	if got := p.access(principals{0: true}); got != accessNone {
 		t.Errorf("group@ on a folder with no owning group opened it to gid 0: %q", got)
+	}
+}
+
+// An ACL entry's id is `int | null` in both the NFS4 and the POSIX1E branch
+// of filesystem.getacl's reply (the 25.10.7 capture). A special entry needs
+// none, but a USER or GROUP entry without one leaves who it opens the folder
+// to unknown: that is a read error, never a guess.
+func TestAUserOrGroupACLEntryWithANullIDIsAReadError(t *testing.T) {
+	entry := func(tag string) string {
+		return `{"tag":"` + tag + `","id":null,"type":"ALLOW","perms":` + string(mustJSON(t, permRead)) + `,"flags":{},"who":null}`
+	}
+	for _, tag := range []string{"USER", "GROUP"} {
+		s := testServer(t, &fakeRPC{verbatim: true, answers: map[string]string{
+			"filesystem.getacl /x": `{"acltype":"NFS4","gid":4000,"acl":[` + entry("owner@") + `,` + entry(tag) + `]}`,
+		}})
+		if _, err := s.readACL(t.Context(), "/x"); err == nil || !strings.Contains(err.Error(), "read the permissions of /x: a "+tag+" entry has no id") {
+			t.Errorf("%s entry with a null id: %v, want a read error", tag, err)
+		}
+	}
+	s := testServer(t, &fakeRPC{verbatim: true, answers: map[string]string{
+		"filesystem.getacl /x": `{"acltype":"NFS4","gid":4000,"acl":[` + entry("owner@") + `,` + entry("everyone@") + `]}`,
+	}})
+	if _, err := s.readACL(t.Context(), "/x"); err != nil {
+		t.Errorf("special entries with a null id: %v, want them read", err)
 	}
 }
