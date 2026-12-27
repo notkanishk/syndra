@@ -56,14 +56,16 @@
   .section { position: sticky; top: -8px; margin: 0 -16px; padding: 14px 16px 6px; background: var(--bg); z-index: 1; font-size: 13px; }
   .section span { font-weight: 400; }
   .row { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 0 10px; width: 100%; text-align: left; padding: 4px 8px; scroll-margin-top: 40px;
-    border-color: transparent; background: none; content-visibility: auto; contain-intrinsic-size: auto 48px; }
+    border-color: transparent; background: none; content-visibility: auto; contain-intrinsic-size: auto 68px; }
   .row:hover { background: color-mix(in oklch, var(--pick) 60%, transparent); }
   .flat .row { grid-template-columns: minmax(0, 1fr); }
   .flat .row .badge { display: none; }
   .row[aria-current="true"] { background: var(--pick); border-color: var(--accent); }
-  .row .badge { grid-row: span 2; align-self: center; }
+  .row .badge { grid-row: 1 / span 3; align-self: center; }
   .row .badge:empty { background: none; }
-  .row .t, .row .meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  h2 + p.m { max-width: 72ch; margin-top: 0; overflow-wrap: anywhere; }
+  .row .r { color: var(--mute); }
+  .row .t, .row .r, .row .meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .row .meta { font-size: 12px; color: var(--mute); }
   .meta > * { margin-right: 10px; }
   .meta .dot { margin-right: 5px; }
@@ -290,14 +292,21 @@ const order = (a, b) => (a.priority ?? "P9").localeCompare(b.priority ?? "P9") |
 const newest = (a, b) => b.doneAt.localeCompare(a.doneAt);
 const doneWithin = (i, days) => i.status === "done" && i.doneAt && Date.now() - Date.parse(i.doneAt) < days * DAY;
 
+// The lead is the headline, and what is left of the title stands under it.
+function headline(i) {
+  const { aside, title } = splitAside(i.lead ? i.rest : i.title);
+  return i.lead ? { aside, title: i.lead, sub: title } : { aside, title, sub: "" };
+}
+
 function row(i, selected) {
-  const { aside, title } = splitAside(i.title);
+  const { aside, title, sub } = headline(i);
   const b = el("button", { className: "row", onclick: () => {
     go({ id: i.id, line: String(i.line) });
     if (matchMedia("(max-width: 760px)").matches) $("detail").scrollIntoView();
   } },
     badge(i.priority),
     el("span", { className: "t", title: plain(title) }, ...inline(title)),
+    sub && el("span", { className: "r", title: plain(sub) }, ...inline(sub)),
     el("span", { className: "meta" }, ...[
       changeTag(i.change),
       i.number && el("span", { textContent: i.number }),
@@ -494,7 +503,7 @@ function renderDetail(v) {
     const hit = data.items.find((x) => x.change === i.change && x.number === n);
     return hit ? el("button", { textContent: `${n} (${hit.status})`, onclick: () => go({ id: hit.id, line: String(hit.line) }) }) : el("span", { textContent: n });
   });
-  const { aside, title } = splitAside(i.title);
+  const { aside, title, sub } = headline(i);
   const change = data.changes.find((c) => c.slug === i.change && c.archived === i.archived);
   const link = (path, label, line) => path && el("a", { href: `vscode://file${`${ROOT}/${path}`.split("/").map(encodeURIComponent).join("/")}${line ? `:${line}` : ""}`, textContent: label });
   // The lead paragraph is the heading, so the prose starts after it.
@@ -518,6 +527,7 @@ function renderDetail(v) {
     actions.length > 0 && el("div", { className: "actions" }, ...actions),
     blockers.length > 0 && el("div", { className: "actions" }, el("strong", { textContent: "Blocked by" }), ...blockers),
     el("h2", { className: title.length > 140 ? "long" : "" }, ...inline(title)),
+    sub && el("p", { className: "m" }, ...inline(sub)),
     aside && el("div", { className: "m" }, "Note: ", ...inline(aside)),
     rest.trim() && el("div", { className: "prose" }, ...markdown(rest)),
     el("h3", { textContent: "Comments" }),

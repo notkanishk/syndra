@@ -19,6 +19,7 @@ show <id> [--json]
 claim|unclaim|done|reopen <id> --title <t>
 priority <id> <P0-P3|none> --title <t>
 triage <id> <tag|none> --title <t>
+lead <id> <text|none> --title <t>
 comment <id> <text> --title <t>
 serve [--port 4319]
 ```
@@ -40,19 +41,26 @@ A change is named by the first `# ` heading of its `proposal.md` (code fences sk
 ## Reading a ticket
 
 - **id** is `change:number`. With no number, or a number that repeats in its
-  change, it is `change:` and 8 hex characters of the title's sha1. Rewording
+  change, it is `change:` and 8 hex characters of the sha1 of the title without its
+  lead. Rewording
   such a ticket changes its id.
 - **status**: `done` is `[x]`; `doing` is open and `(claimed)`; `later` is every
   other open item, `[~]` included.
 - The **head** is what stands between the number and the text. `(claimed)` and
   priority count only there (`3.2 (claimed) P1 text`).
+- The **lead** is a bold phrase that starts the text right after the head, and is
+  the page's headline. `lead` writes `**Text.**` there, replacing the one there
+  (its words go with it); `lead <id> none` keeps the words and drops the
+  asterisks. So to keep an existing bold sentence, run `none` first, then the new
+  lead. A lead is 1 to 80 characters, with no `*`, `[` or newline. Setting one
+  never changes an id; `none` can, on a ticket with no number.
 - The **lead paragraph** is the item's first line and what wraps under it, up to a
   blank line, a sub-bullet or a code fence. It is also the title.
 - **triage** is `[tag]`, `#tag` or `` `tag` ``, at the head or at the end of a line
   of the lead paragraph (a `.` may follow). Elsewhere it is prose, never read or
   edited. Written as `[tag]`.
 - A write is refused when the id matches no ticket, or more than one; on an
-  archived ticket (comments still work); and, for priority and triage, on a done one.
+  archived ticket (comments still work); and, for priority, triage and lead, on a done one.
 
 ## `--json`
 
@@ -66,6 +74,8 @@ A pane reads this shape; keep it stable. The page reads it from `/api/data`.
     "file": "openspec/changes/slug/tasks.md",   // from the repo root
     "line": 12, "number": "3.2",                 // number may be null
     "section": "nearest heading", "title": "lead paragraph, tokens removed",
+    "lead": null,                                // the bold headline, no period
+    "rest": "title without the lead",            // the title, when there is no lead
     "body": "the item's lines, its own indent stripped",
     "status": "done | doing | later",
     "triage": null, "priority": null,
@@ -84,8 +94,9 @@ server is still reading git.
 
 `doneAt` is the commit that turned the box from `[ ]` or `[~]` to `[x]`, matched by title, then by
 number; a number counts only if the title already stood at that tick, so a reused number borrows
-nothing. A `-` and a `+` line in one diff hunk with the same number, both ticked or both open, are
-one ticket reworded, and it keeps its dates. An uncommitted tick takes the file's mtime; a box
+nothing. The n-th `-` and the n-th `+` line of one diff hunk with the same number, both ticked or
+both open, are one ticket reworded, and it keeps its dates. So a ticket replaced in place reads as
+a rewording of the one before it. A lead is left out of the match. An uncommitted tick takes the file's mtime; a box
 written already ticked has none. `addedAt` is the first commit that wrote the ticket as an open box,
 so a tag, a priority change or a rewording keeps it. The page reads git in the background, cached
 by HEAD and the files' mtimes.

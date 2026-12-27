@@ -65,7 +65,7 @@ test("the snapshot has the documented shape and counts per change", () => {
   const data = snapshot(root, join(root, "comments.json"));
   expect(Object.keys(data)).toEqual(["generatedAt", "items", "changes", "orphans"]);
   expect(Object.keys(data.items[0]).sort()).toEqual(
-    ["archived", "blockedBy", "body", "change", "comments", "file", "id", "line", "number", "priority", "section", "status", "title", "triage"],
+    ["archived", "blockedBy", "body", "change", "comments", "file", "id", "lead", "line", "number", "priority", "rest", "section", "status", "title", "triage"],
   );
   expect(data.changes).toEqual([
     { slug: "demo", name: "demo", proposal: null, design: null, archived: false, later: 1, doing: 1, done: 1 },

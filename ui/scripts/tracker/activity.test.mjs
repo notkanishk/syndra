@@ -124,3 +124,24 @@ test("a ticket file that is gone mid-checkout is read as missing", async () => {
   for (let n = 0; n < 200 && cache(data).pending; n++) await Bun.sleep(10);
   expect(cache(data).pending).toBe(false);
 });
+
+test("a new or changed lead keeps a numberless ticket's dates", () => {
+  const root = makeRepo({});
+  git(root, ["init", "-q"]);
+  commit(root, DAY0, { [FILE]: "- [ ] the words\n- [ ] other words\n" });
+  commit(root, DAY1, { [FILE]: "- [ ] the words\n- [x] other words\n" });
+  commit(root, DAY2, { [FILE]: "- [ ] **A lead.** the words\n- [x] **Another.** other words\n" });
+  commit(root, DAY3, { [FILE]: "- [ ] **A better lead.** the words\n- [x] **Another.** other words\n" });
+  const [open, shut] = read(root).data.items;
+  expect([open.addedAt, shut.doneAt]).toEqual([iso(DAY0), iso(DAY1)]);
+});
+
+test("two tickets with one number, reworded in one hunk, each keep their own date", () => {
+  const root = makeRepo({});
+  git(root, ["init", "-q"]);
+  commit(root, DAY0, { [FILE]: "- [ ] 1 alpha\n- [ ] 1 beta\n" });
+  commit(root, DAY1, { [FILE]: "- [x] 1 alpha\n- [ ] 1 beta\n" });
+  commit(root, DAY2, { [FILE]: "- [x] 1 alpha\n- [x] 1 beta\n" });
+  commit(root, DAY3, { [FILE]: "- [x] 1 alpha two\n- [x] 1 beta two\n" });
+  expect(read(root).data.items.map((i) => i.doneAt)).toEqual([iso(DAY1), iso(DAY2)]);
+});

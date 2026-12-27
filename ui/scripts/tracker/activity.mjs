@@ -13,7 +13,9 @@ const slugOf = (file) => file.split("/").at(-2).replace(/^\d{4}-\d\d-\d\d-/, "")
 function keys(slug, line) {
   const t = tokens(line);
   const marks = [{ start: 0, end: t.insertAt }, ...t.claimed, ...t.triage, ...(t.priority ? [t.priority] : [])];
-  const text = cut(line, marks).replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+  const clean = (list) => cut(line, list).replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+  // Without its lead, so that giving a ticket one is not a new ticket.
+  const text = (t.lead && clean([...marks, t.lead])) || clean(marks);
   return { number: t.number && `${slug}\n#${t.number}`, text: `${slug}\n${text}` };
 }
 
@@ -24,14 +26,17 @@ const earliest = (map, key, date) => {
 const isTicked = (line) => /^[-+]\s*- \[[xX]\]/.test(line);
 
 /**
- * A `-` and a `+` line of one hunk with the same number, both ticked or both open,
- * are one ticket reworded: the old text is filed under the newest one from here back.
+ * The n-th `-` and the n-th `+` of one hunk with the same number, both ticked or
+ * both open, are one ticket reworded: the old text is filed under the newest one from here back.
  */
 function follow(slug, hunk, alias) {
   const lines = hunk.map((line) => ({ sign: line[0], ticked: isTicked(line), ...keys(slug, line.slice(1)) }));
+  const nth = new Map();
   for (const old of lines) {
     if (old.sign !== "-" || !old.number) continue;
-    const next = lines.find((l) => l.sign === "+" && l.number === old.number && l.ticked === old.ticked);
+    const n = nth.get(old.number + old.ticked) ?? 0;
+    nth.set(old.number + old.ticked, n + 1);
+    const next = lines.filter((l) => l.sign === "+" && l.number === old.number && l.ticked === old.ticked)[n];
     if (next) alias.set(old.number + old.text, alias.get(next.number + next.text) ?? next.text);
   }
   return lines.map((l) => ({ ...l, text: alias.get(l.number + l.text) ?? l.text }));

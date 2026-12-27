@@ -231,3 +231,15 @@ test("the vscode link survives # and ? in a path, and tabs name their keys", asy
   expect(all("#detail a")[0].getAttribute("href")).toContain("/a%23b%3Fc/tasks.md:1");
   expect(all("#tabs button").map((b) => b.getAttribute("aria-keyshortcuts"))).toEqual(["0", "1", "2", "3"]);
 });
+
+test("the lead is the headline, and the rest stands muted under it", async () => {
+  const { all, window } = await open({ "openspec/changes/demo/tasks.md": "- [ ] 1 **Do `it`.** (from review) Because of that\n- [ ] 2 plain words\n" }, "#tab=later");
+  const [lead, plain] = all(".row");
+  expect([lead.querySelector(".t").textContent, lead.querySelector(".r").textContent]).toEqual(["Do it", "Because of that"]);
+  expect(lead.querySelector(".meta").textContent).toContain("from review");
+  expect([plain.querySelector(".t").textContent, plain.querySelector(".r")]).toEqual(["plain words", null]);
+  lead.click();
+  const h2 = window.document.querySelector("#detail h2");
+  expect([h2.textContent, h2.nextElementSibling.textContent]).toEqual(["Do it", "Because of that"]);
+  expect(h2.nextElementSibling.className).toBe("m");
+});

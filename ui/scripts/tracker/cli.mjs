@@ -12,6 +12,7 @@ const USAGE = `Usage:
   claim|unclaim|done|reopen <id>
   priority <id> <P0-P3|none>
   triage <id> <tag|none>
+  lead <id> <text|none>
   comment <id> <text>
   (those need --title <t>, and refuse unless the id still has that title)
   serve [--port 4319]`;
@@ -65,6 +66,9 @@ export function run(argv, { root, comments, out = console.log }) {
     case "triage":
       write(root, id, command, rest[0], title());
       return out(`${command}: ${id}`);
+    case "lead":
+      write(root, id, command, rest.join(" "), title());
+      return out(`lead: ${id}`);
     case "comment":
       addComment(root, comments, id, rest.join(" "), title());
       return out(`comment: ${id}`);

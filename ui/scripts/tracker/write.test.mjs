@@ -148,3 +148,41 @@ test("triage refuses to put a tag inside a code span that wraps", () => {
   const text = "- [ ] 1 Run `foo\n  bar` now";
   expect(() => apply(text, "triage", "wontfix")).toThrow(/could not be placed/);
 });
+
+test("lead inserts a bold phrase after the head tokens, and replaces the one there", () => {
+  expect(apply("- [ ] 1.1 (claimed) P2 [needs-info] the words", "lead", "Short")).toBe("- [ ] 1.1 (claimed) P2 [needs-info] **Short.** the words");
+  expect(apply("- [ ] 1 **Old.** the words", "lead", "New.")).toBe("- [ ] 1 **New.** the words");
+  expect(apply("- [ ] **Old one\n  wrapped** tail", "lead", "Really?")).toBe("- [ ] **Really?** tail");
+  expect(apply("- [ ] the words", "lead", "a".repeat(80))).toBe(`- [ ] **${"a".repeat(80)}.** the words`);
+});
+
+test("lead none keeps the words and drops the asterisks", () => {
+  expect(apply("- [ ] 1 **Half done.** and why", "lead", "none")).toBe("- [ ] 1 Half done. and why");
+  expect(apply("- [ ] 1 A **later** bold", "lead", "none")).toBe("- [ ] 1 A **later** bold");
+});
+
+test("a lead that would not read back is refused", () => {
+  for (const bad of ["", "  ", ".", "a*b", "a\nb", "a [x]", "a `b", "a".repeat(81), undefined]) {
+    expect(() => apply("- [ ] 1 words", "lead", bad)).toThrow("1 to 80");
+  }
+  expect(() => apply("- [ ] **7t-1 Bold number.** Rest", "lead", "New")).toThrow(/by hand/);
+});
+
+test("lead is refused on done and archived tickets, and on a moved id", () => {
+  expect(() => diff("Already done", "lead", "No")).toThrow("done");
+  const file = "openspec/changes/archive/old/tasks.md";
+  const root = makeRepo({ [file]: "- [ ] 1 gone\n" });
+  expect(() => write(root, "old:1", "lead", "No", "gone")).toThrow("archived");
+  expect(() => write(makeRepo(), "demo:1.1", "lead", "No", "another")).toThrow("different ticket");
+});
+
+test("on every real open ticket, a new lead keeps the id and the words", () => {
+  for (const f of loadFiles(repoRoot())) {
+    for (const { item, lines } of f.doc.blocks) {
+      if (!item || item.status === "done" || item.lead) continue;
+      const [after] = parse(apply(lines.join("\n"), "lead", "Probe"), f.change).items;
+      // A repeated number hashes too, so the id is compared by the words.
+      expect([item.id, after.lead, after.rest]).toEqual([item.id, "Probe", item.rest]);
+    }
+  }
+});

@@ -56,3 +56,12 @@ test("show --json is always an array", () => {
 });
 
 test("an unknown command is refused", () => expect(() => setup().cli("delete", "demo:1.1")).toThrow("Usage"));
+
+test("lead writes through the writer and shows in --json", () => {
+  const { cli } = setup();
+  const [was] = JSON.parse(cli("show", "demo:1.1", "--json"));
+  expect(() => cli("lead", "demo:1.1", "Short", "one")).toThrow("--title");
+  cli("lead", "demo:1.1", "Short", "one", "--title", was.title);
+  const [now] = JSON.parse(cli("show", "demo:1.1", "--json"));
+  expect([now.lead, now.rest]).toEqual(["Short one", was.title]);
+});

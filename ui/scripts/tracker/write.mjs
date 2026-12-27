@@ -29,6 +29,17 @@ const OPS = {
     if (!PRIORITIES.includes(value)) throw new Error(`Unknown priority "${value}". Use ${PRIORITIES.join(", ")} or none.`);
     return t.priority ? replace(text, t.priority, value) : insert(text, t.insertAt, value);
   },
+  lead(text, t, value) {
+    if (value === "none") return t.lead ? replace(text, t.lead, t.lead.inner) : text;
+    const words = String(value ?? "").trim().replace(/\.+$/, "");
+    if (!words || words.length > 80 || /[*[\r\n]/.test(value) || words.split("`").length % 2 === 0) {
+      throw new Error("A lead is 1 to 80 characters, with no *, [ or newline, and any backtick paired.");
+    }
+    // Bold that opens before the number would swallow a lead put inside it.
+    if (text.slice(0, t.headEnd).split("**").length % 2 === 0) throw new Error("The number is inside bold text. Edit the file by hand.");
+    const token = `**${words}${/[?!]$/.test(words) ? "" : "."}**`;
+    return t.lead ? replace(text, t.lead, token) : insert(text, t.headEnd, token);
+  },
   triage(text, t, value) {
     if (value === "none") return remove(text, t.triage);
     if (!TRIAGE.includes(value)) throw new Error(`Unknown triage tag "${value}". Use ${TRIAGE.join(", ")} or none.`);
@@ -83,7 +94,7 @@ export function write(root, id, op, arg, expectTitle) {
   const { f, block } = find(loadFiles(root), id);
   expect(block.item, expectTitle);
   if (block.item.archived) throw new Error(`"${id}" is archived, so it is read-only. You can still comment.`);
-  if (block.item.status === "done" && (op === "priority" || op === "triage")) {
+  if (block.item.status === "done" && ["priority", "triage", "lead"].includes(op)) {
     throw new Error(`"${id}" is done. Reopen it to change its ${op}.`);
   }
   block.lines = apply(block.lines.join("\n"), op, arg).split("\n");

@@ -137,3 +137,22 @@ test("archived changes are marked", () => {
   const [f] = loadFiles(root);
   expect(f.doc.items[0]).toMatchObject({ change: "old", archived: true, file: "openspec/changes/archive/old/tasks.md" });
 });
+
+test("a lead is the bold phrase right after the head tokens, and rest is the title without it", () => {
+  const read = (text) => {
+    const [i] = parse(text, "d").items;
+    return [i.lead, i.rest, i.title];
+  };
+  expect(read("- [ ] 1.1 (claimed) P2 [needs-info] **Short lead.** The rest of it")).toEqual(["Short lead", "The rest of it", "Short lead. The rest of it"]);
+  expect(read("- [ ] **Wraps over\n  two lines** tail")).toEqual(["Wraps over two lines", "tail", "Wraps over two lines tail"]);
+  expect(read("- [ ] 1 A **later** bold")).toEqual([null, "A later bold", "A later bold"]);
+  expect(read("- [ ] — **C5** and more")).toEqual([null, "— C5 and more", "— C5 and more"]);
+  expect(read("- [ ] **7t-1 Bold number.** Rest")).toEqual([null, "Bold number. Rest", "Bold number. Rest"]);
+});
+
+test("a numberless id comes from the title without its lead", () => {
+  const id = (text) => parse(text, "d").items[0].id;
+  expect(id("- [ ] **One.** the words")).toBe(id("- [ ] the words"));
+  expect(id("- [ ] **Two.** the words")).toBe(id("- [ ] the words"));
+  expect(id("- [ ] **Only a lead**")).not.toBe(id("- [ ] **Another lead**"));
+});

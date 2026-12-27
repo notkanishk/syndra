@@ -46,9 +46,14 @@ export function tokens(text) {
   const priority = /P[0-3]/.exec(run);
   const inHead = (s) => s.start >= numberEnd && s.end <= numberEnd + run.length;
   const leadEnd = leadParagraph(text).length;
+  const headEnd = numberEnd + run.length;
+  // The lead: a bold phrase starting the text right after the head tokens.
+  const bold = /^(\s*)\*\*(?!\s)([\s\S]+?)\*\*/.exec(text.slice(headEnd, leadEnd));
   return {
     number: head[1] ?? null,
     insertAt: numberEnd,
+    headEnd,
+    lead: bold && { start: headEnd + bold[1].length, end: headEnd + bold[0].length, inner: bold[2] },
     priority: priority && { value: priority[0], start: numberEnd + priority.index, end: numberEnd + priority.index + 2 },
     claimed: spans(text, /\(claimed\)/g).filter(inHead),
     triage: spans(text, new RegExp(TAG_FORM, "g"))
@@ -86,7 +91,8 @@ function item(lines, line, section) {
   const leadText = leadParagraph(text);
   const l = tokens(leadText);
   const marks = [{ start: 0, end: l.insertAt }, ...l.claimed, ...l.triage, ...(l.priority ? [l.priority] : [])];
-  const title = cut(leadText, marks).replace(/\*\*/g, "").replace(/\(\s*\)/g, "").replace(/\s+/g, " ").trim();
+  const clean = (s) => s.replace(/\*\*/g, "").replace(/\(\s*\)/g, "").replace(/\s+/g, " ").trim();
+  const title = clean(cut(leadText, marks));
 
   const done = box[2] === "x" || box[2] === "X";
   return {
@@ -94,6 +100,8 @@ function item(lines, line, section) {
     line,
     section,
     title,
+    lead: l.lead ? clean(l.lead.inner).replace(/\.+$/, "") : null,
+    rest: l.lead ? clean(cut(leadText, [...marks, l.lead])) : title,
     body: lines.map((s) => s.slice(box[1].length)).join("\n"),
     status: done ? "done" : t.claimed.length ? "doing" : "later",
     triage: t.triage[0]?.value ?? null,
@@ -146,7 +154,7 @@ export function parse(text, change, { archived = false, file = "" } = {}) {
 
   const seen = new Map();
   for (const it of items) if (it.number) seen.set(it.number, (seen.get(it.number) ?? 0) + 1);
-  for (const it of items) it.id = `${change}:${it.number && seen.get(it.number) === 1 ? it.number : hash(it.title)}`;
+  for (const it of items) it.id = `${change}:${it.number && seen.get(it.number) === 1 ? it.number : hash(it.rest || it.title)}`;
   return { blocks, items };
 }
 
