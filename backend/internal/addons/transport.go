@@ -507,9 +507,11 @@ const (
 	codeContractVersionMismatch = "CONTRACT_VERSION_MISMATCH"
 	codeUnknownRequestField     = "UNKNOWN_REQUEST_FIELD"
 	codeCallInProgress          = "CALL_IN_PROGRESS"
-	codeFreshReadCooldown       = "FRESH_READ_COOLDOWN"
-	codeTargetUnreachable       = "TARGET_UNREACHABLE"
-	codeUnknownRoute            = "UNKNOWN_ROUTE"
+	// CodeFreshReadCooldown is a fresh read refused inside the add-on's
+	// cooldown: the only code that is a countdown.
+	CodeFreshReadCooldown = "FRESH_READ_COOLDOWN"
+	codeTargetUnreachable = "TARGET_UNREACHABLE"
+	codeUnknownRoute      = "UNKNOWN_ROUTE"
 )
 
 // CodeTargetChanged is the target changing while the add-on read it: nothing was judged and
@@ -754,7 +756,7 @@ func (b *breaker) record(now time.Time, resp CallResponse) {
 	// refused while the add-on restarted) opened the breaker in its own name:
 	// pages read addon_unreachable/no_answer for the cooldown while the add-on
 	// answered (the 8g staging run, 22 Nov 2026).
-	if resp.LifecycleRefusal || resp.Code == codeFreshReadCooldown || resp.Code == CodeTargetChanged || resp.Code == codeTargetBusy ||
+	if resp.LifecycleRefusal || resp.Code == CodeFreshReadCooldown || resp.Code == CodeTargetChanged || resp.Code == codeTargetBusy ||
 		resp.Code == CodeTargetVersionUnsupported || Unread(resp).Reason == ReasonAppUnreachable {
 		return
 	}

@@ -45,7 +45,7 @@ func TestUnreadNamesWhoIsDownAndWhy(t *testing.T) {
 		{"NO_CURRENT_READ", CallResponse{Outcome: OutcomeIndeterminate, Status: 503, Code: codeNoCurrentRead, Body: problem(codeNoCurrentRead)}, ReasonAppUnreachable, "", true},
 		{"TARGET_UNREADABLE", CallResponse{Outcome: OutcomeIndeterminate, Status: 502, Code: codeTargetUnreadable, Body: problem(codeTargetUnreadable)}, ReasonAppUnreachable, "", true},
 		{"STORE_UNREADABLE", CallResponse{Outcome: OutcomeIndeterminate, Status: 500, Code: CodeStoreUnreadable, Body: problem(CodeStoreUnreadable)}, ReasonReadRefused, "", true},
-		{"cooldown", CallResponse{Outcome: OutcomeUnreached, Status: 429, Code: codeFreshReadCooldown, RetryAfter: 9}, ReasonCooldown, "", false},
+		{"cooldown", CallResponse{Outcome: OutcomeUnreached, Status: 429, Code: CodeFreshReadCooldown, RetryAfter: 9}, ReasonCooldown, "", false},
 		// Only the code is a cooldown (owner, Q14, 27 Dec 2026): any other 429
 		// is an ordinary failure, never "read again in n s".
 		{"uncoded 429", CallResponse{Outcome: OutcomeUnreached, Status: 429, RetryAfter: 9}, ReasonReadRefused, "", false},
@@ -58,6 +58,9 @@ func TestUnreadNamesWhoIsDownAndWhy(t *testing.T) {
 		{"TARGET_VERSION_UNSUPPORTED", CallResponse{Outcome: OutcomeUnreached, Status: 503, Code: CodeTargetVersionUnsupported, RetryAfter: 30,
 			Body: []byte(`{"code":"TARGET_VERSION_UNSUPPORTED","details":{"functions":["user.update","user.query"],"verdict":"changed"}}`)}, ReasonAddonOutdated, "", true},
 		{"TARGET_UNREADABLE as 429", CallResponse{Outcome: OutcomeUnreached, Status: 429, Code: codeTargetUnreadable, Body: problem(codeTargetUnreadable)}, ReasonAppUnreachable, "", true},
+		// A write the add-on refused with a 429 is its refusal, said in its own
+		// sentence, never a countdown (the behaviour change for writes).
+		{"429 coded APPLY_FAILED", CallResponse{Outcome: OutcomeRejected, Status: 429, Code: "APPLY_FAILED", Body: problem("APPLY_FAILED"), RetryAfter: 9}, ReasonReadRefused, "", true},
 		{"coded 503", CallResponse{Outcome: OutcomeIndeterminate, Status: 503, Code: "APPLY_FAILED", Body: problem("APPLY_FAILED")}, ReasonReadRefused, "", true},
 		{"an operation the add-on withdrew", CallResponse{Outcome: OutcomeUnreached, Err: &ErrOperationUnavailable{Target: "truenas", ID: "health.get", Reason: "the target version has not been read yet"}}, ReasonReadRefused, "", false},
 		{"an operation the manifest does not declare", CallResponse{Outcome: OutcomeUnreached, Err: fmt.Errorf("%w: truenas/system.get", ErrUnknownOperation)}, ReasonAddonOutdated, "", false},

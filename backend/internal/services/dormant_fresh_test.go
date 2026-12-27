@@ -29,7 +29,7 @@ func TestTheDormantListReadsFreshAndRefusesInsideTheCooldown(t *testing.T) {
 
 	retry := 20
 	for name, read := range map[string]addons.SubjectsResult{
-		"refused, nothing to serve": {Outcome: addons.OutcomeUnreached, Status: 429, Code: "FRESH_READ_COOLDOWN", RetryAfter: 7},
+		"refused, nothing to serve": {Outcome: addons.OutcomeUnreached, Status: 429, Code: addons.CodeFreshReadCooldown, RetryAfter: 7},
 		"answered with the copy":    {Outcome: addons.OutcomeSucceeded, Stale: &addons.Stale{Reason: addons.StaleCooldown, RetryAfter: &retry}},
 	} {
 		dormantSubjects = func(context.Context, string, bool) addons.SubjectsResult { return read }

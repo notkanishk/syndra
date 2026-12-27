@@ -143,7 +143,7 @@ func Unread(r CallResponse) Why {
 		// TARGET_UNREADABLE may come as a 429, and it is the app.
 		return Why{Reason: ReasonAppUnreachable, Detail: problemDetail(r.Body), RetryAfter: r.RetryAfter,
 			Unusable: r.Code != codeTargetUnreachable}
-	case r.Code == codeFreshReadCooldown:
+	case r.Code == CodeFreshReadCooldown:
 		// The code, not the status: any other 429 is an ordinary failure, never
 		// a countdown (owner, 27 Dec 2026).
 		return Why{Reason: ReasonCooldown, RetryAfter: max(1, r.RetryAfter)}
