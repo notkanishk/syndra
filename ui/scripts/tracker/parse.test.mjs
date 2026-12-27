@@ -87,6 +87,25 @@ test("a triage tag in any of its three written forms, but not quoted as code", (
   expect(parse("- [ ] a `[wontfix]`", "d").items[0].triage).toBeNull();
 });
 
+test("a tag is read at the head or at the end of a line, never inside prose", () => {
+  const read = (text) => parse(text, "d").items[0].triage;
+  expect(read("- [ ] 6.4 [needs-triage] More than one replica")).toBe("needs-triage");
+  expect(read("- [ ] 6.4 (claimed) P1 #needs-info text")).toBe("needs-info");
+  expect(read("- [ ] 1 a #wontfix.\n  more")).toBe("wontfix");
+  expect(read("- [ ] 1 a\n  wrapped [needs-info] \n  - sub")).toBe("needs-info");
+  expect(read("- [ ] 1 not #wontfix, see [needs-info] in the notes")).toBeNull();
+});
+
+test("(claimed) counts only at the head of the item", () => {
+  const [item] = parse("- [ ] 1 an item is (claimed) when picked", "d").items;
+  expect([item.status, item.title]).toEqual(["later", "an item is (claimed) when picked"]);
+});
+
+test("a CRLF file reads the same", () => {
+  const [item] = parse("## Section\r\n\r\n- [ ] 1 a [wontfix]\r\n", "d").items;
+  expect([item.section, item.title, item.triage]).toEqual(["Section", "a", "wontfix"]);
+});
+
 test("blockers are the numbers after Blocked by", () => {
   expect(by("A wrapped").blockedBy).toEqual(["1.2", "1.3", "7t-1"]);
   expect(parse("- [ ] blocked by a conflict", "d").items[0].blockedBy).toEqual([]);

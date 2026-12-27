@@ -12,6 +12,7 @@ const USAGE = `Usage:
   priority <id> <P0-P3|none>
   triage <id> <tag|none>
   comment <id> <text>
+  (--title <t> on those refuses unless the id still has that title)
   serve [--port 4319]`;
 
 export function run(argv, { root, comments, out = console.log }) {
@@ -19,7 +20,7 @@ export function run(argv, { root, comments, out = console.log }) {
     args: argv,
     allowPositionals: true,
     options: Object.fromEntries(
-      ["json", "status", "change", "triage", "priority", "q", "port"].map((n) => [n, { type: n === "json" ? "boolean" : "string" }]),
+      ["json", "status", "change", "triage", "priority", "q", "port", "title"].map((n) => [n, { type: n === "json" ? "boolean" : "string" }]),
     ),
   });
   const [command, id, ...rest] = positionals;
@@ -39,10 +40,10 @@ export function run(argv, { root, comments, out = console.log }) {
     case "show": {
       const hits = snapshot(root, comments).items.filter((i) => i.id === id);
       if (!hits.length) throw new Error(`No ticket "${id}".`);
+      if (flags.json) return out(JSON.stringify(hits.length > 1 ? hits : hits[0]));
       return out(
         hits
           .map((i) => {
-            if (flags.json) return JSON.stringify(i);
             const notes = i.comments.map((c) => `\n${c.at}  ${c.text}`).join("");
             return `${i.id}  ${i.status}  ${i.priority ?? ""}  ${i.triage ?? ""}\n${i.file}:${i.line}  ${i.section}\n\n${i.body}\n${notes}`;
           })
@@ -55,10 +56,10 @@ export function run(argv, { root, comments, out = console.log }) {
     case "reopen":
     case "priority":
     case "triage":
-      write(root, id, command, rest[0]);
+      write(root, id, command, rest[0], flags.title);
       return out(`${command}: ${id}`);
     case "comment":
-      addComment(root, comments, id, rest.join(" "));
+      addComment(root, comments, id, rest.join(" "), flags.title);
       return out(`comment: ${id}`);
     case "serve": {
       const server = serve({ root, comments, port: Number(flags.port ?? 4319) });

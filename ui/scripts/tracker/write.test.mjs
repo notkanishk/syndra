@@ -46,8 +46,8 @@ test("reopen unticks the box", () => {
 
 test("a new priority goes after the number, an old one is replaced or removed", () => {
   expect(diff("A wrapped", "priority", "P0")[0][2]).toBe("- [ ] 1.1 P0 A wrapped item whose first line");
-  expect(diff("Already done", "priority", "P3")[0][2]).toBe("- [x] 1.2 P3 Already done");
-  expect(diff("Already done", "priority", "none")[0][2]).toBe("- [x] 1.2 Already done");
+  expect(diff("Being built", "priority", "P3")[0][2]).toBe("- [ ] 1.3 (claimed) P3 Being built [ready-for-agent]");
+  expect(diff("Being built", "priority", "none")[0][2]).toBe("- [ ] 1.3 (claimed) Being built [ready-for-agent]");
 });
 
 test("a new triage tag ends the first line of a wrapped item", () => {
@@ -82,6 +82,46 @@ test("unknown ops and values are refused", () => {
   expect(() => apply("- [ ] a", "triage", "soon")).toThrow("Unknown");
 });
 
+test("prose that names a token survives every op byte for byte", () => {
+  const prose = "an item is (claimed) when picked, not #wontfix, see [needs-info] in the notes";
+  const text = `- [ ] 1 ${prose}\n  - sub: ${prose}`;
+  for (const [op, arg] of [["claim"], ["unclaim"], ["done"], ["reopen"], ["priority", "P0"], ["priority", "none"], ["triage", "wontfix"], ["triage", "none"]]) {
+    const after = apply(text, op, arg);
+    expect([op, arg, after.split(prose).length]).toEqual([op, arg, 3]);
+  }
+  expect(apply(apply(text, "triage", "wontfix"), "triage", "none")).toBe(text);
+  expect(apply(apply(text, "claim"), "done")).toBe(text.replace("[ ]", "[x]"));
+});
+
+test("a new tag keeps the line's trailing space and CR", () => {
+  expect(apply("- [ ] 1 a  \r\n  wrapped\r", "triage", "wontfix")).toBe("- [ ] 1 a [wontfix]  \r\n  wrapped\r");
+  expect(apply("- [ ] 1 a [wontfix]\r", "triage", "none")).toBe("- [ ] 1 a\r");
+});
+
+test("removing a tag that was all a sub-bullet held drops the line", () => {
+  expect(apply("- [ ] 1 a\n  - [needs-info]\n  - kept", "triage", "none")).toBe("- [ ] 1 a\n  - kept");
+});
+
+test("a write meant for another ticket under the same id is refused", () => {
+  const root = makeRepo({ [FILE]: "- [ ] 1 a\n- [ ] 2 inserted\n" });
+  expect(() => write(root, "demo:2", "done", undefined, "the old second")).toThrow("different ticket");
+  expect(readFileSync(join(root, FILE), "utf8")).toBe("- [ ] 1 a\n- [ ] 2 inserted\n");
+  write(root, "demo:2", "done", undefined, "inserted");
+  expect(readFileSync(join(root, FILE), "utf8")).toContain("[x] 2 inserted");
+});
+
+test("priority and triage are refused on a done ticket", () => {
+  expect(() => diff("Already done", "priority", "P3")).toThrow("done");
+  expect(() => diff("Already done", "triage", "none")).toThrow("done");
+});
+
+test("an archived ticket is read-only", () => {
+  const file = "openspec/changes/archive/old/tasks.md";
+  const root = makeRepo({ [file]: "- [ ] 1 gone\n" });
+  for (const op of ["claim", "done", "reopen", "unclaim"]) expect(() => write(root, "old:1", op)).toThrow("archived");
+  expect(readFileSync(join(root, file), "utf8")).toBe("- [ ] 1 gone\n");
+});
+
 test("no temp file is left beside the tasks file", () => {
   const root = makeRepo();
   write(root, "demo:1.1", "done");
@@ -95,6 +135,7 @@ test("on every real open ticket, no edit changes its id", () => {
       const text = block.lines.join("\n");
       for (const [op, arg] of [["claim"], ["done"], ["priority", "P0"], ["priority", "none"], ["triage", "wontfix"], ["triage", "none"]]) {
         const [after] = parse(apply(text, op, arg), f.change).items;
+        if (op === "triage") expect([block.item.id, after.triage]).toEqual([block.item.id, arg === "none" ? null : arg]);
         expect([block.item.id, op, arg, after.title]).toEqual([block.item.id, op, arg, block.item.title]);
       }
     }

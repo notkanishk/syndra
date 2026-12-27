@@ -23,7 +23,11 @@ comment <id> <text>
 serve [--port 4319]
 ```
 
-In the page: `/` searches, `1` `2` `3` switch tabs, and the view is kept in the
+An id with a number can move to another ticket when one is inserted. `--title <t>`
+on a write or a comment refuses unless the id still has that title; the page
+always sends it. `show --json` prints an array when an id repeats.
+
+In the page: `/` searches, `1` `2` `3` switch tabs (Later, Doing, Done), and the view is kept in the
 address, so it can be bookmarked.
 
 ## Reading a ticket
@@ -33,9 +37,12 @@ address, so it can be bookmarked.
   such a ticket changes its id.
 - **status**: `done` is `[x]`; `doing` is open and `(claimed)`; `later` is every
   other open item, `[~]` included.
-- **triage** is read from `[tag]`, `#tag` or `` `tag` ``, and written as `[tag]`.
-- **priority** counts only at the head of the item (`3.2 P1 text`).
-- A write is refused when the id matches no ticket, or more than one.
+- The **head** is what stands between the number and the text. `(claimed)` and
+  priority count only there (`3.2 (claimed) P1 text`).
+- **triage** is `[tag]`, `#tag` or `` `tag` ``, at the head or at the end of a line
+  (a `.` may follow). Elsewhere it is prose, never read or edited. Written as `[tag]`.
+- A write is refused when the id matches no ticket, or more than one; on an
+  archived ticket (comments still work); and, for priority and triage, on a done one.
 
 ## `--json`
 
@@ -49,7 +56,7 @@ A pane reads this shape; keep it stable. The page reads it from `/api/data`.
     "file": "openspec/changes/slug/tasks.md",   // from the repo root
     "line": 12, "number": "3.2",                 // number may be null
     "section": "nearest heading", "title": "lead paragraph, tokens removed",
-    "body": "the item's lines as written",
+    "body": "the item's lines, its own indent stripped",
     "status": "done | doing | later",
     "triage": null, "priority": null,
     "blockedBy": ["2.1"],                        // numbers in the same change
@@ -59,6 +66,8 @@ A pane reads this shape; keep it stable. The page reads it from `/api/data`.
   "orphans": [{ "id": "change:9.9", "comments": [] }]   // their ticket is gone
 }
 ```
+
+`/api/data` adds `"branch"`, the checkout's current branch.
 
 `list` filters narrow `items` only; `changes` and `orphans` are always whole.
 

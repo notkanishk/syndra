@@ -29,4 +29,21 @@ test("a write op goes through the writer", () => {
   expect(cli("show", "demo:1.1")).toContain("from the shell");
 });
 
+test("--title guards a write and a comment", () => {
+  const { root, cli } = setup();
+  expect(() => cli("done", "demo:1.2", "--title", "other")).toThrow("different ticket");
+  expect(() => cli("comment", "demo:1.2", "n", "--title", "other")).toThrow("different ticket");
+  cli("reopen", "demo:1.2", "--title", "Already done");
+  expect(readFileSync(join(root, "openspec/changes/demo/tasks.md"), "utf8")).toContain("- [ ] 1.2");
+});
+
+test("show --json is one value even when the id repeats", () => {
+  const root = makeRepo({ "openspec/changes/demo/tasks.md": "- [ ] same\n- [ ] same\n" });
+  const out = [];
+  const cli = (...argv) => (run(argv, { root, comments: join(root, "comments.json"), out: (s) => out.push(s) }), out.at(-1));
+  const [a] = JSON.parse(cli("list", "--json")).items;
+  expect(JSON.parse(cli("show", a.id, "--json")).map((i) => i.line)).toEqual([1, 2]);
+  expect(JSON.parse(setup().cli("show", "demo:1.1", "--json")).id).toBe("demo:1.1");
+});
+
 test("an unknown command is refused", () => expect(() => setup().cli("delete", "demo:1.1")).toThrow("Usage"));

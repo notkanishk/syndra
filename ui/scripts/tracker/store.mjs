@@ -2,7 +2,7 @@
 // Comments are never committed: the repo is public.
 import { readFileSync } from "node:fs";
 import { loadFiles } from "./parse.mjs";
-import { find, writeAtomic } from "./write.mjs";
+import { expect, find, writeAtomic } from "./write.mjs";
 
 export function commentsPath(root) {
   const git = Bun.spawnSync(["git", "-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"]);
@@ -19,9 +19,9 @@ function readComments(path) {
   }
 }
 
-export function addComment(root, path, id, text) {
+export function addComment(root, path, id, text, expectTitle) {
   if (!String(text ?? "").trim()) throw new Error("A comment can't be empty.");
-  find(loadFiles(root), id);
+  expect(find(loadFiles(root), id).block.item, expectTitle);
   const all = readComments(path);
   (all[id] ??= []).push({ at: new Date().toISOString(), text: String(text).trim() });
   writeAtomic(path, `${JSON.stringify(all, null, 2)}\n`, 0o600);

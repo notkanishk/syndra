@@ -8,12 +8,13 @@ const replace = (text, { start, end }, token) => text.slice(0, start) + token + 
 const tick = (text, mark) => text.replace(/\[[ xX~]\]/, `[${mark}]`);
 const isDone = (text) => /^\s*- \[[xX]\]/.test(text);
 
-/** Remove tokens; a continuation line that held nothing else goes with them. */
+const EMPTY = /^\s*(?:[-*+]|\d+\.)?\s*$/;
+
+/** Remove tokens; a later line left blank, or a bare bullet, goes with them. */
 function remove(text, spans) {
   const before = text.split("\n");
   const after = cut(text, spans).split("\n");
-  if (after.length !== before.length) return after.join("\n");
-  return after.filter((line, i) => i === 0 || line.trim() || !before[i].trim()).join("\n");
+  return after.filter((line, i) => i === 0 || line === before[i] || !EMPTY.test(line)).join("\n");
 }
 
 const OPS = {
@@ -36,7 +37,7 @@ const OPS = {
     const [first, ...rest] = t.triage;
     if (first) return replace(remove(text, rest), first, `[${value}]`);
     const [head, ...tail] = text.split("\n");
-    return [`${head.trimEnd()} [${value}]`, ...tail].join("\n");
+    return [head.replace(/\s*$/, ` [${value}]$&`), ...tail].join("\n");
   },
 };
 
@@ -66,10 +67,22 @@ export function find(files, id) {
   throw new Error(`No ticket "${id}".`);
 }
 
+/** A number moves to another ticket when one is inserted; the title tells. */
+export function expect({ id, title }, expected) {
+  if (expected !== undefined && title !== expected) {
+    throw new Error(`"${id}" is now a different ticket: "${title.slice(0, 80)}". Read it again, then retry.`);
+  }
+}
+
 // ponytail: read, edit, rename with no lock; two writers in the same
 // millisecond could lose one edit. Add a lock file if agents ever race here.
-export function write(root, id, op, arg) {
+export function write(root, id, op, arg, expectTitle) {
   const { f, block } = find(loadFiles(root), id);
+  expect(block.item, expectTitle);
+  if (block.item.archived) throw new Error(`"${id}" is archived, so it is read-only. You can still comment.`);
+  if (block.item.status === "done" && (op === "priority" || op === "triage")) {
+    throw new Error(`"${id}" is done. Reopen it to change its ${op}.`);
+  }
   block.lines = apply(block.lines.join("\n"), op, arg).split("\n");
   const path = join(root, f.file);
   writeAtomic(path, serialise(f.doc), statSync(path).mode);

@@ -1,11 +1,18 @@
-import { expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { afterAll, expect, test } from "bun:test";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeRepo } from "./fixtures.mjs";
 import { addComment, commentsPath, snapshot } from "./store.mjs";
 
+const made = [];
+afterAll(() => made.forEach((path) => rmSync(path, { recursive: true, force: true })));
+const repo = (files) => {
+  const root = makeRepo(files);
+  made.push(root, `${root}-wt`);
+  return root;
+};
 const gitRepo = () => {
-  const root = makeRepo();
+  const root = repo();
   Bun.spawnSync(["git", "init", "-q", root]);
   return root;
 };
@@ -51,7 +58,7 @@ test("a damaged comments file is an error, never overwritten", () => {
 });
 
 test("the snapshot has the documented shape and counts per change", () => {
-  const root = makeRepo({
+  const root = repo({
     "openspec/changes/demo/tasks.md": "- [ ] 1 a\n- [ ] 2 (claimed) b\n- [x] 3 c\n",
     "openspec/changes/archive/old/tasks.md": "- [x] 1 d\n",
   });

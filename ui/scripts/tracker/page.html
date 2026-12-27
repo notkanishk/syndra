@@ -10,10 +10,12 @@
     --mute: light-dark(#5f5f66, #a4a4ad); --line: light-dark(#e3e1dc, #303036); --pick: light-dark(#ece8ff, #2c2747);
     --accent: light-dark(#4b32c3, #b3a4ff); }
   * { box-sizing: border-box; }
-  body { margin: 0; display: flex; flex-direction: column; height: 100vh; font: 14px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
-  header { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  body { margin: 0; display: flex; flex-direction: column; height: 100dvh; font: 14px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
   button, select, input, textarea { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
   button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  h1 { font-size: 15px; margin: 0; }
   select { max-width: 100%; }
   button[aria-pressed="true"] { background: var(--pick); border-color: var(--accent); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -21,12 +23,12 @@
   main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); flex: 1; min-height: 0; }
   #list, #detail { overflow: auto; padding: 8px 16px 32px; }
   #detail { border-left: 1px solid var(--line); }
-  @media (max-width: 760px) { body { height: auto; } main { display: block; } #detail { border-left: 0; border-top: 1px solid var(--line); } }
-  .row { display: flex; gap: 8px; width: 100%; text-align: left; border-color: transparent; background: none; }
+  .row { display: grid; grid-template-columns: 2em 5em minmax(0, 2fr) minmax(0, 1fr); gap: 8px; width: 100%; text-align: left;
+    border-color: transparent; background: none; font-variant-numeric: tabular-nums; content-visibility: auto; contain-intrinsic-size: auto 31px; }
+  .row:hover { background: var(--pick); }
   .row[aria-current="true"] { background: var(--pick); }
-  .row .t { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .row span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .m { color: var(--mute); }
-  .row .m { white-space: nowrap; }
   summary { cursor: pointer; padding: 4px 0; }
   h2 { font-size: 15px; margin: 8px 0; overflow-wrap: anywhere; }
   h3 { font-size: 13px; margin: 16px 0 4px; }
@@ -35,13 +37,18 @@
   textarea { width: 100%; min-height: 64px; }
   a { color: var(--accent); }
   #status { padding: 2px 16px; min-height: 24px; color: var(--mute); }
+  @media (max-width: 760px) { body { height: auto; } main { display: block; } #detail { border-left: 0; border-top: 1px solid var(--line); }
+    .row { grid-template-columns: 2em 4em minmax(0, 1fr); row-gap: 0; contain-intrinsic-size: auto 52px; }
+    .row span:last-child { grid-column: 3; } }
 </style>
 <header>
+  <h1>Syndra tracker</h1>
+  <span id="branch" class="m"></span>
   <div id="tabs" role="group" aria-label="Status"></div>
   <select id="change" aria-label="Change"></select>
   <select id="triage" aria-label="Triage"></select>
   <select id="priority" aria-label="Priority"></select>
-  <input id="q" type="search" placeholder="Search  ( / )" aria-label="Search">
+  <input id="q" type="search" placeholder="Search…" aria-label="Search" aria-keyshortcuts="/">
 </header>
 <div id="status" role="status"></div>
 <main>
@@ -51,7 +58,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const ROOT = document.querySelector('meta[name="root"]').content;
-const TABS = ["done", "doing", "later"];
+const TABS = ["later", "doing", "done"];
 const TAGS = ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"];
 const PRIORITIES = ["P0", "P1", "P2", "P3"];
 let data = { items: [], changes: [], orphans: [] };
@@ -67,7 +74,7 @@ function el(tag, props, ...kids) {
 const view = () => {
   const p = new URLSearchParams(location.hash.slice(1));
   return { tab: TABS.includes(p.get("tab")) ? p.get("tab") : "later", change: p.get("change") ?? "", triage: p.get("triage") ?? "",
-    priority: p.get("priority") ?? "", q: p.get("q") ?? "", id: p.get("id") ?? "" };
+    priority: p.get("priority") ?? "", q: p.get("q") ?? "", id: p.get("id") ?? "", line: p.get("line") ?? "" };
 };
 function go(patch) {
   const p = new URLSearchParams(Object.entries({ ...view(), ...patch }).filter(([, v]) => v));
@@ -83,20 +90,23 @@ const matches = (v) => {
   return data.items.filter((i) => (!v.change || i.change === v.change) && (!v.triage || i.triage === v.triage) &&
     (!v.priority || i.priority === v.priority) && (!q || `${i.id}\n${i.body}`.toLowerCase().includes(q)));
 };
+// An id can repeat, so the line says which; after an edit moves it, the id alone.
+const picked = (v) => data.items.find((i) => i.id === v.id && String(i.line) === v.line) ?? data.items.find((i) => i.id === v.id);
 const byNumber = new Intl.Collator("en", { numeric: true }).compare;
 const order = (a, b) => (a.priority ?? "P9").localeCompare(b.priority ?? "P9") || a.change.localeCompare(b.change) || byNumber(a.number ?? "~", b.number ?? "~");
 
 function row(i, selected) {
   const b = el("button", { className: "row", onclick: () => {
-    go({ id: i.id });
+    go({ id: i.id, line: String(i.line) });
     if (matchMedia("(max-width: 760px)").matches) $("detail").scrollIntoView();
   } },
     el("span", { className: "m", textContent: i.priority ?? "" }),
     el("span", { className: "m", textContent: i.number ?? "" }),
     el("span", { className: "t", textContent: i.title, title: i.title }),
-    el("span", { className: "m", textContent: [view().tab !== "done" && i.change, i.triage, i.comments.length && `${i.comments.length} comment(s)`].filter(Boolean).join(" · ") }));
-  b.dataset.id = i.id;
-  if (i.id === selected) b.ariaCurrent = "true";
+    el("span", { className: "m", textContent: [view().tab !== "done" && i.change, i.triage,
+      i.comments.length && `${i.comments.length} ${i.comments.length === 1 ? "comment" : "comments"}`].filter(Boolean).join(" · ") }));
+  b.dataset.id = `${i.id}:${i.line}`;
+  if (i === selected) b.ariaCurrent = "true";
   return b;
 }
 
@@ -112,19 +122,20 @@ function group(slug, items, selected) {
 
 function renderList(v, found) {
   const items = found.filter((i) => i.status === v.tab);
+  const selected = picked(v);
   let nodes;
   if (v.tab === "done") {
     const groups = Map.groupBy(items, (i) => i.change);
-    nodes = [...groups].map(([slug, list]) => group(slug, list, v.id));
+    nodes = [...groups].map(([slug, list]) => group(slug, list, selected));
   } else if (v.tab === "later") {
-    nodes = items.sort(order).map((i) => row(i, v.id));
+    nodes = items.sort(order).map((i) => row(i, selected));
   } else {
-    nodes = items.map((i) => row(i, v.id));
+    nodes = items.map((i) => row(i, selected));
   }
   if (!items.length) nodes = [el("p", { className: "m", textContent: "No tickets here." })];
   if (data.orphans.length) {
     nodes.push(el("h3", { textContent: "Orphaned comments" }), ...data.orphans.map((o) =>
-      el("div", {}, el("strong", { textContent: o.id }), ...o.comments.map((c) => el("pre", { textContent: `${c.at}  ${c.text}` })))));
+      el("div", {}, el("strong", { textContent: o.id }), ...o.comments.map((c) => el("pre", { textContent: `${new Date(c.at).toLocaleString()}  ${c.text}` })))));
   }
   $("list").replaceChildren(...nodes);
 }
@@ -144,36 +155,38 @@ async function send(path, body, said) {
 }
 
 function renderDetail(v) {
-  const i = data.items.find((x) => x.id === v.id);
+  const i = picked(v);
   const box = $("detail");
   if (!i) return box.replaceChildren(el("p", { className: "m", textContent: "Pick a ticket." }));
-  const op = (name, arg) => send("/api/op", { id: i.id, op: name, arg }, `Saved ${i.id}.`);
+  const op = (name, arg) => send("/api/op", { id: i.id, title: i.title, op: name, arg }, `Saved ${i.id}.`);
   const button = (key, label, name) => Object.assign(el("button", { textContent: label, onclick: () => op(name) }), { id: key });
-  const pick = (key, any, values, value) => {
-    const s = el("select", { id: key, ariaLabel: any });
+  const pick = (key, label, any, values, value) => {
+    const s = el("select", { id: key, ariaLabel: label });
     options(s, any, values, value ?? "");
     s.onchange = () => op(key.slice(4), s.value || "none");
     return s;
   };
   // Ids name the seat, not the verb, so focus stays put when Done becomes Reopen.
-  const actions = i.status === "done"
-    ? [button("act-main", "Reopen", "reopen")]
-    : [i.status === "doing" ? button("act-claim", "Unclaim", "unclaim") : button("act-claim", "Start", "claim"), button("act-main", "Done", "done")];
+  // Archived is read-only; a done ticket only reopens.
+  const actions = i.archived ? []
+    : i.status === "done" ? [button("act-main", "Reopen", "reopen")]
+    : [i.status === "doing" ? button("act-claim", "Unclaim", "unclaim") : button("act-claim", "Start", "claim"), button("act-main", "Done", "done"),
+      pick("set-priority", "Priority", "No priority", PRIORITIES, i.priority), pick("set-triage", "Triage", "No triage", TAGS, i.triage)];
   const draft = el("textarea", { id: "draft", ariaLabel: "New comment", placeholder: "Private comment", value: drafts.get(i.id) ?? "" });
   draft.oninput = () => drafts.set(i.id, draft.value);
   const add = el("button", { id: "add", textContent: "Add comment", onclick: async () => {
-    if (await send("/api/comment", { id: i.id, text: draft.value }, "Comment added.")) { drafts.delete(i.id); render(); }
+    if (await send("/api/comment", { id: i.id, title: i.title, text: draft.value }, "Comment added.")) { drafts.delete(i.id); render(); }
     $("draft")?.focus();
   } });
   const blockers = i.blockedBy.map((n) => {
     const hit = data.items.find((x) => x.change === i.change && x.number === n);
-    return hit ? el("button", { textContent: `${n} (${hit.status})`, onclick: () => go({ id: hit.id }) }) : el("span", { textContent: n });
+    return hit ? el("button", { textContent: `${n} (${hit.status})`, onclick: () => go({ id: hit.id, line: String(hit.line) }) }) : el("span", { textContent: n });
   });
   box.replaceChildren(...[
-    el("h2", { textContent: i.id }),
-    el("div", { className: "m", textContent: `${i.change}${i.archived ? " (archived)" : ""} · ${i.section}` }),
+    el("h2", { textContent: i.title }),
+    el("div", { className: "m", textContent: `${i.id}${i.archived ? " (archived)" : ""} · ${i.section}` }),
     el("a", { href: `vscode://file${encodeURI(`${ROOT}/${i.file}`)}:${i.line}`, textContent: `${i.file}:${i.line}` }),
-    el("div", { className: "actions" }, ...actions, pick("set-priority", "No priority", PRIORITIES, i.priority), pick("set-triage", "No triage", TAGS, i.triage)),
+    actions.length > 0 && el("div", { className: "actions" }, ...actions),
     blockers.length > 0 && el("div", { className: "actions" }, el("strong", { textContent: "Blocked by" }), ...blockers),
     el("pre", { textContent: i.body }),
     el("h3", { textContent: "Comments" }),
@@ -194,6 +207,7 @@ function render() {
   options($("priority"), "Any priority", PRIORITIES, v.priority);
   if ($("q").value !== v.q) $("q").value = v.q;
   const scroll = $("list").scrollTop;
+  $("branch").textContent = data.branch ? `on ${data.branch}` : "";
   renderList(v, found);
   renderDetail(v);
   $("list").scrollTop = scroll;

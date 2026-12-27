@@ -8,15 +8,21 @@ export const TRIAGE = ["needs-triage", "needs-info", "ready-for-agent", "ready-f
 export const PRIORITIES = ["P0", "P1", "P2", "P3"];
 
 const BOX = /^(\s*)- \[([ xX~])\]/;
-const HEADING = /^#{1,6}\s+(.*)$/;
+const HEADING = /^#{1,6}\s+(.*?)\r?$/;
 const FENCE = /^\s*```/;
 const SUB_BULLET = /^\s*([-*+]|\d+\.)\s/;
-// 3.2, 1.7b, 4, 9j, BIA-35, OCR-S1-01, 7t-1, 6b.f1, S6-canary. Never a bare P0-P3.
+// 3.2, 1.7b, 4, 9j, BIA-35, OCR-S1-01, 7t-1, 6b.f1, S6-canary. A lone P0-P3 is
+// not a number: at the head of an item it reads as a priority, even where the
+// author meant a phase ("P2 tests:").
 const NUMBER = String.raw`(?!P[0-3](?![\w.:\-]))(?:[A-Z]{1,5}-)?[A-Z]{0,5}\d+[a-z]{0,2}(?:[.\-–](?:[A-Za-z]{0,3}\d+[a-z]?|[a-z]{1,8}))*`;
 // The checkbox, and the number if there is one (perhaps bold, perhaps with ":").
 const HEAD = new RegExp(String.raw`^\s*- \[[ xX~]\](?:[ \t]+(?:\*\*)?(${NUMBER})(?=[:.]?(?:\*\*)?(?:\s|$))[:.]?(?:\*\*)?)?`);
-const HEAD_TOKENS = /^(?:[ \t]+(?:\(claimed\)|P[0-3](?![\w.:\-])))*/;
 const TAG = TRIAGE.join("|");
+const TAG_FORM = String.raw`\[(${TAG})\]|#(${TAG})(?![\w-])|\`(${TAG})\``;
+// What may stand between the number and the text. Past this it is prose.
+const HEAD_TOKENS = new RegExp(String.raw`^(?:[ \t]+(?:\(claimed\)|P[0-3](?![\w.:\-])|${TAG_FORM}))*`);
+// The other place for a triage tag: the end of a line.
+const LINE_END = /^\.?[ \t\r]*(?=\n|$)/;
 const TAG_SPAN = new RegExp(`^\`(?:${TAG})\`$`);
 
 /** Blank out code spans (same length), so a quoted token is not read as one. */
@@ -30,15 +36,15 @@ export function tokens(text) {
   const numberEnd = head[1] ? head[0].length : text.indexOf("]") + 1;
   const run = HEAD_TOKENS.exec(text.slice(numberEnd))[0];
   const priority = /P[0-3]/.exec(run);
+  const inHead = (s) => s.start >= numberEnd && s.end <= numberEnd + run.length;
   return {
     number: head[1] ?? null,
     insertAt: numberEnd,
     priority: priority && { value: priority[0], start: numberEnd + priority.index, end: numberEnd + priority.index + 2 },
-    claimed: spans(text, /\(claimed\)/g),
-    triage: spans(text, new RegExp(String.raw`\[(${TAG})\]|#(${TAG})(?![\w-])|\`(${TAG})\``, "g")).map((s) => ({
-      ...s,
-      value: s.match[1] ?? s.match[2] ?? s.match[3],
-    })),
+    claimed: spans(text, /\(claimed\)/g).filter(inHead),
+    triage: spans(text, new RegExp(TAG_FORM, "g"))
+      .filter((s) => inHead(s) || LINE_END.test(text.slice(s.end)))
+      .map((s) => ({ ...s, value: s.match[1] ?? s.match[2] ?? s.match[3] })),
   };
 }
 

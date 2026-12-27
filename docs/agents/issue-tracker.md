@@ -32,6 +32,10 @@ these files: Done, Doing (`(claimed)`) and Later, with search and filters. Its
 buttons, and `bun scripts/tracker/cli.mjs` (`claim`, `done`, `priority`,
 `triage` and the rest), edit `tasks.md` for you. See `ui/scripts/tracker/README.md`.
 
+A claim or a Done is written to the working tree of the checkout running the
+tracker, as an uncommitted change on its current branch (the page header names
+it). Comments are different: every worktree shares them.
+
 Comments made in the tracker are private. They live in
 `tracker-comments.json` in the git common dir (`git rev-parse --git-common-dir`),
 shared by every worktree and never committed, because the repo is public.
