@@ -6,6 +6,7 @@ import { commit, git, makeRepo } from "./fixtures.mjs";
 import { snapshot } from "./store.mjs";
 
 const FILE = "openspec/changes/demo/tasks.md";
+const DAY0 = "2026-10-20T12:00:00Z";
 const DAY1 = "2026-11-01T12:00:00Z";
 const DAY2 = "2026-11-10T12:00:00Z";
 const DAY3 = "2026-12-20T12:00:00Z";
@@ -28,7 +29,7 @@ const iso = (s) => new Date(s).toISOString();
 
 test("a done date is the commit that ticked the box", () => {
   const { data, by } = read(repo());
-  expect(by("1.1").doneAt).toBe(null); // reworded after its tick: the number alone is not enough
+  expect(by("1.1").doneAt).toBe(iso(DAY2)); // reworded after its tick, in place
   expect(data.items.find((i) => i.title === "no number").doneAt).toBe(iso(DAY2)); // matched by title
   expect(by("1.4").doneAt).toBe(iso(DAY3));
   expect(by("1.3").doneAt).toBe(null); // never seen open
@@ -52,8 +53,34 @@ test("an added date is the first commit that wrote the ticket open, for open tic
 
 test("a reused number does not borrow the done date of the ticket before it", () => {
   const root = repo();
-  commit(root, "2026-12-21T12:00:00Z", { [FILE]: "- [x] 1.1 another ticket entirely\n" });
+  commit(root, "2026-12-21T12:00:00Z", { [FILE]: "- [ ] 1.2 second\n" });
+  commit(root, "2026-12-22T12:00:00Z", { [FILE]: "- [ ] 1.2 second\n- [x] 1.1 another ticket entirely\n" });
   expect(read(root).by("1.1").doneAt).toBe(null);
+});
+
+// One commit per version of the file, on DAY1, DAY2, DAY3 and so on.
+function history(...versions) {
+  const root = makeRepo({});
+  git(root, ["init", "-q"]);
+  versions.forEach((text, n) => commit(root, [DAY0, DAY1, DAY2, DAY3][n], { [FILE]: text }));
+  return read(root).by("1.1");
+}
+
+test("a ticket reworded after its tick keeps the date of the tick", () => {
+  expect(history("- [ ] 1.1 old\n", "- [x] 1.1 old\n", "- [x] 1.1 new\n").doneAt).toBe(iso(DAY1));
+});
+
+test("an open ticket keeps its added date through a rewording", () => {
+  expect(history("- [ ] 1.1 old\n", "- [~] 1.1 new\n").addedAt).toBe(iso(DAY0));
+});
+
+test("a chain of rewordings is one ticket", () => {
+  expect(history("- [ ] 1.1 a\n", "- [x] 1.1 a\n", "- [x] 1.1 b\n", "- [x] 1.1 c\n").doneAt).toBe(iso(DAY1));
+  expect(history("- [ ] 1.1 a\n", "- [ ] 1.1 b\n", "- [ ] 1.1 c\n").addedAt).toBe(iso(DAY0));
+});
+
+test("a ticked line replaced by an open one is a new ticket, not a rewording", () => {
+  expect(history("- [ ] 1.1 old\n", "- [x] 1.1 old\n", "- [ ] 1.1 new\n").addedAt).toBe(iso(DAY2));
 });
 
 test("an uncommitted tick counts, and an archive move keeps the dates", () => {

@@ -84,10 +84,11 @@ server is still reading git.
 
 `doneAt` is the commit that turned the box from `[ ]` or `[~]` to `[x]`, matched by title, then by
 number; a number counts only if the title already stood at that tick, so a reused number borrows
-nothing (and a ticket reworded after its tick has no date). An uncommitted tick takes the file's
-mtime; a box written already ticked has none. `addedAt` is the first commit that wrote the title as
-an open box, so a tag or a priority change keeps it. The page reads git in the background, cached by
-HEAD and the files' mtimes.
+nothing. A `-` and a `+` line in one diff hunk with the same number, both ticked or both open, are
+one ticket reworded, and it keeps its dates. An uncommitted tick takes the file's mtime; a box
+written already ticked has none. `addedAt` is the first commit that wrote the ticket as an open box,
+so a tag, a priority change or a rewording keeps it. The page reads git in the background, cached
+by HEAD and the files' mtimes.
 
 `list` filters narrow `items` only; `changes` and `orphans` are always whole.
 

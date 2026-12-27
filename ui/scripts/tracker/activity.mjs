@@ -21,15 +21,47 @@ const earliest = (map, key, date) => {
   if (!map.has(key) || date < map.get(key)) map.set(key, date);
 };
 
+const isTicked = (line) => /^[-+]\s*- \[[xX]\]/.test(line);
+
 /**
- * Read one patch into `git`. Newest patches go first, so the first tick seen wins.
+ * A `-` and a `+` line of one hunk with the same number, both ticked or both open,
+ * are one ticket reworded: the old text is filed under the newest one from here back.
+ */
+function follow(slug, hunk, alias) {
+  const lines = hunk.map((line) => ({ sign: line[0], ticked: isTicked(line), ...keys(slug, line.slice(1)) }));
+  for (const old of lines) {
+    if (old.sign !== "-" || !old.number) continue;
+    const next = lines.find((l) => l.sign === "+" && l.number === old.number && l.ticked === old.ticked);
+    if (next) alias.set(old.number + old.text, alias.get(next.number + next.text) ?? next.text);
+  }
+  return lines.map((l) => ({ ...l, text: alias.get(l.number + l.text) ?? l.text }));
+}
+
+/**
+ * Read one patch into `git`. Newest patches go first, so the first tick seen wins,
+ * and a rewording is known before the lines it replaced are read.
  * `added` is the first time a text was written open, `seen` the first time at all.
  */
-function scan(patch, date, { done, added, seen }) {
+function scan(patch, date, { done, added, seen, alias }) {
   const open = new Set();
   const closed = [];
   let slug = null;
+  let hunk = [];
+  const read = () => {
+    for (const k of follow(slug, hunk, alias)) {
+      if (k.sign === "+") {
+        earliest(seen, k.text, date);
+        if (k.ticked) closed.push(k);
+        else earliest(added, k.text, date);
+      } else if (!k.ticked) {
+        if (k.number) open.add(k.number);
+        open.add(k.text);
+      }
+    }
+    hunk = [];
+  };
   const flush = () => {
+    read();
     for (const k of closed) {
       if (!open.has(k.number) && !open.has(k.text)) continue;
       for (const key of [k.number, k.text]) if (key && !done.has(key)) done.set(key, date);
@@ -39,21 +71,9 @@ function scan(patch, date, { done, added, seen }) {
   };
   for (const line of patch.split("\n")) {
     if (line.startsWith("diff --git ")) flush();
+    else if (line.startsWith("@@")) read();
     else if (line.startsWith("+++ ")) slug = line.endsWith("/tasks.md") ? slugOf(line.slice(6)) : null;
-    else if (slug) {
-      const box = /^([-+])\s*- \[([ xX~])\]/.exec(line);
-      if (!box) continue;
-      const k = keys(slug, line.slice(1));
-      const ticked = box[2] === "x" || box[2] === "X";
-      if (box[1] === "+") {
-        earliest(seen, k.text, date);
-        if (ticked) closed.push(k);
-        else earliest(added, k.text, date);
-      } else if (!ticked) {
-        if (k.number) open.add(k.number);
-        open.add(k.text);
-      }
-    }
+    else if (slug && /^[-+]\s*- \[[ xX~]\]/.test(line)) hunk.push(line);
   }
   flush();
 }
@@ -68,7 +88,7 @@ const COMMANDS = [
 ];
 
 function collect(root, [diff, log]) {
-  const git = { done: new Map(), added: new Map(), seen: new Map() };
+  const git = { done: new Map(), added: new Map(), seen: new Map(), alias: new Map() };
   // An uncommitted line is dated by its file's last write.
   for (const part of diff.split(/^(?=diff --git )/m)) {
     const file = /^\+\+\+ b\/(.*)$/m.exec(part)?.[1];
