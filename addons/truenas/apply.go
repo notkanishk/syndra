@@ -129,7 +129,8 @@ func smbWaiting(current *Subject) string {
 // A managed limit is the effective limit the target now holds, read back from
 // its quota table exactly as /subjects state reports it (homeLimits), so the
 // backend's merge base has the limit straight after an apply; left out when
-// the table could not be read (unknown, never "no limit").
+// the table could not be read, or the gate skipped its reads (judgedAll):
+// unknown, never "no limit".
 func (srv *server) observedFields(ctx context.Context, desired desiredState, s *Subject) map[string]any {
 	state := entitlementState(s)
 	if state == nil {
@@ -141,7 +142,7 @@ func (srv *server) observedFields(ctx context.Context, desired desiredState, s *
 			out[field] = value
 		}
 	}
-	if desired.managed[FieldHomeQuota] {
+	if desired.managed[FieldHomeQuota] && judgedAll(ctx, homeLimitReads...) {
 		if limit, read := srv.homeLimits(ctx, []Subject{*s})[s.UID]; read {
 			out[FieldHomeQuota] = []string{limit}
 		}
@@ -699,13 +700,14 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 	}
 
 	current, binding, conflict, truncated, adopt, err := s.locate(ctx, req)
-	// Judged before anything is concluded from the read or sent: what this
-	// apply will call, against the version check (gate).
-	ctx, held := s.gate(ctx, current, desired)
-	if held != nil {
-		return ApplyOutcome{}, http.StatusServiceUnavailable, held
-	}
 	err = readBeforeWrite(err) // locate only reads the NAS
+	if undecodable(err) {
+		// A reply this add-on could not read: the version check says whether
+		// a changed function is why (gate), before the read's own failure.
+		if _, held := s.gate(ctx, current, desired); held != nil {
+			return ApplyOutcome{}, http.StatusServiceUnavailable, held
+		}
+	}
 	if errors.Is(err, errNoIdentityToDeriveFrom) && noAccountToSwitchOff(nil, desired) {
 		// No binding, so no account of theirs here, and nothing to make: the
 		// identity is only needed to name a new account. What the plan said.
@@ -747,6 +749,29 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 		return ApplyOutcome{}, http.StatusConflict, fmt.Errorf("%w: %s", errStaleFingerprint, req.Subject)
 	}
 
+	if current == nil && truncated {
+		// The same refusal `plan` makes, on the path that actually writes.
+		// An absence read out of a capped list is not an absence, and the
+		// fingerprint cannot tell the two apart — "not in the read" and
+		// "not on the target" produce the identical digest. Without this
+		// the plan blocked the create and the apply made it anyway, which
+		// is a second account for somebody who already has one, past the
+		// cap, still holding the home directory every share points at.
+		return ApplyOutcome{
+			Subject: req.Subject, Effect: EffectBlocked,
+			Detail:      "The account list was longer than one read returns, so this subject's absence from it proves nothing.",
+			Consequence: "Nothing was changed.",
+		}, http.StatusConflict, nil
+	}
+
+	// What the read settles is answered above, as itself. Judged now, before
+	// the first write: what this apply will call, against the version check
+	// (gate), with current as just read.
+	ctx, held := s.gate(ctx, current, desired)
+	if held != nil {
+		return ApplyOutcome{}, http.StatusServiceUnavailable, held
+	}
+
 	if adopt {
 		// What can block the converge is asked first (the groups, as converge
 		// and the plan ask it), so a blocked adoption binds nothing and its
@@ -781,20 +806,6 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 	}
 
 	if current == nil {
-		if truncated {
-			// The same refusal `plan` makes, on the path that actually writes.
-			// An absence read out of a capped list is not an absence, and the
-			// fingerprint cannot tell the two apart — "not in the read" and
-			// "not on the target" produce the identical digest. Without this
-			// the plan blocked the create and the apply made it anyway, which
-			// is a second account for somebody who already has one, past the
-			// cap, still holding the home directory every share points at.
-			return ApplyOutcome{
-				Subject: req.Subject, Effect: EffectBlocked,
-				Detail:      "The account list was longer than one read returns, so this subject's absence from it proves nothing.",
-				Consequence: "Nothing was changed.",
-			}, http.StatusConflict, nil
-		}
 		if noAccountToSwitchOff(current, desired) {
 			return noAccountToSwitchOffOutcome(req.Subject), http.StatusOK, nil
 		}
@@ -1535,7 +1546,7 @@ func (s *server) mutate(c caller, write string, do func() error) error {
 // send is one NAS write through mutate: the method the intent names is the
 // method sent, one variable for both.
 func (s *server) send(ctx context.Context, c caller, method string, params, out any) error {
-	if err := ungated(ctx, method); err != nil {
+	if err := unjudged(ctx, method); err != nil {
 		return err // before its intent: nothing was sent
 	}
 	return s.mutate(c, method, func() error { return s.nas.sendWrite(ctx, method, params, out) })

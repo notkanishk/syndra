@@ -189,7 +189,7 @@ func TestAVersionHoldHoldsOnlyTheChangesThatNeedItLive(t *testing.T) {
 	}
 	counts := func() (int, map[string]int) {
 		t.Helper()
-		removals, err := db.CountWaitingRemovals(ctx, target)
+		removals, err := db.CountWaitingRemovals(ctx, target, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

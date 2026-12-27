@@ -9,7 +9,9 @@ import "testing"
 // target's. A held removal that would also wait, for a staff press
 // (role_waits) or under a manual bundle or rule (manual), is counted: that
 // person still holds access (owner, Q10, 27 Dec 2026). Per function, every
-// unresolved held row counts under each function it names.
+// unresolved held row counts under each function it names. The removals
+// count only rows held by a function the report holds (functions); none
+// given is the whole-version gate's report, which holds every function.
 func TestLiveTheCountIsThePeopleWithHeldRemovals(t *testing.T) {
 	ctx := liveDB(t)
 	seedAddonTarget(t, ctx)
@@ -39,21 +41,32 @@ func TestLiveTheCountIsThePeopleWithHeldRemovals(t *testing.T) {
 	seed("christian", "truenas", "applied", true, "", update)                 // settled: never counted
 	seed("lita", "truenas", "failed", true, "", update)
 
-	n, err := CountWaitingRemovals(ctx, "truenas")
+	seed("bret-hart", "truenas", "pending", true, "", "user.query") // held by a function the report no longer holds
+
+	n, err := CountWaitingRemovals(ctx, "truenas", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 5 {
-		t.Fatalf("want the 5 people whose removals are held, got %d", n)
+	if n != 6 {
+		t.Fatalf("the whole-version report: want the 6 people whose removals are held, got %d", n)
 	}
-	if n, err := CountWaitingRemovals(ctx, "zitadel"); err != nil || n != 0 {
+	if n, err := CountWaitingRemovals(ctx, "truenas", []string{quota}); err != nil || n != 1 {
+		t.Fatalf("held by the quota function: want kane only, got %d %v", n, err)
+	}
+	if n, err := CountWaitingRemovals(ctx, "truenas", []string{update, quota}); err != nil || n != 5 {
+		t.Fatalf("held by the report's two functions: want 5, not bret-hart, got %d %v", n, err)
+	}
+	if n, err := CountWaitingRemovals(ctx, "truenas", []string{}); err != nil || n != 0 {
+		t.Fatalf("a report holding no function: want 0, got %d %v", n, err)
+	}
+	if n, err := CountWaitingRemovals(ctx, "zitadel", nil); err != nil || n != 0 {
 		t.Fatalf("another target's removals are not counted: %d %v", n, err)
 	}
 	byFunction, err := CountWaitingByFunction(ctx, "truenas")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(byFunction) != 2 || byFunction[update] != 6 || byFunction[quota] != 2 {
-		t.Fatalf("want user.update 6 and the quota 2, got %v", byFunction)
+	if len(byFunction) != 3 || byFunction[update] != 6 || byFunction[quota] != 2 || byFunction["user.query"] != 1 {
+		t.Fatalf("want user.update 6, the quota 2 and user.query 1, got %v", byFunction)
 	}
 }

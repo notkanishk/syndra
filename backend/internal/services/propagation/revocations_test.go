@@ -423,7 +423,11 @@ func TestAnOutageDefersARowHeldByNothing(t *testing.T) {
 // under a function the report lists as not unchanged, and never as zero.
 func TestWaitingCountsOnlyTheReportsHeldFunctions(t *testing.T) {
 	stubAddonDrain(t)
-	t.Cleanup(swap(&countRemovals, func(context.Context, string) (int, error) { return 3, nil }))
+	var asked []string
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, functions []string) (int, error) {
+		asked = functions
+		return 3, nil
+	}))
 	t.Cleanup(swap(&countByFunction, func(context.Context, string) (map[string]int, error) {
 		return map[string]int{"user.update": 5, "pool.dataset.set_quota": 1, "user.query": 2, "not.in.report": 4}, nil
 	}))
@@ -438,7 +442,15 @@ func TestWaitingCountsOnlyTheReportsHeldFunctions(t *testing.T) {
 	if err != nil || removals != 3 || !maps.Equal(byFunction, want) {
 		t.Fatalf("got %d %v (%v), want 3 %v", removals, byFunction, err, want)
 	}
-	t.Cleanup(swap(&countRemovals, func(context.Context, string) (int, error) {
+	// The removals are counted under the same functions (CountWaitingRemovals).
+	if !slices.Equal(asked, []string{"user.update", "pool.dataset.set_quota", "group.query"}) {
+		t.Fatalf("removals counted under %v, want the report's held functions", asked)
+	}
+	// The whole-version gate's report names no function and holds every one: nil, all held rows.
+	if _, _, err := Waiting(context.Background(), "truenas", addons.VersionCheck{State: "changed"}); err != nil || asked != nil {
+		t.Fatalf("a report naming no function counts every held removal: asked %v (%v)", asked, err)
+	}
+	t.Cleanup(swap(&countRemovals, func(context.Context, string, []string) (int, error) {
 		t.Fatal("a report holding nothing reads nothing")
 		return 0, nil
 	}))

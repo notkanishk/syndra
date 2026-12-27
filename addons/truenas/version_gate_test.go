@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http/httptest"
@@ -19,29 +20,29 @@ import (
 // The version check's hold decides per change (design-version-check §14):
 // an apply is held only when a function it will call is not unchanged.
 
-// ungatedSeen is every call an apply's gate did not judge, across the whole
+// unjudgedSeen is every call an apply's gate did not judge, across the whole
 // suite: TestMain fails the run on any, so every apply scenario the suite has
 // shows the functions it called are a subset of the ones its gate checked.
-var ungatedSeen = struct {
+var unjudgedSeen = struct {
 	sync.Mutex
 	methods map[string]bool
 }{methods: map[string]bool{}}
 
 func TestMain(m *testing.M) {
-	check := ungated
-	ungated = func(ctx context.Context, method string) error {
+	check := unjudged
+	unjudged = func(ctx context.Context, method string) error {
 		err := check(ctx, method)
 		if err != nil {
-			ungatedSeen.Lock()
-			ungatedSeen.methods[method] = true
-			ungatedSeen.Unlock()
+			unjudgedSeen.Lock()
+			unjudgedSeen.methods[method] = true
+			unjudgedSeen.Unlock()
 		}
 		return err
 	}
 	code := m.Run()
-	if len(ungatedSeen.methods) > 0 {
+	if len(unjudgedSeen.methods) > 0 {
 		var seen []string
-		for f := range ungatedSeen.methods {
+		for f := range unjudgedSeen.methods {
 			seen = append(seen, f)
 		}
 		sort.Strings(seen)
@@ -181,10 +182,10 @@ func TestCheckedAtIsWhenTheVersionWasRead(t *testing.T) {
 // before anything is sent or logged; the check's own reads are not judged.
 func TestACallTheGateDidNotJudgeIsRefusedUnsent(t *testing.T) {
 	// Its refusals are deliberate: kept out of TestMain's.
-	ungatedSeen.Lock()
-	seen := maps.Clone(ungatedSeen.methods)
-	ungatedSeen.Unlock()
-	t.Cleanup(func() { ungatedSeen.Lock(); ungatedSeen.methods = seen; ungatedSeen.Unlock() })
+	unjudgedSeen.Lock()
+	seen := maps.Clone(unjudgedSeen.methods)
+	unjudgedSeen.Unlock()
+	t.Cleanup(func() { unjudgedSeen.Lock(); unjudgedSeen.methods = seen; unjudgedSeen.Unlock() })
 	s, m := applyServer(t, fixtureUsers)
 	ctx := context.WithValue(t.Context(), gatedKey{}, map[string]bool{"user.query": true})
 	var rows []nasUser
@@ -207,5 +208,58 @@ func TestACallTheGateDidNotJudgeIsRefusedUnsent(t *testing.T) {
 	}
 	if _, count := s.log.Head(); count != 0 {
 		t.Fatalf("logged %d records for a write never sent", count)
+	}
+}
+
+// What locate settles is answered as itself, never as the version check's
+// hold on a create it took the missing account for: a binding conflict over
+// two accounts on one uid, and a NAS that cannot be reached. A reply this
+// add-on could not read is the hold's, naming the read.
+func TestLocateOutcomesComeBeforeTheHold(t *testing.T) {
+	c := idCase{binding: Binding{Username: "bob", UID: 300001, UIDKind: uidKindAccount}, nas: `[
+		{"username":"bob_a","id":11,"uid":300001,"locked":false,"smb":false,"groups":[]},
+		{"username":"bob_b","id":12,"uid":300001,"locked":false,"smb":false,"groups":[]}]`}
+	s, m := c.server(t)
+	changing(t, s, "user.create")
+	if rr := postApply(t, s, oneApply); rr.Code != 409 || problemCode(t, rr) != CodeBindingConflict || len(m.updates)+len(m.creates) != 0 {
+		t.Fatalf("two accounts on one uid: want 409 %s, got %d %s", CodeBindingConflict, rr.Code, rr.Body.String())
+	}
+
+	s, _ = applyServer(t, `[]`)
+	s.nas = newNAS(func() (rpc, error) { return nil, errors.New("connection refused") }, []string{"25.04"})
+	s.nas.version, s.nas.probed = "25.04.2", true
+	changing(t, s, "user.create")
+	if rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","fingerprint":"any","desired":{"enabled":true}}`); rr.Code != 503 || problemCode(t, rr) != CodeTargetUnreachable {
+		t.Fatalf("unreachable: want 503 %s, got %d %s", CodeTargetUnreachable, rr.Code, rr.Body.String())
+	}
+
+	s, m = applyServer(t, `[]`)
+	m.fakeRPC.answers = map[string]string{"user.query": `null`} // no answer: errNoAnswer, which writeUnsupported does not name
+	changing(t, s, "user.query")
+	held(t, s, m, postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"group":["lab_makers"]}}`), "user.query")
+}
+
+// A leaver's lock with the home limit managed and none given still lands
+// while a read only its read-back makes is changed: that read is skipped, so
+// the limit reads as unknown (left out), never held, never sent unjudged. On
+// an unchanged version the same lock reads it back.
+func TestALockIsNotHeldByAnOptionalRead(t *testing.T) {
+	const body = `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"enabled":false,"home_quota":[]}}`
+	for _, f := range []string{"", "sharing.smb.query", "pool.dataset.get_quota"} {
+		s, m := homeServer(t, homeUser, map[string]string{
+			"sharing.smb.query":      `[{"name":"main","path":"/mnt/pool/main","enabled":true}]`,
+			"pool.dataset.get_quota": `[{"id":3001,"quota":10737418240,"used_bytes":10}]`,
+		}, nil)
+		if f != "" {
+			changing(t, s, f)
+		}
+		rr := postApply(t, s, body)
+		out := decodeOutcome(t, rr)
+		if rr.Code != 200 || out.Effect != EffectApplied || len(m.updates) != 1 || m.updates[0]["locked"] != true {
+			t.Fatalf("%q changed: the lock must land: %d %s", f, rr.Code, rr.Body.String())
+		}
+		if _, read := out.Observed[FieldHomeQuota]; read != (f == "") {
+			t.Fatalf("%q changed: observed %v, want the limit read only on an unchanged version", f, out.Observed)
+		}
 	}
 }

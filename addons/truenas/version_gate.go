@@ -19,53 +19,65 @@ import (
 // (homePlaces, homeLimits: reach, enabledShares, userQuotas).
 var reachReads = []string{"group.query", "sharing.smb.query", "pool.dataset.query", "filesystem.getacl", "filesystem.listdir"}
 
+// homeLimitReads are the reads behind a home folder's limit as read back
+// (homeLimits): optional in an apply, whose observed leaves the limit out,
+// unknown, when they are not read.
+var homeLimitReads = []string{"sharing.smb.query", "pool.dataset.get_quota"}
+
 // applyFunctions is every TrueNAS function an apply may call, its reads and
 // read-back included, from what it will do: the same decisions that drive its
 // writes (decide, and decideHome taking the folder as free, which is the plan's
 // reading), and the create path when there is no account. Wider than a run may
 // need where only a read would tell (whether the folder is free, whether a
-// limit differs), never narrower: ungated refuses any other call.
-func (s *server) applyFunctions(ctx context.Context, current *Subject, desired desiredState) []string {
-	fns := []string{"user.query", "group.query"} // locate, the group ids, the read-back
+// limit differs), never narrower: unjudged refuses any other call.
+//
+// needs are its writes and the reads that decide them: any not unchanged holds
+// the apply. optional are reads whose result already has an "unknown" for when
+// they are not read (observedFields): one not unchanged is skipped, never holds
+// (owner, Q14: a revocation still lands when only another function changed).
+func (s *server) applyFunctions(ctx context.Context, current *Subject, desired desiredState) (needs, optional []string) {
+	needs = []string{"user.query", "group.query"} // locate, the group ids, the read-back
 	name, at := "", ""
 	if current != nil {
 		name, at = current.Username, current.Home
 	}
 	home, _ := s.decideHome(ctx, desired, name, at, -1, false) // not live: reads nothing, never fails
 	if home.path != "" {
-		fns = append(fns, "filesystem.stat") // is the folder free
+		needs = append(needs, "filesystem.stat") // is the folder free
 	}
 	switch {
 	case current == nil && !noAccountToSwitchOff(current, desired):
-		fns = append(fns, "group.create", "group.delete", "user.create") // createAndConverge, undoGroup
+		needs = append(needs, "group.create", "group.delete", "user.create") // createAndConverge, undoGroup
 	case current != nil && decide(current, desired, home).writes():
-		fns = append(fns, "user.update")
+		needs = append(needs, "user.update")
 	}
 	if desired.managed[FieldHomeQuota] {
-		fns = append(fns, reachReads...)
-		fns = append(fns, "pool.dataset.get_quota") // quotaOwed, observedFields
-		if desired.homeQuota != 0 || desired.homeUnlimited {
-			fns = append(fns, "pool.dataset.set_quota")
+		optional = homeLimitReads                            // observedFields
+		if desired.homeQuota != 0 || desired.homeUnlimited { // quotaOwed reads only then
+			needs = append(needs, reachReads...)
+			needs = append(needs, "pool.dataset.get_quota", "pool.dataset.set_quota")
 		}
 	}
-	slices.Sort(fns)
-	return slices.Compact(fns)
+	slices.Sort(needs)
+	return slices.Compact(needs), optional
 }
 
 // gate checks every function this apply will call against the version check,
-// before its first write. Any not unchanged: held, nothing sent. Else ctx
-// carries the functions judged, and NAS.call and sendWrite refuse any other
-// (ungated), so no apply calls a function the check did not judge.
+// before its first write. Any it needs not unchanged: held, nothing sent. Else
+// ctx carries the functions judged unchanged, and NAS.call and sendWrite refuse
+// any other (unjudged), so no apply calls a function the check did not judge.
 func (s *server) gate(ctx context.Context, current *Subject, desired desiredState) (context.Context, *versionHeld) {
 	version := s.nas.Version()
 	if version == "" {
 		return ctx, &versionHeld{}
 	}
-	fns := s.applyFunctions(ctx, current, desired)
+	needs, optional := s.applyFunctions(ctx, current, desired)
 	held := &versionHeld{version: version, verdict: compat.Missing}
-	for _, f := range fns {
+	judged := make(map[string]bool, len(needs)+len(optional))
+	for _, f := range needs {
 		switch s.nas.verdictOf(f) {
 		case compat.Unchanged:
+			judged[f] = true
 		case compat.Missing:
 			held.functions = append(held.functions, f)
 		default:
@@ -75,11 +87,25 @@ func (s *server) gate(ctx context.Context, current *Subject, desired desiredStat
 	if len(held.functions) > 0 {
 		return ctx, held
 	}
-	judged := make(map[string]bool, len(fns))
-	for _, f := range fns {
-		judged[f] = true
+	for _, f := range optional {
+		if s.nas.verdictOf(f) == compat.Unchanged {
+			judged[f] = true
+		}
 	}
 	return context.WithValue(ctx, gatedKey{}, judged), nil
+}
+
+// judgedAll is whether ctx's gate judged every one of fns unchanged: true
+// outside an apply, where nothing is gated. An optional read asks it first and
+// reads as unknown when it is false.
+func judgedAll(ctx context.Context, fns ...string) bool {
+	judged, gated := ctx.Value(gatedKey{}).(map[string]bool)
+	for _, f := range fns {
+		if gated && !judged[f] {
+			return false
+		}
+	}
+	return true
 }
 
 // versionHeld is an apply the version check holds: TARGET_VERSION_UNSUPPORTED,
@@ -110,13 +136,13 @@ func (h *versionHeld) details() map[string]any {
 // gatedKey holds the functions an apply's gate judged.
 type gatedKey struct{}
 
-// ungated refuses, unsent, a call to a function the check judges (deps) that
+// unjudged refuses, unsent, a call to a function the check judges (deps) that
 // an apply's gate did not: a hole in applyFunctions fails closed instead of
 // reaching a function nobody checked. The check's own reads (a reconnect's
 // probe) are never judged, as call has them.
 //
 // A variable only so the tests can see every refusal (TestMain).
-var ungated = func(ctx context.Context, method string) error {
+var unjudged = func(ctx context.Context, method string) error {
 	if _, checked := deps[method]; !checked {
 		return nil
 	}

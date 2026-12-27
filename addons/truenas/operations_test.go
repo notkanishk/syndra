@@ -1071,7 +1071,7 @@ func TestAdoptingTheSameAccountTwiceAnswersItsIDBothTimes(t *testing.T) {
 
 // A write operation with no subject is 400 BAD_REQUEST before once, for every
 // declared write: a subject is what once gates a write by (lifecycle, subject
-// lock), so none can reach it ungated.
+// lock), so none can reach it unjudged.
 func TestAWriteOperationWithoutASubjectIsABadRequest(t *testing.T) {
 	s, m := opServer(t)
 	for _, op := range operationSet(nil) {

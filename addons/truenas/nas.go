@@ -614,7 +614,7 @@ func (n *NAS) call(ctx context.Context, method string, params any, out any) erro
 	if !readMethods[method] {
 		return fmt.Errorf("%s is not a read this add-on makes; a write goes through the mutation log", method)
 	}
-	if err := ungated(ctx, method); err != nil {
+	if err := unjudged(ctx, method); err != nil {
 		return err
 	}
 	n.reads.Add(1)
@@ -636,10 +636,16 @@ func (n *NAS) call(ctx context.Context, method string, params any, out any) erro
 // (unexpectedReply), and it may have landed (createAndConverge).
 func (n *NAS) sendWrite(ctx context.Context, method string, params any, out any) error {
 	err := n.roundTrip(ctx, method, params, out)
-	if u := (*unexpectedReply)(nil); errors.As(err, &u) || errors.Is(err, errNoAnswer) || errors.Is(err, errUnreadable) {
+	if undecodable(err) {
 		return fmt.Errorf("%w: %s", errAnswerUnusable, err.Error())
 	}
 	return err
+}
+
+// undecodable is a reply this add-on could not read: its strict decode
+// failed, it carried no answer, or its envelope was unreadable.
+func undecodable(err error) bool {
+	return errors.As(err, new(*unexpectedReply)) || errors.Is(err, errNoAnswer) || errors.Is(err, errUnreadable)
 }
 
 // errNoAnswer is a reply with no result where one was wanted: a bare null,

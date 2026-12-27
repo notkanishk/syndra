@@ -605,13 +605,16 @@ func CountPendingForTarget(ctx context.Context, target string) (int, error) {
 // CountWaitingRemovals counts the people one target's version hold keeps
 // access for: unresolved rows that only take access away (sendsOnItsOwn) and
 // that the add-on last held for its version check (held_by), one per person
-// however many of theirs wait. The notice a version hold shows reads it
-// (design-version-check §9, §14).
-func CountWaitingRemovals(ctx context.Context, target string) (int, error) {
+// however many of theirs wait. Only rows held by one of functions, the ones
+// the report holds, as CountWaitingByFunction's counts are read; nil is the
+// whole-version gate's report, which names none and holds every function.
+// The notice a version hold shows reads it (design-version-check §9, §14).
+func CountWaitingRemovals(ctx context.Context, target string, functions []string) (int, error) {
 	const q = `SELECT COUNT(DISTINCT p.user_id) FROM propagation_outbox p
-		WHERE p.status IN ('pending','in_flight') AND p.target = $1 AND cardinality(p.held_by) > 0 AND ` + sendsOnItsOwn
+		WHERE p.status IN ('pending','in_flight') AND p.target = $1 AND cardinality(p.held_by) > 0
+		  AND ($2::text[] IS NULL OR p.held_by && $2::text[]) AND ` + sendsOnItsOwn
 	var n int
-	if err := querier(ctx).QueryRow(ctx, q, target).Scan(&n); err != nil {
+	if err := querier(ctx).QueryRow(ctx, q, target, functions).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count waiting removals for %s: %w", target, err)
 	}
 	return n, nil

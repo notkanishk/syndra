@@ -420,7 +420,8 @@ func BusyHalted(target string) *time.Time {
 // Waiting is what target's version hold keeps waiting, from the add-on's own
 // refusals recorded on the rows (held_by, design-version-check §14): how many
 // people's removals it held, and per function report lists as not unchanged,
-// how many unresolved changes it held naming that function. Nothing, and no
+// how many unresolved changes it held naming that function; the removals only
+// of rows held naming one of those (all, under a report naming none). Nothing, and no
 // read, unless report is changed: a row held before the add-on was updated
 // is not waiting on it, only not yet asked again. A name the report does not
 // list, or lists unchanged, is not counted; nor is any zero.
@@ -428,19 +429,30 @@ func Waiting(ctx context.Context, target string, report addons.VersionCheck) (re
 	if report.State != addons.CheckChanged {
 		return 0, nil, nil
 	}
-	if removals, err = countRemovals(ctx, target); err != nil {
+	// The functions the report holds: nil when it names none, the
+	// whole-version gate's report, under which every function is held.
+	var held []string
+	if len(report.Functions) > 0 {
+		held = []string{}
+	}
+	for _, f := range report.Functions {
+		if f.Verdict != addons.VerdictUnchanged {
+			held = append(held, f.Name)
+		}
+	}
+	if removals, err = countRemovals(ctx, target, held); err != nil {
 		return 0, nil, err
 	}
 	counts, err := countByFunction(ctx, target)
 	if err != nil {
 		return 0, nil, err
 	}
-	for _, f := range report.Functions {
-		if n := counts[f.Name]; n > 0 && f.Verdict != addons.VerdictUnchanged {
+	for _, name := range held {
+		if n := counts[name]; n > 0 {
 			if byFunction == nil {
 				byFunction = map[string]int{}
 			}
-			byFunction[f.Name] = n
+			byFunction[name] = n
 		}
 	}
 	return removals, byFunction, nil

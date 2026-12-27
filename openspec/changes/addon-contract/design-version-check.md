@@ -1198,7 +1198,9 @@ fixed (`password.set`).
 **What is added.** The outbox row records the functions that answer named
 (`held_by`), written by `deferUnsent`, the one path for "nothing went out".
 The health route counts rows per function beside `waiting_removals`, which
-becomes the people whose removal was refused this way. `version_check`
+becomes the people whose removal was refused this way, naming a function
+the report holds (every function under the whole-version gate's report,
+which names none). `version_check`
 gains `checked_at`, the moment the report was swapped in (§3).
 
 **Why this is the design's own meaning and not a second rule.** §8 already
@@ -1223,10 +1225,20 @@ only after it has been asked once.
   home places, `pool.dataset.get_quota`, and `pool.dataset.set_quota` when a
   limit is given. Wider than one run may need where only a read would tell,
   never narrower. A withdrawal has no path of its own: it is an apply that
-  locks and empties groups. Checked right after `locate`, before anything is
-  concluded from the read or sent. A call the gate did not judge, to a
-  function the check judges, is refused unsent (`ungated`), and the add-on's
-  whole suite fails if any apply scenario reaches one (its `TestMain`).
+  locks and empties groups. Checked after what `locate` settles is answered
+  as itself (an unreachable NAS, two accounts on one key, a binding
+  conflict, a stale fingerprint, a capped list), just before the first
+  write; first only when the read's reply could not be decoded, so a
+  changed function behind it is named. A call the gate did not judge, to a
+  function the check judges, is refused unsent (`unjudged`), and the
+  add-on's whole suite fails if any apply scenario reaches one (its
+  `TestMain`). An unread version is not refused before `locate`: the
+  version is read on the first connection, which `locate` makes.
+- *What holds.* A function holds a change only when the change's writes, or
+  the reads that decide them, need it; an optional read whose result already
+  reads as unknown without it (the limit read back into `observed`,
+  `homeLimits`) is skipped when not `unchanged`, never holds: a leaver's
+  lock still lands (Q14).
 - *Until 9d* the verdicts are the old whole-version gate's (`verdictOf`): on
   an untested major every function is `changed` together, so every apply is
   still held. 9d swaps the per-function report into `NAS.report`, which
