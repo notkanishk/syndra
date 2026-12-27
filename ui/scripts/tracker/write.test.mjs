@@ -143,3 +143,8 @@ test("on every real open ticket, no edit changes its id", () => {
     }
   }
 });
+
+test("triage refuses to put a tag inside a code span that wraps", () => {
+  const text = "- [ ] 1 Run `foo\n  bar` now";
+  expect(() => apply(text, "triage", "wontfix")).toThrow(/could not be placed/);
+});

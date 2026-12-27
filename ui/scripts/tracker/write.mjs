@@ -42,7 +42,12 @@ const OPS = {
 /** One item's text after an op. */
 export function apply(text, op, arg) {
   if (!Object.hasOwn(OPS, op)) throw new Error(`Unknown operation "${op}".`);
-  return OPS[op](text, tokens(text), arg);
+  const out = OPS[op](text, tokens(text), arg);
+  // A tag appended inside a wrapped code span is never read back; refuse rather than leave it as prose.
+  if (op === "triage" && arg !== "none" && tokens(out).triage.length !== 1) {
+    throw new Error("The tag could not be placed where it would be read. Edit the file by hand.");
+  }
+  return out;
 }
 
 export function writeAtomic(path, text, mode = 0o644) {

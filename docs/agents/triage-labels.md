@@ -1,8 +1,8 @@
 # Triage Labels
 
 The skills speak in terms of five canonical triage roles. The tracker is OpenSpec
-(see `issue-tracker.md`), so a label is an inline tag at the end of a `tasks.md`
-item, e.g. `- [ ] 4.3 The plan names what it would cancel [ready-for-agent]`.
+(see `issue-tracker.md`), so a label is an inline tag right after the item's number, or at the end of a
+line of the item's first paragraph (never in a sub-bullet), e.g. `- [ ] 4.3 The plan names what it would cancel [ready-for-agent]`.
 
 | Label in mattpocock/skills | Label in our tracker | Meaning                                  |
 | -------------------------- | -------------------- | ---------------------------------------- |

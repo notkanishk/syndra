@@ -57,7 +57,7 @@ Source: `design_handoff_syndra/reconcile-2026-10/from-design/A-17-refinement-swe
 - [ ] L1 G14 "names link by default". UserName, ProjectName and BundleName have no `link` prop yet. The plain names A-17 listed are wrapped in `link-hover` Links on each screen. Flipping the default touches every caller and risks nested anchors, so it is its own change. `needs-triage`
 - [ ] L2 A-16's ShapeCard still has a hand-copied chevron and a Cancel-first footer. It was kept as merged; the sweep guards park it. (when the claims card reopens) `ready-for-agent`
 - [ ] L3 `ActionOutcome` has no "partly done" kind. RevokeDialog's partial result uses `applied` with the word "Partly done", which blooms green. `needs-triage`
-- [ ] L4 Polish skipped by the area passes: `ready-for-agent`
+- [ ] L4 `ready-for-agent` Polish skipped by the area passes:
   - Insights: LaneMap pills, the Timeline track, Map vs Map | List.
   - Drift and Expiring: hand-made all-clear lines.
   - Holds due: column heads.
