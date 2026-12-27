@@ -15,6 +15,41 @@ Four buckets, in the order they actually unblock each other:
 
 ---
 
+## Tracker sweep, 27 Dec 2026
+
+For the owner to decide. Nothing here has been closed or merged. `ready-for-human`
+
+**Close candidates (15).** Each reads as already decided, built or declined.
+
+- `addon-contract:5.3a`: Its only listed difference moved to 5.3b, which is done.
+- `addon-platform:9.11`: Built; the plan step is left out on purpose.
+- `addon-transport-derived-keys:9.11`: Proposed separately as the reconciliation-as-merge change.
+- `architecture-deepening:6`: Taken up as the addon-contract change.
+- `audit-2026-10:4.3`: Not done, by choice.
+- `character-and-soul:5.3`: Says not building.
+- `july-2026-audit-remediation:OE15`: Deliberately declined.
+- `july-2026-audit-remediation:OE21`: Declined: would change `role_keys` JSON.
+- `one-control-surface:9.2`: Left as built, deliberately.
+- `one-path:2a.12`: Left on purpose: the editor shows what it edits.
+- `plain-language-copy:6.3`: Decided: GiB kept to match TrueNAS.
+- `second-pass:2f5d802d`: Records a deliberate deviation; no action left.
+- `second-pass:a39537fb`: Records an audit result; nothing moved.
+- `second-pass:c5b36f00`: Built as the action-key-autorotation change.
+- `violet-and-motion:VM-27`: Deliberately not shipped.
+
+**Possible duplicates (8 groups).** Each group reads as one piece of work written more than once.
+
+- Publish the design system after the owner's OK: `addon-contract:7u-6`, `claims-shaping:10.11`, `extension-of-you:A3.7`, `extension-of-you:C1.5`, `extension-of-you:P13.9`, `second-pass:05aacd63`.
+- Check each route's accessibility by hand: `basic-advanced-ia:BIA-36`, `ia-screen-completion:ISC-43`, `mobile-touch-view:bcfb0191`, `obsidian-clarity-redesign:OCR-S2-19`, `obsidian-clarity-redesign:OCR-S3-10`.
+- Finish the open bundle-versioning follow-ups: `bundle-lifecycle-repair:6.1`, `bundle-versioning:06c11191`, `bundle-versioning:6899625c`, `bundle-versioning:cc197d97`.
+- Add motion tokens to the design system artifact: `extension-of-you:C1.6`, `extension-of-you:P13.8`.
+- Check dense rows and dialogs with real data: `mobile-touch-view:5d76d184`, `mobile-touch-view:15.5`.
+- Route the other errors through one envelope: `one-path:573f68b1`, `one-path:5ac49e97`.
+- Build the unbuilt closing motions from A-05: `reconcile-build:6.14`, `truenas-reconcile:E13`.
+- Finish the polish the area passes skipped: `refinement-sweep:L4`, `second-pass:a14b0917`.
+
+---
+
 ## 0n. Parked design picks, kept for when we return (swept 20 Nov 2026)
 
 Owner, 20 Nov 2026: "look for more such 'picks kept for when we return' items and add them to next.md so that they are not forgotten". One place for every design the owner picked or accepted and then parked. Each line says what was decided, what is still open, and where the drawing lives. Items already tracked in their own section are listed by name only.
