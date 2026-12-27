@@ -38,7 +38,7 @@ test("a POST without a same-origin Origin gets 403 and writes nothing", async ()
 test("a same-origin POST writes through the writer", async () => {
   expect((await post("/api/op", { id: "demo:1.1", op: "priority", arg: "P0", title: TITLE })).status).toBe(200);
   expect(tasks()).toContain("1.1 P0 A wrapped");
-  expect((await post("/api/comment", { id: "demo:1.1", text: "note" })).status).toBe(200);
+  expect((await post("/api/comment", { id: "demo:1.1", text: "note", title: TITLE })).status).toBe(200);
 });
 
 test("a refusal comes back as its own words", async () => {
@@ -54,7 +54,7 @@ test("a mutation body is exact: an object, known keys, strings", async () => {
     const res = await post("/api/op", body);
     expect([body, res.status, (await res.json()).error]).toEqual([body, 400, expect.stringContaining("request")]);
   }
-  for (const body of [{ id: "demo:1.1" }, { id: "demo:1.1", text: 4 }, { id: "demo:1.1", text: "n", at: "x" }]) {
+  for (const body of [{ id: "demo:1.1", title: TITLE }, { id: "demo:1.1", text: 4, title: TITLE }, { id: "demo:1.1", text: "n", title: TITLE, at: "x" }, { id: "demo:1.1", text: "n" }]) {
     expect((await post("/api/comment", body)).status).toBe(400);
   }
   const garbled = await fetch(`${own}/api/op`, { method: "POST", headers: { origin: own }, body: "{half" });

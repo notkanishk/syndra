@@ -8,13 +8,11 @@ const replace = (text, { start, end }, token) => text.slice(0, start) + token + 
 const tick = (text, mark) => text.replace(/\[[ xX~]\]/, `[${mark}]`);
 const isDone = (text) => /^\s*- \[[xX]\]/.test(text);
 
-const EMPTY = /^\s*(?:[-*+]|\d+\.)?\s*$/;
-
-/** Remove tokens; a later line left blank, or a bare bullet, goes with them. */
+/** Remove tokens; a later line left blank goes with them, or it would end the lead. */
 function remove(text, spans) {
   const before = text.split("\n");
   const after = cut(text, spans).split("\n");
-  return after.filter((line, i) => i === 0 || line === before[i] || !EMPTY.test(line)).join("\n");
+  return after.filter((line, i) => i === 0 || line === before[i] || line.trim()).join("\n");
 }
 
 const OPS = {

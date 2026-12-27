@@ -55,8 +55,8 @@ test("a new triage tag ends the first line of a wrapped item", () => {
 });
 
 test("an old triage tag is replaced where it stands, or removed", () => {
-  expect(diff("A wrapped", "triage", "wontfix")).toEqual([[7, "  - A sub-bullet with detail. [needs-info]", "  - A sub-bullet with detail. [wontfix]"]]);
-  expect(diff("A wrapped", "triage", "none")[0][2]).toBe("  - A sub-bullet with detail.");
+  expect(diff("Being built", "triage", "wontfix")[0][2]).toBe("- [ ] 1.3 (claimed) P2 Being built [wontfix]");
+  expect(diff("Being built", "triage", "none")[0][2]).toBe("- [ ] 1.3 (claimed) P2 Being built");
   expect(diff("No number", "triage", "none")[0][2]).toBe("- [ ] No number here, `[wontfix]` is only a mention");
 });
 
@@ -98,8 +98,10 @@ test("a new tag keeps the line's trailing space and CR", () => {
   expect(apply("- [ ] 1 a [wontfix]\r", "triage", "none")).toBe("- [ ] 1 a\r");
 });
 
-test("removing a tag that was all a sub-bullet held drops the line", () => {
-  expect(apply("- [ ] 1 a\n  - [needs-info]\n  - kept", "triage", "none")).toBe("- [ ] 1 a\n  - kept");
+test("a sub-bullet is never edited by a triage op", () => {
+  const text = "- [ ] 1 a\n  - [needs-info]";
+  expect(apply(text, "triage", "none")).toBe(text);
+  expect(apply(text, "triage", "wontfix")).toBe("- [ ] 1 a [wontfix]\n  - [needs-info]");
 });
 
 test("a write meant for another ticket under the same id is refused", () => {

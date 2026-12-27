@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { makeRepo, SAMPLE } from "./fixtures.mjs";
-import { loadFiles, parse, repoRoot, serialise } from "./parse.mjs";
+import { loadFiles, parse, repoRoot, serialise, tokens } from "./parse.mjs";
 
 const items = () => parse(SAMPLE, "demo").items;
 const by = (title) => items().find((i) => i.title.startsWith(title));
@@ -14,6 +14,19 @@ describe("every real tasks.md", () => {
   test("round trips byte for byte", () => {
     expect(files.length).toBeGreaterThan(50);
     for (const f of files) expect(serialise(f.doc)).toBe(readFileSync(join(root, f.file), "utf8"));
+  });
+
+  test("reads at most one triage tag on an open ticket, and none outside the lead", () => {
+    for (const f of files) {
+      for (const { lines, item } of f.doc.blocks) {
+        if (!item) continue;
+        const end = lines.findIndex((s, i) => i > 0 && (!s.trim() || /^\s*(```|([-*+]|\d+\.)\s)/.test(s)));
+        const lead = (end < 0 ? lines : lines.slice(0, end)).join("\n").length;
+        const { triage } = tokens(lines.join("\n"));
+        expect([item.id, triage.filter((s) => s.end > lead)]).toEqual([item.id, []]);
+        if (item.status !== "done") expect([item.id, triage.length <= 1]).toEqual([item.id, true]);
+      }
+    }
   });
 
   test("turns every checkbox line outside a fence into an item", () => {
@@ -80,7 +93,8 @@ test("priority is the bare token at the head of the item", () => {
 });
 
 test("a triage tag in any of its three written forms, but not quoted as code", () => {
-  expect(by("A wrapped").triage).toBe("needs-info");
+  expect(by("A wrapped").triage).toBeNull();
+  expect(parse("- [ ] 1 a [needs-info]", "d").items[0].triage).toBe("needs-info");
   expect(by("Being built").triage).toBe("ready-for-agent");
   expect(by("No number").triage).toBe("needs-triage");
   expect(parse("- [ ] a `ready-for-human`", "d").items[0].triage).toBe("ready-for-human");
@@ -94,6 +108,13 @@ test("a tag is read at the head or at the end of a line, never inside prose", ()
   expect(read("- [ ] 1 a #wontfix.\n  more")).toBe("wontfix");
   expect(read("- [ ] 1 a\n  wrapped [needs-info] \n  - sub")).toBe("needs-info");
   expect(read("- [ ] 1 not #wontfix, see [needs-info] in the notes")).toBeNull();
+});
+
+test("a tag counts only in the lead paragraph: not in a sub-bullet, a fence or a later paragraph", () => {
+  const read = (rest) => parse(`- [ ] 1 a\n${rest}`, "d").items[0].triage;
+  for (const rest of ["  - sub [needs-info]", "  1. sub `wontfix`", "  ```\n  echo #wontfix\n  ```", "\n  later [needs-info]"]) {
+    expect([rest, read(rest)]).toEqual([rest, null]);
+  }
 });
 
 test("(claimed) counts only at the head of the item", () => {

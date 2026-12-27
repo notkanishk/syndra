@@ -9,7 +9,7 @@ import { snapshot } from "./store.mjs";
 const HTML = readFileSync(join(import.meta.dir, "page.html"), "utf8");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-async function open(files, hash = "") {
+async function open(files, hash = "", refusal) {
   const root = makeRepo(files);
   const data = { ...snapshot(root, join(root, "comments.json")), branch: "some-branch" };
   const posts = [];
@@ -19,6 +19,7 @@ async function open(files, hash = "") {
     beforeParse(w) {
       w.fetch = async (path, init) => {
         if (init) posts.push(JSON.parse(init.body));
+        if (init && refusal) return { ok: false, status: 400, json: async () => ({ error: refusal }) };
         return { ok: true, json: async () => data };
       };
       w.matchMedia = () => ({ matches: false });
@@ -34,6 +35,15 @@ test("a write carries the title of the ticket shown", async () => {
   const { all, posts } = await open(undefined, "#id=demo:1.1");
   all("#detail button").find((b) => b.textContent === "Done").click();
   expect(posts).toEqual([{ id: "demo:1.1", op: "done", title: expect.stringMatching(/^A wrapped item/) }]);
+});
+
+test("a comment carries the title, and a refusal is said", async () => {
+  const { all, posts, window } = await open(undefined, "#id=demo:1.1", "That ticket moved.");
+  all("#draft")[0].value = "note";
+  all("#add")[0].click();
+  await tick();
+  expect(posts).toEqual([{ id: "demo:1.1", text: "note", title: expect.stringMatching(/^A wrapped item/) }]);
+  expect(window.document.querySelector("#status").textContent).toBe("Not saved. That ticket moved.");
 });
 
 test("a done ticket offers no priority or triage", async () => {

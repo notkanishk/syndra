@@ -30,7 +30,9 @@ A priority is a bare token `P0` (most urgent) to `P3`, right after the number:
 `cd ui && bun run tracker` serves a local page on `http://localhost:4319` over
 these files: Done, Doing (`(claimed)`) and Later, with search and filters. Its
 buttons, and `bun scripts/tracker/cli.mjs` (`claim`, `done`, `priority`,
-`triage` and the rest), edit `tasks.md` for you. See `ui/scripts/tracker/README.md`.
+`triage` and the rest), edit `tasks.md` for you. The CLI's writes and `comment`
+need `--title`, the ticket's title from `show <id> --json`, so a stale id is
+refused. See `ui/scripts/tracker/README.md`.
 
 A claim or a Done is written to the working tree of the checkout running the
 tracker, as an uncommitted change on its current branch (the page header names

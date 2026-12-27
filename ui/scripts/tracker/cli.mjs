@@ -12,7 +12,7 @@ const USAGE = `Usage:
   priority <id> <P0-P3|none>
   triage <id> <tag|none>
   comment <id> <text>
-  (--title <t> on those refuses unless the id still has that title)
+  (those need --title <t>, and refuse unless the id still has that title)
   serve [--port 4319]`;
 
 export function run(argv, { root, comments, out = console.log }) {
@@ -24,6 +24,10 @@ export function run(argv, { root, comments, out = console.log }) {
     ),
   });
   const [command, id, ...rest] = positionals;
+  const title = () => {
+    if (flags.title === undefined) throw new Error(`${command} needs --title <t>: the title from "show ${id} --json".`);
+    return flags.title;
+  };
 
   switch (command) {
     case "list": {
@@ -40,7 +44,7 @@ export function run(argv, { root, comments, out = console.log }) {
     case "show": {
       const hits = snapshot(root, comments).items.filter((i) => i.id === id);
       if (!hits.length) throw new Error(`No ticket "${id}".`);
-      if (flags.json) return out(JSON.stringify(hits.length > 1 ? hits : hits[0]));
+      if (flags.json) return out(JSON.stringify(hits));
       return out(
         hits
           .map((i) => {
@@ -56,10 +60,10 @@ export function run(argv, { root, comments, out = console.log }) {
     case "reopen":
     case "priority":
     case "triage":
-      write(root, id, command, rest[0], flags.title);
+      write(root, id, command, rest[0], title());
       return out(`${command}: ${id}`);
     case "comment":
-      addComment(root, comments, id, rest.join(" "), flags.title);
+      addComment(root, comments, id, rest.join(" "), title());
       return out(`comment: ${id}`);
     case "serve": {
       const server = serve({ root, comments, port: Number(flags.port ?? 4319) });

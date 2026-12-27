@@ -49,9 +49,9 @@ Each part adds its own section. Tags per `docs/agents/triage-labels.md`.
 - [x] "Waiting on you": one card that holds its place (skeleton, then "Nothing is waiting on you.")
 - [x] "Not created by Syndra" in `UnconfirmedChanges`; "by hand"; "Cancel the change"; five EmptyState full stops; connected-systems empty state
 - [x] Tests: `SystemWords.test.tsx`, Zitadel page tests (Not answering, Offline after three, Check again, no count while loading), `TargetOverview.test.tsx` (empty and unread), `MyStorage.test.tsx` (Answering)
-- [ ] `plain-language.test.ts` guard for "Online" / "Unreachable" as state words and "accounts" as a count word (`needs-triage`: "Online" has legitimate uses in `useOnline`)
+- [ ] `plain-language.test.ts` guard for "Online" / "Unreachable" as state words and "accounts" as a count word ("Online" has legitimate uses in `useOnline`) `needs-triage`
 - [x] "people" for every count in the System group: the reconcile line on a system's page (`reconcileLine`, `TargetOverview.tsx`) counted people as "accounts" ("1 accounts managed"); it now says person/people, fix/fixes. Every other person count there already said people. Counts of accounts themselves (unmanaged accounts, Dormant accounts, service accounts) are of things, not people, and the "Accounts" tab and card heading are names of the section, so they stay. Tests: `SystemWords.test.tsx`, `HaltedReconcile.test.tsx`
-- [ ] Offline for Zitadel counts polls the page has seen; a backend `recent` array on `/zitadel/health` would make it survive a reload (`needs-triage`)
+- [ ] Offline for Zitadel counts polls the page has seen; a backend `recent` array on `/zitadel/health` would make it survive a reload `needs-triage`
 - [x] P11, Technical detail and raw ids (see P11 below)
 
 ### P8 · the forecast reaches everything
@@ -62,7 +62,7 @@ Each part adds its own section. Tags per `docs/agents/triage-labels.md`.
 - [x] Request rows, Expiring access and the person's Extend say the wait for a role that waits
 - [x] `settleIndicators` in `onSuccess` of decide, Drift (single and bulk), lift, give, cancel, withdraw; confirmed by the existing refetch
 - [x] Tests: `forecastReach.test.tsx`, `requestForecast.test.tsx`, `RemovalForecast.test.tsx`, `GrantForecast.test.tsx`, `CancelForecast.test.tsx`, `RehearsalForecast.test.tsx`, Drift cases in `UnexplainedAccess.test.tsx`
-- [ ] Remove's rail count: only a withdrawn queued grant moves it; a direct revoke's count is left to the refetch (`needs-triage`)
+- [ ] Remove's rail count: only a withdrawn queued grant moves it; a direct revoke's count is left to the refetch `needs-triage`
 - [x] Bulk decision and bulk extend rail counts: `useApplyBulkDecision` (`useRequests.ts`) settles `pending_requests` by decided requests and `pending_propagation` by queued approvals that wait; `useApplyBulk` (`useBulkGrants.ts`) settles `expiring_grants` by extended grants for `op: "extend"` only. Apply only, never the rehearsal, never an error. Tests: `bulkRail.test.tsx`
 
 ### P18 · since you were last here (owner, Q9, 5 Nov 2026)
@@ -97,14 +97,14 @@ Each part adds its own section. Tags per `docs/agents/triage-labels.md`.
 - [x] Home's "Pending changes and Drift are in Advanced." is two links, Pending changes and Drift, each switching the view
 - [x] Design system: `AdvancedLink` in `.design-sync` (entry, config, preview, moves row)
 - [x] Tests: `AdvancedLink.test.tsx`, `nav-advanced.test.ts`; the Home tests' `ui-view` mocks gain `useUiView`
-- [ ] A plain `<Link>` from a Basic surface to an Advanced page written by hand elsewhere is not caught by a guard; `isAdvancedOnly` is the one place to add one (`needs-triage`)
+- [ ] A plain `<Link>` from a Basic surface to an Advanced page written by hand elsewhere is not caught by a guard; `isAdvancedOnly` is the one place to add one `needs-triage`
 
 ### P14 · one breakpoint, and the phone's number seats
 
 - [x] `sm:` is `tablet:` in `FilterBar`, `Home` and `PersonAccess` (`Modal`'s `sm` is a size, not a breakpoint); a guard in `design-system.test.ts` fails on any `sm:` variant
 - [x] The tap floor is `var(--tap)`: the five literals (`users` x2, `TouchNav`, `MemberCatalog` x2) and the same `w-11` seat on Requests, Drift and Expiring; the guard fails on `w-11` and `min-h-[44|48|52px]` (`CopyableValue`'s read-only row excepted). The tab bar's tabs are 44px, not 52
 - [x] Roles that wait (two seats), Bundles (Roles, People) and Recent changes take the phone form: the number with its word under the name, the 110px seat from `tablet:`
-- [ ] A look on a real phone at 360 and 700px (`ready-for-human`)
+- [ ] A look on a real phone at 360 and 700px `ready-for-human`
 
 ### P15 · who you are, on the top bar
 
@@ -118,7 +118,7 @@ Each part adds its own section. Tags per `docs/agents/triage-labels.md`.
 - [x] `usePlaceScroll` is keyed by path and query: a forward query-only change keeps the scroll and saves it under its own query, and Back to an earlier query returns that query's place (EOY-P5.5); `PlaceHost` reads the query under a `Suspense`
 - [x] Requests: a remembered status other than Open is also said as an in-force chip, "Showing declined requests", with the way back to Open
 - [x] Tests: `place.test.tsx` (query-only change), `PersonAccessGroups.test.tsx` (folds on Back and not on a fresh visit), `requestPill.test.tsx`
-- [ ] Select mode and Pending's other query narrowings are not remembered (`needs-triage`)
+- [ ] Select mode and Pending's other query narrowings are not remembered `needs-triage`
 ## P13 P16 P17
 
 ### P13 · the claims page's leftovers
@@ -146,7 +146,7 @@ Each part adds its own section. Tags per `docs/agents/triage-labels.md`.
 - [x] Go to placeholder by session (member "A page", Basic without bundles, Advanced with)
 - [x] Role page's raw key leaves Basic; bundles lede loses its third sentence
 - [x] Tests: `GoTo`, `KeysHost`, cascades, bundles list, role page
-- [ ] "Nothing matches that." for every emptied search (`ready-for-agent`: left to code's taste by A-20, not unified here)
+- [ ] "Nothing matches that." for every emptied search (left to code's taste by A-20, not unified here) `ready-for-agent`
 ## P11
 
 ### P11 · the System group in words, part one (built 5 Nov 2026)

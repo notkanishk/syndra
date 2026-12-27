@@ -30,6 +30,14 @@ const unquoted = (text) => text.replace(/`[^`]*`/g, (span) => (TAG_SPAN.test(spa
 
 const spans = (text, re) => [...unquoted(text).matchAll(re)].map((m) => ({ start: m.index, end: m.index + m[0].length, match: m }));
 
+/** The item's lead paragraph: its title, and the only lines a triage tag ends. */
+function leadParagraph(text) {
+  const lines = text.split("\n");
+  let n = 1;
+  while (n < lines.length && lines[n].trim() && !SUB_BULLET.test(lines[n]) && !FENCE.test(lines[n])) n++;
+  return lines.slice(0, n).join("\n");
+}
+
 /** Where each token sits in an item's text. The writer edits exactly these spans. */
 export function tokens(text) {
   const head = HEAD.exec(text);
@@ -37,13 +45,14 @@ export function tokens(text) {
   const run = HEAD_TOKENS.exec(text.slice(numberEnd))[0];
   const priority = /P[0-3]/.exec(run);
   const inHead = (s) => s.start >= numberEnd && s.end <= numberEnd + run.length;
+  const leadEnd = leadParagraph(text).length;
   return {
     number: head[1] ?? null,
     insertAt: numberEnd,
     priority: priority && { value: priority[0], start: numberEnd + priority.index, end: numberEnd + priority.index + 2 },
     claimed: spans(text, /\(claimed\)/g).filter(inHead),
     triage: spans(text, new RegExp(TAG_FORM, "g"))
-      .filter((s) => inHead(s) || LINE_END.test(text.slice(s.end)))
+      .filter((s) => inHead(s) || (s.end <= leadEnd && LINE_END.test(text.slice(s.end))))
       .map((s) => ({ ...s, value: s.match[1] ?? s.match[2] ?? s.match[3] })),
   };
 }
@@ -74,9 +83,7 @@ function item(lines, line, section) {
 
   // The title is the lead paragraph, without the tokens an edit can change,
   // so a title hash survives every write.
-  let lead = 1;
-  while (lead < lines.length && lines[lead].trim() && !SUB_BULLET.test(lines[lead]) && !FENCE.test(lines[lead])) lead++;
-  const leadText = lines.slice(0, lead).join("\n");
+  const leadText = leadParagraph(text);
   const l = tokens(leadText);
   const marks = [{ start: 0, end: l.insertAt }, ...l.claimed, ...l.triage, ...(l.priority ? [l.priority] : [])];
   const title = cut(leadText, marks).replace(/\*\*/g, "").replace(/\(\s*\)/g, "").replace(/\s+/g, " ").trim();

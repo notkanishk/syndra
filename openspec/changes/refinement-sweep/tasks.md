@@ -55,9 +55,9 @@ Source: `design_handoff_syndra/reconcile-2026-10/from-design/A-17-refinement-swe
 
 ## Left, with reasons
 - [ ] L1 G14 "names link by default". UserName, ProjectName and BundleName have no `link` prop yet. The plain names A-17 listed are wrapped in `link-hover` Links on each screen. Flipping the default touches every caller and risks nested anchors, so it is its own change. `needs-triage`
-- [ ] L2 A-16's ShapeCard still has a hand-copied chevron and a Cancel-first footer. It was kept as merged; the sweep guards park it. `ready-for-agent` when the claims card reopens.
+- [ ] L2 A-16's ShapeCard still has a hand-copied chevron and a Cancel-first footer. It was kept as merged; the sweep guards park it. (when the claims card reopens) `ready-for-agent`
 - [ ] L3 `ActionOutcome` has no "partly done" kind. RevokeDialog's partial result uses `applied` with the word "Partly done", which blooms green. `needs-triage`
-- [ ] L4 Polish skipped by the area passes:
+- [ ] L4 Polish skipped by the area passes: `ready-for-agent`
   - Insights: LaneMap pills, the Timeline track, Map vs Map | List.
   - Drift and Expiring: hand-made all-clear lines.
   - Holds due: column heads.
@@ -66,6 +66,5 @@ Source: `design_handoff_syndra/reconcile-2026-10/from-design/A-17-refinement-swe
   - StatusSeat's word is a string, so the member loses the Term popover on "Zitadel".
   - The Change history Term still mentions `c_` handles.
   - `machineName` still returns "onboarding (automatic)".
-  - `ready-for-agent`
 
 - [x] Q8 `--radius-lg` was already absent from `ui/` (no definition, no use); only the design-system bundle under `design_handoff_syndra/` still lists it, which is the design-sync agent's to resync.

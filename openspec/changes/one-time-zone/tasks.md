@@ -26,8 +26,8 @@
 - [x] 4.1 `insights_snapshots` re-keyed from `taken_at`, first picture of a day kept; idempotent (live test: 23:00 UTC → next day, twice)
 - [x] 4.2 `sign_in_daily_recount` asked through 2026-11-05; `handlers.RecountSignInDays` recounts from Zitadel's log on the daily usage pass (tests: IST day, dedupe, waits, failure leaves all, halving)
 - [x] 4.3 future UTC-midnight hold ends and review dates → 23:59:59 IST of that day (live test: moves once; lifted, past and counted ends stay)
-- [ ] 4.4 Run on staging against production's copy before production; check the `[FINDINGS] sign-in totals … recounted` line after 6 Nov. `ready-for-human` — UNVERIFIED that staging's Zitadel credentials read production's event log
-- [ ] 4.5 Production counts before deploy (no production access here). `ready-for-human`:
+- [ ] 4.4 Run on staging against production's copy before production; check the `[FINDINGS] sign-in totals … recounted` line after 6 Nov. UNVERIFIED that staging's Zitadel credentials read production's event log `ready-for-human`
+- [ ] 4.5 Production counts before deploy (no production access here). `ready-for-human`
   ```sql
   SELECT count(*) FROM allowances WHERE lifted_at IS NULL AND
     ((expires_at > now() AND extract(epoch FROM expires_at) = floor(extract(epoch FROM expires_at)/86400)*86400) OR

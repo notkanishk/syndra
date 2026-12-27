@@ -18,7 +18,7 @@ async function body(request, required, optional) {
     required.every((key) => Object.hasOwn(parsed, key)) &&
     Object.entries(parsed).every(([key, v]) => [...required, ...optional].includes(key) && typeof v === "string");
   if (!ok) {
-    throw new Error(`The request body must be an object of strings: ${required.join(", ")}, and optionally ${optional.join(", ")}.`);
+    throw new Error(`The request body must be an object of strings: ${required.join(", ")}, and optionally ${optional.join(", ") || "nothing else"}.`);
   }
   return parsed;
 }
@@ -32,7 +32,7 @@ export function serve({ root, comments, port = 4319 }) {
       write(root, id, op, arg, title);
     },
     "/api/comment": async (request) => {
-      const { id, text, title } = await body(request, ["id", "text"], ["title"]);
+      const { id, text, title } = await body(request, ["id", "text", "title"], []);
       addComment(root, comments, id, text, title);
     },
   };

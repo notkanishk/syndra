@@ -16,16 +16,17 @@ The page and the CLI work on the checkout the scripts are in, whatever the cwd.
 ```
 list [--json] [--status done|doing|later] [--change slug] [--triage tag] [--priority P0-P3] [--q text]
 show <id> [--json]
-claim|unclaim|done|reopen <id>
-priority <id> <P0-P3|none>
-triage <id> <tag|none>
-comment <id> <text>
+claim|unclaim|done|reopen <id> --title <t>
+priority <id> <P0-P3|none> --title <t>
+triage <id> <tag|none> --title <t>
+comment <id> <text> --title <t>
 serve [--port 4319]
 ```
 
-An id with a number can move to another ticket when one is inserted. `--title <t>`
-on a write or a comment refuses unless the id still has that title; the page
-always sends it. `show --json` prints an array when an id repeats.
+An id with a number can move to another ticket when one is inserted. So every
+write and comment needs `--title <t>`, the exact `title` from `show <id> --json`,
+and is refused when the id no longer has it. The page sends it too. `show --json`
+always prints an array, since an id can repeat.
 
 In the page: `/` searches, `1` `2` `3` switch tabs (Later, Doing, Done), and the view is kept in the
 address, so it can be bookmarked.
@@ -39,8 +40,11 @@ address, so it can be bookmarked.
   other open item, `[~]` included.
 - The **head** is what stands between the number and the text. `(claimed)` and
   priority count only there (`3.2 (claimed) P1 text`).
+- The **lead paragraph** is the item's first line and what wraps under it, up to a
+  blank line, a sub-bullet or a code fence. It is also the title.
 - **triage** is `[tag]`, `#tag` or `` `tag` ``, at the head or at the end of a line
-  (a `.` may follow). Elsewhere it is prose, never read or edited. Written as `[tag]`.
+  of the lead paragraph (a `.` may follow). Elsewhere it is prose, never read or
+  edited. Written as `[tag]`.
 - A write is refused when the id matches no ticket, or more than one; on an
   archived ticket (comments still work); and, for priority and triage, on a done one.
 
