@@ -58,6 +58,13 @@ export function apply(text, op, arg) {
   if (op === "triage" && arg !== "none" && tokens(out).triage.length !== 1) {
     throw new Error("The tag could not be placed where it would be read. Edit the file by hand.");
   }
+  // A lead that reads as a number ("5", "C9b") would become the ticket's number and change its id.
+  if (op === "lead" && arg !== "none") {
+    const after = tokens(out);
+    if (after.number !== tokens(text).number || !after.lead) {
+      throw new Error("That lead would read as a ticket number. Reword it.");
+    }
+  }
   return out;
 }
 

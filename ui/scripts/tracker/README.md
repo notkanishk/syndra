@@ -52,8 +52,10 @@ A change is named by the first `# ` heading of its `proposal.md` (code fences sk
   the page's headline. `lead` writes `**Text.**` there, replacing the one there
   (its words go with it); `lead <id> none` keeps the words and drops the
   asterisks. So to keep an existing bold sentence, run `none` first, then the new
-  lead. A lead is 1 to 80 characters, with no `*`, `[` or newline. Setting one
-  never changes an id; `none` can, on a ticket with no number.
+  lead. A lead is 1 to 80 characters, with no `*`, `[` or newline, and is refused
+  if it would read as a ticket number. Setting one never changes an id, except on
+  a ticket with no number whose whole text is its lead; `none` can too, on a
+  ticket with no number. Done tickets show their full title, not their lead.
 - The **lead paragraph** is the item's first line and what wraps under it, up to a
   blank line, a sub-bullet or a code fence. It is also the title.
 - **triage** is `[tag]`, `#tag` or `` `tag` ``, at the head or at the end of a line

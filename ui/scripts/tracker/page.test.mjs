@@ -243,3 +243,9 @@ test("the lead is the headline, and the rest stands muted under it", async () =>
   expect([h2.textContent, h2.nextElementSibling.textContent]).toEqual(["Do it", "Because of that"]);
   expect(h2.nextElementSibling.className).toBe("m");
 });
+
+test("a done ticket that opened with bold keeps its full title", async () => {
+  const { all } = await open({ "openspec/changes/demo/tasks.md": "- [x] 1 **Closed.** Superseded by the planner\n" }, "#tab=done&q=Closed");
+  const row = all(".row")[0];
+  expect([row.querySelector(".t").textContent, row.querySelector(".r")]).toEqual(["Closed. Superseded by the planner", null]);
+});

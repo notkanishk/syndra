@@ -294,8 +294,10 @@ const doneWithin = (i, days) => i.status === "done" && i.doneAt && Date.now() - 
 
 // The lead is the headline, and what is left of the title stands under it.
 function headline(i) {
-  const { aside, title } = splitAside(i.lead ? i.rest : i.title);
-  return i.lead ? { aside, title: i.lead, sub: title } : { aside, title, sub: "" };
+  // Done tickets that opened with bold ("Closed", "BREAKING") keep their full title.
+  const lead = i.status !== "done" && i.lead;
+  const { aside, title } = splitAside(lead ? i.rest : i.title);
+  return lead ? { aside, title: lead, sub: title } : { aside, title, sub: "" };
 }
 
 function row(i, selected) {

@@ -186,3 +186,10 @@ test("on every real open ticket, a new lead keeps the id and the words", () => {
     }
   }
 });
+
+test("lead refuses text that would read as a ticket number", () => {
+  for (const lead of ["5", "C9b", "4 things to fix"]) {
+    expect(() => apply("- [ ] text here", "lead", lead)).toThrow(/ticket number/);
+  }
+  expect(apply("- [ ] text here", "lead", "Ship the thing")).toBe("- [ ] **Ship the thing.** text here");
+});
