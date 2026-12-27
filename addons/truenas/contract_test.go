@@ -293,8 +293,9 @@ func TestWhatTheAddOnSendsMatchesTheContract(t *testing.T) {
 		{"GET /health", "health.json", "health.json", Health{
 			Reachable: true, Product: productName, ProductVersion: "TrueNAS-25.10.5",
 			VersionCheck: VersionCheck{State: "changed", Version: "TrueNAS-25.10.5", Note: "TrueNAS changed 1 function Syndra uses.",
+				CheckedAt: new(ts(t, "2026-11-10T09:12:03Z")),
 				Functions: []VersionFunction{
-					{Name: "user.update", Effect: "write", Verdict: "changed", Detail: "smb: was boolean, now string", Holds: []string{"apply", "password.set"}},
+					{Name: "user.update", Effect: "write", Verdict: "changed", Detail: "smb: was boolean, now string", Holds: []string{"password.set"}},
 					{Name: "user.query", Effect: "read", Verdict: "unchanged"},
 				}},
 			LastReadAt:          strp("2026-11-10T09:29:41Z"),

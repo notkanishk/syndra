@@ -236,7 +236,7 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		// attempted — the add-on declined before doing anything — and a window
 		// long enough to be worth having would otherwise exhaust the budget of
 		// every queued row and halt the drain on rows that were never sent.
-		res.deferUnsent(ctx, row, systemName(ctx, row.Target)+" is not taking changes right now", resp.Why.RetryAfter)
+		res.deferUnsent(ctx, row, systemName(ctx, row.Target)+" is not taking changes right now", resp.Why.RetryAfter, nil)
 
 	case resp.Outcome == addons.OutcomeRejected:
 		// The add-on validated the call and refused; it did not act. Terminal,
@@ -273,7 +273,7 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		if halt {
 			why = busyHaltWhy(systemName(ctx, row.Target), run.since, row)
 		}
-		res.deferUnsent(ctx, row, why, resp.Why.RetryAfter)
+		res.deferUnsent(ctx, row, why, resp.Why.RetryAfter, nil)
 		if halt {
 			res.Halted, res.Reason, res.BusySince = true, addons.ReasonBusy, &run.since
 		}
@@ -283,8 +283,10 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		// Nothing went out because a side was down (design §13.4), or because
 		// the add-on is behind its app and held it (design-version-check §7):
 		// no attempt is spent, so neither makes a row "out of retries". The
-		// code, not addon_outdated, so a shape refusal still spends one.
-		res.deferUnsent(ctx, row, unreachedWhy(systemName(ctx, row.Target), row, resp), resp.Why.RetryAfter)
+		// code, not addon_outdated, so a shape refusal still spends one. A
+		// hold records the functions this change needs (held_by, §14); an
+		// outage records none.
+		res.deferUnsent(ctx, row, unreachedWhy(systemName(ctx, row.Target), row, resp), resp.Why.RetryAfter, resp.HeldBy)
 
 	case resp.Outcome == addons.OutcomeUnreached:
 		if row.Attempts >= maxRetries {
@@ -328,8 +330,8 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 // again with no attempt spent, due after the add-on's Retry-After or the
 // monitor's next probe, whichever is later, so the background drain sends it
 // by itself (design §13.4: "Syndra sends it later by itself").
-func (res *DrainResult) deferUnsent(ctx context.Context, row models.PendingPropagation, why string, retryAfter int) {
-	if err := deferRow(ctx, row.ID, why, unsentDelay(retryAfter)); err != nil {
+func (res *DrainResult) deferUnsent(ctx context.Context, row models.PendingPropagation, why string, retryAfter int, heldBy []string) {
+	if err := deferRow(ctx, row.ID, why, unsentDelay(retryAfter), heldBy); err != nil {
 		res.settleFailure(row.ID, "defer", err)
 		return
 	}
@@ -415,15 +417,45 @@ func BusyHalted(target string) *time.Time {
 	return &run.since
 }
 
-// WaitingRemovals is how many people still hold access on target because
-// their removals wait on a version hold (design-version-check §6): zero, and
-// no read, unless the pass halts for the hold in st, the monitor's state the
-// caller already read (haltReason, the one rule).
-func WaitingRemovals(ctx context.Context, st addons.HealthState, target string) (int, error) {
-	if haltReason(st) != addons.ReasonAddonOutdated {
-		return 0, nil
+// Waiting is what target's version hold keeps waiting, from the add-on's own
+// refusals recorded on the rows (held_by, design-version-check §14): how many
+// people's removals it held, and per function report lists as not unchanged,
+// how many unresolved changes it held naming that function; the removals only
+// of rows held naming one of those (all, under a report naming none). Nothing, and no
+// read, unless report is changed: a row held before the add-on was updated
+// is not waiting on it, only not yet asked again. A name the report does not
+// list, or lists unchanged, is not counted; nor is any zero.
+func Waiting(ctx context.Context, target string, report addons.VersionCheck) (removals int, byFunction map[string]int, err error) {
+	if report.State != addons.CheckChanged {
+		return 0, nil, nil
 	}
-	return countRemovals(ctx, target)
+	// The functions the report holds: nil when it names none, the
+	// whole-version gate's report, under which every function is held.
+	var held []string
+	if len(report.Functions) > 0 {
+		held = []string{}
+	}
+	for _, f := range report.Functions {
+		if f.Verdict != addons.VerdictUnchanged {
+			held = append(held, f.Name)
+		}
+	}
+	if removals, err = countRemovals(ctx, target, held); err != nil {
+		return 0, nil, err
+	}
+	counts, err := countByFunction(ctx, target)
+	if err != nil {
+		return 0, nil, err
+	}
+	for _, name := range held {
+		if n := counts[name]; n > 0 {
+			if byFunction == nil {
+				byFunction = map[string]int{}
+			}
+			byFunction[name] = n
+		}
+	}
+	return removals, byFunction, nil
 }
 
 // busyHaltWhy is a row's last_error once its target has been busy past

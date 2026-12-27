@@ -132,6 +132,11 @@
           "type": "string",
           "description": "A sentence for a person, in the add-on's words."
         },
+        "checked_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the add-on finished comparing the functions it uses with what its app answers, once for the whole report. Absent while unread."
+        },
         "functions": {
           "type": "array",
           "items": {
@@ -174,9 +179,12 @@
         "holds": {
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "string",
+            "not": {
+              "const": "apply"
+            }
           },
-          "description": "The writes held or withdrawn because of this function: operation ids, and apply. An operation named here is not available in the manifest."
+          "description": "The operations held or withdrawn because of this function, by id. An operation named here is not available in the manifest. Never apply: an apply is judged on the functions that apply will call, and one that needs a changed or missing function answers TARGET_VERSION_UNSUPPORTED naming them."
         }
       },
       "required": [

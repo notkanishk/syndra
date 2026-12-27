@@ -166,10 +166,11 @@ func TestHealthReplyLands(t *testing.T) {
 	if h.Outcome != OutcomeSucceeded || !h.Reachable || h.Product != "TrueNAS" || h.ProductVersion != "TrueNAS-25.10.5" {
 		t.Errorf("health identity did not land: %+v", h)
 	}
-	// The version check lands whole: what it held, and why (design-version-check §7).
-	if v := h.VersionCheck; v.State != "changed" || v.Note == "" || len(v.Functions) != 2 ||
+	// The version check lands whole: what it held, why, and when the add-on
+	// checked (design-version-check §7, §14).
+	if v := h.VersionCheck; v.State != "changed" || v.Note == "" || len(v.Functions) != 2 || v.CheckedAt != "2026-11-10T09:12:03Z" ||
 		v.Functions[0].Name != "user.update" || v.Functions[0].Verdict != "changed" || v.Functions[0].Detail == "" ||
-		!slices.Equal(v.Functions[0].Holds, []string{"apply", "password.set"}) || v.Functions[1].Effect != "read" {
+		!slices.Equal(v.Functions[0].Holds, []string{"password.set"}) || v.Functions[1].Effect != "read" {
 		t.Errorf("the version check did not land: %+v", v)
 	}
 	if h.Lifecycle != "read_only" || h.LifecycleNote == "" || h.InFlight != 0 || !h.Drained || h.CircuitOpen {

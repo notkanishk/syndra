@@ -1,0 +1,153 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"syndra/addons/truenas/compat"
+)
+
+// The version check's hold on an apply (design-version-check §14): an apply
+// is judged on the functions THIS apply will call, decided at each attempt
+// from the account as it was just read, never on every function any apply
+// could call. One needing a function that is not unchanged sends nothing and
+// names the ones it needs; every other apply is sent.
+
+// reachReads are the reads behind where home folders may go and their limits
+// (homePlaces, homeLimits: reach, enabledShares, userQuotas).
+var reachReads = []string{"group.query", "sharing.smb.query", "pool.dataset.query", "filesystem.getacl", "filesystem.listdir"}
+
+// homeLimitReads are the reads behind a home folder's limit as read back
+// (homeLimits): optional in an apply, whose observed leaves the limit out,
+// unknown, when they are not read.
+var homeLimitReads = []string{"sharing.smb.query", "pool.dataset.get_quota"}
+
+// applyFunctions is every TrueNAS function an apply may call, its reads and
+// read-back included, from what it will do: the same decisions that drive its
+// writes (decide, and decideHome taking the folder as free, which is the plan's
+// reading), and the create path when there is no account. Wider than a run may
+// need where only a read would tell (whether the folder is free, whether a
+// limit differs), never narrower: unjudged refuses any other call.
+//
+// needs are its writes and the reads that decide them: any not unchanged holds
+// the apply. optional are reads whose result already has an "unknown" for when
+// they are not read (observedFields): one not unchanged is skipped, never holds
+// (owner, Q14: a revocation still lands when only another function changed).
+func (s *server) applyFunctions(ctx context.Context, current *Subject, desired desiredState) (needs, optional []string) {
+	needs = []string{"user.query", "group.query"} // locate, the group ids, the read-back
+	name, at := "", ""
+	if current != nil {
+		name, at = current.Username, current.Home
+	}
+	home, _ := s.decideHome(ctx, desired, name, at, -1, false) // not live: reads nothing, never fails
+	if home.path != "" {
+		needs = append(needs, "filesystem.stat") // is the folder free
+	}
+	switch {
+	case current == nil && !noAccountToSwitchOff(current, desired):
+		needs = append(needs, "group.create", "group.delete", "user.create") // createAndConverge, undoGroup
+	case current != nil && decide(current, desired, home).writes():
+		needs = append(needs, "user.update")
+	}
+	if desired.managed[FieldHomeQuota] {
+		optional = homeLimitReads                            // observedFields
+		if desired.homeQuota != 0 || desired.homeUnlimited { // quotaOwed reads only then
+			needs = append(needs, reachReads...)
+			needs = append(needs, "pool.dataset.get_quota", "pool.dataset.set_quota")
+		}
+	}
+	slices.Sort(needs)
+	return slices.Compact(needs), optional
+}
+
+// gate checks every function this apply will call against the version check,
+// before its first write. Any it needs not unchanged: held, nothing sent. Else
+// ctx carries the functions judged unchanged, and NAS.call and sendWrite refuse
+// any other (unjudged), so no apply calls a function the check did not judge.
+func (s *server) gate(ctx context.Context, current *Subject, desired desiredState) (context.Context, *versionHeld) {
+	version := s.nas.Version()
+	if version == "" {
+		return ctx, &versionHeld{}
+	}
+	needs, optional := s.applyFunctions(ctx, current, desired)
+	held := &versionHeld{version: version, verdict: compat.Missing}
+	judged := make(map[string]bool, len(needs)+len(optional))
+	for _, f := range needs {
+		switch s.nas.verdictOf(f) {
+		case compat.Unchanged:
+			judged[f] = true
+		case compat.Missing:
+			held.functions = append(held.functions, f)
+		default:
+			held.functions, held.verdict = append(held.functions, f), compat.Changed
+		}
+	}
+	if len(held.functions) > 0 {
+		return ctx, held
+	}
+	for _, f := range optional {
+		if s.nas.verdictOf(f) == compat.Unchanged {
+			judged[f] = true
+		}
+	}
+	return context.WithValue(ctx, gatedKey{}, judged), nil
+}
+
+// judgedAll is whether ctx's gate judged every one of fns unchanged: true
+// outside an apply, where nothing is gated. An optional read asks it first and
+// reads as unknown when it is false.
+func judgedAll(ctx context.Context, fns ...string) bool {
+	judged, gated := ctx.Value(gatedKey{}).(map[string]bool)
+	for _, f := range fns {
+		if gated && !judged[f] {
+			return false
+		}
+	}
+	return true
+}
+
+// versionHeld is an apply the version check holds: TARGET_VERSION_UNSUPPORTED,
+// details naming the functions it needs that are not unchanged (none while
+// the version is not read), and their verdict: missing when every one is.
+type versionHeld struct {
+	version   string
+	functions []string
+	verdict   compat.State
+}
+
+func (h *versionHeld) Error() string {
+	if h.version == "" {
+		return "the target version has not been read yet"
+	}
+	return "TrueNAS " + strings.TrimPrefix(h.version, "TrueNAS-") + " changed " + strings.Join(h.functions, ", ") +
+		", which this change needs, so nothing was sent. Update the add-on."
+}
+
+// details is the refusal's details member, or nil when it names no function.
+func (h *versionHeld) details() map[string]any {
+	if len(h.functions) == 0 {
+		return nil
+	}
+	return map[string]any{"details": map[string]any{"functions": h.functions, "verdict": h.verdict}}
+}
+
+// gatedKey holds the functions an apply's gate judged.
+type gatedKey struct{}
+
+// unjudged refuses, unsent, a call to a function the check judges (deps) that
+// an apply's gate did not: a hole in applyFunctions fails closed instead of
+// reaching a function nobody checked. The check's own reads (a reconnect's
+// probe) are never judged, as call has them.
+//
+// A variable only so the tests can see every refusal (TestMain).
+var unjudged = func(ctx context.Context, method string) error {
+	if _, checked := deps[method]; !checked {
+		return nil
+	}
+	if judged, ok := ctx.Value(gatedKey{}).(map[string]bool); ok && !judged[method] {
+		return fmt.Errorf("%s was not checked before this apply (applyFunctions)", method)
+	}
+	return nil
+}

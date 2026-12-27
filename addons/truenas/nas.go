@@ -210,6 +210,14 @@ type NAS struct {
 	failures  int
 	openUntil time.Time
 
+	// report is the version check's verdict per function (compat.Check). Nil
+	// until slice 9d swaps it in per connection: verdictOf answers the old
+	// whole-version gate meanwhile.
+	report compat.Report
+	// versionAt is when the version was last read: version_check.checked_at,
+	// the moment the check's input landed (versionCheck).
+	versionAt time.Time
+
 	// methods is what the target exposes, or nil for "not read". Nil reads as
 	// everything-present, so a failed enumeration never withdraws the surface.
 	methods map[string]bool
@@ -606,6 +614,9 @@ func (n *NAS) call(ctx context.Context, method string, params any, out any) erro
 	if !readMethods[method] {
 		return fmt.Errorf("%s is not a read this add-on makes; a write goes through the mutation log", method)
 	}
+	if err := unjudged(ctx, method); err != nil {
+		return err
+	}
 	n.reads.Add(1)
 	err := n.roundTrip(ctx, method, params, out)
 	// A function the check judges (deps; never the check's own reads), served
@@ -625,10 +636,16 @@ func (n *NAS) call(ctx context.Context, method string, params any, out any) erro
 // (unexpectedReply), and it may have landed (createAndConverge).
 func (n *NAS) sendWrite(ctx context.Context, method string, params any, out any) error {
 	err := n.roundTrip(ctx, method, params, out)
-	if u := (*unexpectedReply)(nil); errors.As(err, &u) || errors.Is(err, errNoAnswer) || errors.Is(err, errUnreadable) {
+	if undecodable(err) {
 		return fmt.Errorf("%w: %s", errAnswerUnusable, err.Error())
 	}
 	return err
+}
+
+// undecodable is a reply this add-on could not read: its strict decode
+// failed, it carried no answer, or its envelope was unreadable.
+func undecodable(err error) bool {
+	return errors.As(err, new(*unexpectedReply)) || errors.Is(err, errNoAnswer) || errors.Is(err, errUnreadable)
 }
 
 // errNoAnswer is a reply with no result where one was wanted: a bare null,
@@ -735,8 +752,15 @@ func orZero[T any](p *T) T {
 // read's unchecked note (call).
 //
 // ponytail: the old gate's whole-version answer (MajorSupported), as
-// versionCheck gives it; slice 9d reads the per-function report instead.
-func (n *NAS) verdictOf(string) compat.State {
+// versionCheck gives it, unless report has the method; slice 9d fills report
+// from the check in ensureProbed and deletes the old gate.
+func (n *NAS) verdictOf(method string) compat.State {
+	n.mu.Lock()
+	v, judged := n.report[method]
+	n.mu.Unlock()
+	if judged {
+		return v.State
+	}
 	if supported, _ := n.MajorSupported(); !supported {
 		return compat.Changed
 	}
@@ -991,7 +1015,7 @@ func (n *NAS) SystemVersion(ctx context.Context) (string, error) {
 		return "", err
 	}
 	n.mu.Lock()
-	n.version = v
+	n.version, n.versionAt = v, n.now()
 	n.mu.Unlock()
 	return v, nil
 }

@@ -226,9 +226,12 @@ func methodsFor(operationID string) []string {
 // VersionCheck is health's version_check: unchanged, changed or unread, and
 // per function its verdict and the writes it holds.
 type VersionCheck struct {
-	State     string            `json:"state"`
-	Version   string            `json:"version,omitempty"`
-	Note      string            `json:"note,omitempty"`
+	State   string `json:"state"`
+	Version string `json:"version,omitempty"`
+	Note    string `json:"note,omitempty"`
+	// CheckedAt is when the check's input landed, once for the whole report
+	// (design-version-check §14): absent while unread.
+	CheckedAt *time.Time        `json:"checked_at,omitempty"`
 	Functions []VersionFunction `json:"functions"`
 }
 
@@ -243,16 +246,26 @@ type VersionFunction struct {
 
 // versionCheck says the release gate as a version check until the add-on
 // checks its functions (slice 9d): a tested major is unchanged, an untested
-// one changed, a version not read yet unread. It names no function.
+// one changed, a version not read yet unread. It names no function. Checked
+// is when the version, the gate's whole input, was read.
 //
 // ponytail: whole-version verdict from MajorSupported; 9d replaces it with the
-// per-function report and deletes the gate.
+// per-function report and deletes the gate, and sets checked_at where it
+// swaps the report in.
 func (n *NAS) versionCheck() VersionCheck {
 	v := VersionCheck{State: "unchanged", Version: n.Version(), Functions: []VersionFunction{}}
 	if supported, why := n.MajorSupported(); !supported {
 		v.State, v.Note = "changed", why
 		if v.Version == "" {
 			v.State = "unread"
+		}
+	}
+	if v.State != "unread" {
+		n.mu.Lock()
+		at := n.versionAt.UTC()
+		n.mu.Unlock()
+		if !at.IsZero() {
+			v.CheckedAt = &at
 		}
 	}
 	return v
