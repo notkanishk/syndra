@@ -97,14 +97,15 @@ describe("a bulk revocation's note", () => {
 
 describe("a send that left changes unanswered", () => {
   const requeued = { applied: 0, failed: 0, requeued: 2, errored: 0, exhausted: 0 } as Parameters<typeof outcomeFromDrain>[0];
-  it("drain on: sent again on its own", () => {
+  // `sendsNext` decides (fix round 1 on PR 282): a role_waits or manual row is never sent on its own.
+  it("drain on: revocations go on their own, the rest are the reader's", () => {
     const o = outcomeFromDrain(requeued, targetLabel, true);
-    expect(goesItself(o)).toBe(true);
+    expect(o.detail).toMatch(/Revocations go on their own; send the rest again\./);
   });
   it("drain off: waits for Send", () => {
     const o = outcomeFromDrain(requeued, targetLabel, false);
     expect(goesItself(o)).toBe(false);
-    expect(o.detail).toMatch(/doesn't send them again on its own/);
+    expect(o.detail).toMatch(/Press Send on Pending changes to try again\./);
     expect(nextStepOf(o)).toBe(SEND_IT);
   });
 });

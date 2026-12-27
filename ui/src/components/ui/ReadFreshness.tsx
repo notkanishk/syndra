@@ -298,8 +298,10 @@ type StripProps = {
   refreshing?: boolean;
   /** When the press is somewhere else on the page (a header button), its `useRefreshPress`. */
   refresh?: RefreshPress;
-  /** The product the add-on fronts ("TrueNAS"), for a read marked unchecked; the subject when not given. */
+  /** The product the add-on fronts ("TrueNAS"), for a read marked unchecked; the system when not given. */
   product?: string;
+  /** The system read, for a read marked unchecked: never the strip's subject ("What each group opens"). */
+  system?: string;
   className?: string;
 };
 
@@ -325,7 +327,7 @@ export function ReadFreshness({
   if (notRead(read)) {
     return <NotReadLine why={read.why} system={system} product={product} reader={strip.reader} onRefresh={strip.onRefresh} refreshing={strip.refreshing} className={strip.className} />;
   }
-  return <Strip {...strip} product={product} state={stateOfRead(read, truncated)!} />;
+  return <Strip {...strip} product={product} system={system} state={stateOfRead(read, truncated)!} />;
 }
 
 /** The name a sentence uses when the page knows none (copy guide section 3, rule 10). */
@@ -387,6 +389,7 @@ function Strip({
   refresh,
   reader = UNNAMED_OPERATOR,
   product,
+  system,
   className = "",
 }: StripProps & { state: ReadState }) {
   // A read with no moment is no copy (Go's zero time, 0001-01-01, from a read that never happened):
@@ -449,7 +452,7 @@ function Strip({
       <Crossfade id={glowing ? `landed:${landed}` : "read"}>
         <span id={lineId} className={tone.text}>
           {unchecked
-            ? uncheckedLine(product ?? subject, subject, reader)
+            ? uncheckedLine(product ?? system ?? subject, system ?? subject, reader)
             : cooling
             ? cooldownLine(subject, left, age ?? undefined)
             : cannotReach
@@ -467,7 +470,7 @@ function Strip({
         // that was cut off.
         <span className="text-faint">· not the whole list, {FIRST_PART_READ}</span>
       )}
-      {onRefresh && !unchecked && (reading === "stale" || aCopy) && (
+      {onRefresh && (reading === "stale" || aCopy) && (
         // It tints in where the line ends. Its slot is zero tall, so the button
         // overflows the line's own height instead of making the line taller: the
         // sentence beside it stays where it was (on desktop only: on touch the slot

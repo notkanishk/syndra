@@ -1037,7 +1037,7 @@ Two outages, never one word: the add-on itself (only Syndra can know it) and the
 | operator | read_refused | — | — | {system}'s add-on didn't take this. Read the add-on's log. |
 | operator | read_refused | not_configured | — | Syndra's configuration names no add-on for {system}. Check Syndra's add-on configuration. |
 | operator | addon_outdated | — | — | {system}'s add-on doesn't offer this. Update the add-on. |
-| operator | addon_outdated | functions named | — | {product} answers {functions} differently from what {system}'s add-on expects. Update the add-on. |
+| operator | addon_outdated | functions named | — | {product} answers differently from what {system}'s add-on expects. Update the add-on. |
 | operator | addon_outdated | unchecked | — | {product} changed how it answers this, so Syndra won't use it. Update the add-on. |
 | operator | cooldown | — | {n} | {system} was read moments ago. Read it again in {n} s. |
 | operator | busy | — | {n} | {product} is busy right now. Try again in {n} s. |
@@ -1073,7 +1073,7 @@ The busy step names the system or says nothing of it: with no name it is the ste
 | Home, a system not checked because its add-on did not answer | Its add-on did not answer when Syndra last tried. Check that the add-on is running. |
 | Home, a system not checked because its app did not | Its add-on answered and could not reach the system behind it. Check that the system is on. |
 
-`unchecked` (added 28 Dec 2026, slice 9h) is a read the add-on made through a function its app changed: shown, never acted on or counted (design-version-check §6.1). On the wire it is `addon_outdated` with the cause `unchecked`, so every rule for an outdated add-on (no wait of Syndra's own, a member asked to ask staff) holds for it. `functions named` is `addon_outdated` whose detail names the functions the add-on is behind on (`TARGET_VERSION_UNSUPPORTED`'s `details.functions`); `{functions}` is that detail, as the add-on wrote it.
+`unchecked` (added 28 Dec 2026, slice 9h) is a read the add-on made through a function its app changed: shown, never acted on or counted (design-version-check §6.1). On the wire it is `addon_outdated` with the cause `unchecked`, so every rule for an outdated add-on (no wait of Syndra's own, a member asked to ask staff) holds for it. `functions named` is `addon_outdated` whose detail names the functions the add-on is behind on (`TARGET_VERSION_UNSUPPORTED`'s `details.functions`); Its sentence names no function: Syndra's sentences can reach Basic, and function names appear only in Advanced's list (owner, Q6, 27 Dec 2026).
 
 ### When a system changed under its add-on (addon-contract slice 9h, design-version-check §9)
 

@@ -66,13 +66,15 @@ export function describeDrain(
   // Only when the response actually says whose pass stopped. A single-system
   // send carries no `passes`, and "undefined was skipped" is worse than the
   // reason-shaped sentence below.
-  if (result?.halted && counts && stalled) {
-    // How many the skipped systems left waiting, when every halted pass said
-    // (browser pass, 8 Nov). A system with nothing of its own to send is not
-    // halted at all, so it is never named here.
-    const left = halted.every((pass) => typeof pass.waiting === "number")
+  // How many the skipped systems left waiting, when every halted pass said
+  // (browser pass, 8 Nov). A system with nothing of its own to send is not
+  // halted at all, so it is never named here.
+  const left =
+    halted.length && halted.every((pass) => typeof pass.waiting === "number")
       ? halted.reduce((n, pass) => n + (pass.waiting ?? 0), 0)
       : undefined;
+
+  if (result?.halted && counts && stalled) {
     // One clause per system, in the fold's order (A-22 §3.5): who got theirs, then who didn't answer.
     const wentTo = (result.passes ?? []).filter((pass) => !pass.halted && pass.applied > 0).map((pass) => nameOf(pass.target));
     const went = applied ? (wentTo.length ? `${applied} reached ${wentTo.join(" and ")}` : `${applied} sent`) : "";
@@ -117,7 +119,7 @@ export function describeDrain(
       case "addon_outdated":
         return {
           tone: "warning",
-          message: heldLine(stalled, halted.every((pass) => typeof pass.waiting === "number") && halted.length ? halted.reduce((n, pass) => n + (pass.waiting ?? 0), 0) : undefined),
+          message: heldLine(stalled, left),
           detail: "Nothing counts against the retry limit.",
           next: heldNext(auto),
         };
@@ -163,12 +165,14 @@ export function describeDrain(
   }
 
   // Neither of these is terminal, and both are invisible unless said out loud.
-  // Neither asks anything of the operator: the background drain sends them
-  // again at their next try, which each row below names.
   if (requeued || errored) {
-    // Whose answer was missing: the systems whose passes put changes back, never Zitadel by default.
+    // Whose answer was missing: the systems whose passes put changes back. A send that names none (a
+    // single-system send carries no `passes`) names no system, never Zitadel by default.
     const requeuedBy = (result?.passes ?? []).filter((pass) => pass.requeued > 0).map((pass) => nameOf(pass.target));
-    const who = requeuedBy.length ? requeuedBy.join(" and ") : "Zitadel";
+    const who = requeuedBy.join(" and ");
+    // Who sends them next is `sendsNext`'s, so a change that waits for staff (`role_waits`, `manual`) is
+    // never promised to go by itself.
+    const notAnswered = `${who || "The connected system"} didn't answer for ${requeued === 1 ? "one change" : `${requeued} changes`}.`;
     if (auto === null) {
       // Not known yet whether the background drain is on (N3): no promise.
       return {
@@ -177,28 +181,25 @@ export function describeDrain(
         message: `${counts}.`,
         detail: errored
           ? "Syndra could not record how a change went. It stays in Pending changes until it is settled."
-          : `${who} didn't answer for ${requeued === 1 ? "one change" : `${requeued} changes`}, so ${requeued === 1 ? "it is" : "they are"} still in Pending changes.`,
+          : `${notAnswered.slice(0, -1)}, so ${requeued === 1 ? "it is" : "they are"} still in Pending changes.`,
         next: DRAIN_UNKNOWN_NEXT,
       };
     }
-    if (!auto) {
-      // The background drain is off: nothing sends these again until Send.
-      return {
-        tone: "warning",
-        message: `${counts}.`,
-        detail: errored
-          ? "Syndra could not record how a change went. This Syndra server doesn't settle it on its own, so press Send on Pending changes to try again."
-          : `${who} didn't answer for ${requeued === 1 ? "one change" : `${requeued} changes`}. This Syndra server doesn't send ${requeued === 1 ? "it" : "them"} again on its own, so ${requeued === 1 ? "it waits" : "they wait"} in Pending changes until you press Send.`,
-      };
+    if (errored) {
+      return auto
+        ? {
+            tone: "warning",
+            sendsItself: true,
+            message: `${counts}.`,
+            detail: "Syndra could not record how a change went. It settles it on its own at the next try; each change below says when.",
+          }
+        : {
+            tone: "warning",
+            message: `${counts}.`,
+            detail: "Syndra could not record how a change went. This Syndra server doesn't settle it on its own, so press Send on Pending changes to try again.",
+          };
     }
-    return {
-      tone: "warning",
-      sendsItself: true,
-      message: `${counts}.`,
-      detail: errored
-        ? "Syndra could not record how a change went. It settles it on its own at the next try; each change below says when."
-        : `${who} didn't answer for ${requeued === 1 ? "one change" : `${requeued} changes`}. Syndra sends ${requeued === 1 ? "it" : "them"} again on its own; each change below says when.`,
-    };
+    return { tone: "warning", message: `${counts}.`, detail: `${notAnswered} ${sendsNext(auto, who && `${who} answers`)}` };
   }
 
   // A failed row is terminal: Send won't move it, so the step is not "send it"

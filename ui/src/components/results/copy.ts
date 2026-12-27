@@ -132,9 +132,10 @@ export function whyLine(why: Why, system: string, who: Reader, product = system)
     case REASON.appUnreachable:
       return `${system}'s add-on is running but can't reach ${product}. Check that ${product} is on.`;
     case REASON.addonOutdated:
-      // Read through a function the app changed; or the functions the add-on is behind on, as it named them.
+      // Read through a function the app changed; or the add-on named the functions it is behind on. Never
+      // their names here: this sentence can reach Basic, and they appear in Advanced's list only (Q6).
       if (cause === CAUSE_UNCHECKED) return `${product} changed how it answers this, so Syndra won't use it. Update the add-on.`;
-      if (said) return `${product} answers ${said} differently from what ${system}'s add-on expects. Update the add-on.`;
+      if (said) return `${product} answers differently from what ${system}'s add-on expects. Update the add-on.`;
       return `${system}'s add-on doesn't offer this. Update the add-on.`;
     case REASON.readRefused:
       if (cause === "not_configured") return `Syndra's configuration names no add-on for ${system}. Check Syndra's add-on configuration.`;

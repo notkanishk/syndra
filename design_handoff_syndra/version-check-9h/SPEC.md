@@ -249,7 +249,7 @@ Add under §19 as a new block, **"When a system changed under its add-on (addon-
 | Reader | Reason | Cause | Wait | Says |
 | --- | --- | --- | --- | --- |
 | operator | unchecked | — | — | {product} changed how it answers this, so Syndra won't use it. Update the add-on. |
-| operator | addon_outdated | functions named | — | {product} answers {functions} differently from what {system}'s add-on expects. Update the add-on. |
+| operator | addon_outdated | functions named | — | {product} answers differently from what {system}'s add-on expects. Update the add-on. |
 | member read | unchecked | — | — | {system} can't be read right now. Ask makerspace staff. |
 | member write | addon_outdated, a version hold | — | — | Nothing went out. {system} was updated and makerspace staff need to update Syndra first. Ask makerspace staff. |
 
@@ -332,6 +332,12 @@ Every place a version hold reaches, and what it must say. The rule: nothing says
 | Usage | no line for this cause | "Not counted since {date}: …" |
 | Home | UNVERIFIED 4 | the Home row above |
 | A member's storage and system pages | the cached line | the member line |
+
+### Deferred to 9h-a
+
+- `ui/src/lib/wait-reason.ts`: the hold's row line on Pending changes ("Waits for {system}'s add-on to be updated.") waits for 9h-a's own wait reason.
+- Home's "older than this Syndra" line during a hold (UNVERIFIED 4): Home reads it from the drain's halt, which 9h-a removes.
+- The notice's "Everything else works." under today's whole-version gate, and Read again refreshing the hold (UNVERIFIED 5): both wait on 9h-a narrowing the hold per change.
 
 ---
 

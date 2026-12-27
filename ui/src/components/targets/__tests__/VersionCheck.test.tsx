@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useState } from "react";
+import { useState, type ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TargetOverview } from "@/components/targets/TargetOverview";
@@ -23,6 +23,8 @@ const state = {
   health: {} as TargetHealthWire,
   /** What the next Read again answers with. */
   next: undefined as TargetHealthWire | undefined,
+  /** The press answers before the page's own copy has it (the query cache notifies after the press ends). */
+  late: false,
 };
 
 vi.mock("@/lib/queries/useTargetSystemHealth", () => ({
@@ -60,8 +62,10 @@ vi.mock("@/lib/queries/useTargets", async () => {
         press: async () => {
           setPending(true);
           await Promise.resolve();
-          if (state.next) state.health = state.next;
+          const reply = state.next ?? state.health;
+          if (!state.late) state.health = reply;
           setPending(false);
+          return actual.healthReplyOf({ read: readNow(), ...reply });
         },
       };
     },
@@ -122,7 +126,20 @@ const showTheList = () => screen.queryByRole("button", { name: "Show the list" }
 beforeEach(() => {
   state.health = atRest();
   state.next = undefined;
+  state.late = false;
 });
+
+/** The page again, as a poll that lands redraws it: same tree, so nothing remounts. */
+function redraw(rerender: (ui: ReactElement) => void, view: "basic" | "advanced" = "advanced") {
+  rerender(
+    <QueryClientProvider client={new QueryClient()}>
+      <UiViewProvider isOperator initialView={view}>
+        <TargetOverview target="truenas" />
+      </UiViewProvider>
+    </QueryClientProvider>,
+  );
+}
+const notAnswered = { read: { state: "none", reason: "addon_unreachable", cause: "no_answer" }, status: "answering" } as TargetHealthWire;
 
 describe("at rest", () => {
   it("draws no notice and no version row on any version, and the row keeps its seat in Advanced", () => {
@@ -290,5 +307,96 @@ describe("Read again", () => {
   it("never shows the outcome to a visit that found nothing held by itself", () => {
     renderTarget();
     expect(screen.queryByText("Checked fine", { selector: ".font-display" })).toBeNull();
+  });
+});
+
+// Fix round 1 on PR 282 (Opus review, 28 Dec 2026).
+describe("an add-on whose report lists no function", () => {
+  const none = { ...answering, version_check: { state: "unchanged" as const, version: "TrueNAS-26.04.0", functions: [] } };
+  it("draws the row with no count and no button, and keeps its seat", () => {
+    state.health = none;
+    renderTarget();
+    const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
+    expect(row.textContent).not.toMatch(/\d/);
+    expect(showTheList()).toBeNull();
+    expect(row.querySelector("[data-action-seat]")).not.toBeNull();
+  });
+
+  it("makes no claim over an empty list while held", () => {
+    state.health = { ...none, version_check: { ...none.version_check, state: "changed" } };
+    renderTarget();
+    const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
+    expect(row.textContent).not.toMatch(/0 of 0|\d/);
+    expect(showTheList()).toBeNull();
+  });
+});
+
+describe("the row's seat", () => {
+  it("keeps its place while the add-on is still checking", () => {
+    state.health = { ...answering, version_check: { state: "unread", functions: [] } };
+    renderTarget();
+    const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
+    expect(row.querySelector("[data-action-seat]")).not.toBeNull();
+  });
+});
+
+describe("what counts as changed", () => {
+  it("is changed or missing only, never a function not read yet", () => {
+    state.health = held({ version_check: { state: "changed", version: "TrueNAS-26.04.0", functions: [fn("user.update", "write", "changed"), fn("user.query", "read", "unread"), fn("group.create", "write")] } });
+    renderTarget();
+    expect(screen.getByText("1 of 3 changed")).toBeTruthy();
+    expect(screen.getByText("TrueNAS 26.04.0 changed a function Syndra uses.")).toBeTruthy();
+  });
+});
+
+describe("a read that does not answer while held", () => {
+  it("keeps the notice as it was, people waiting or not", () => {
+    state.health = held({ waiting_removals: 3 });
+    const { rerender } = renderTarget();
+    state.health = { ...notAnswered, waiting_removals: 3 };
+    redraw(rerender);
+    expect(screen.getByText("3 people whose access was revoked still have it on Ringside NAS.")).toBeTruthy();
+    expect(screen.getByText(/TrueNAS 26\.04\.0 changed 2 functions Syndra uses, so their revocations wait unsent/)).toBeTruthy();
+  });
+
+  it("says Not read after a Read again that found nothing, and the notice stays", async () => {
+    state.health = held();
+    state.next = notAnswered;
+    renderTarget();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Read again" })));
+    await waitFor(() => expect(screen.getByText("Not read.")).toBeTruthy());
+    expect(screen.getByText("TrueNAS 26.04.0 changed 2 functions Syndra uses.")).toBeTruthy();
+  });
+});
+
+describe("Read again, judged on its own answer", () => {
+  it("clears on the reply it got, even before the page's copy has it", async () => {
+    state.health = held();
+    state.next = atRest();
+    state.late = true;
+    const { rerender } = renderTarget();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Read again" })));
+    expect(screen.queryByText(/Read just now: TrueNAS still answers them differently/)).toBeNull();
+    state.health = atRest();
+    redraw(rerender);
+    expect(await screen.findByText("Checked fine")).toBeTruthy();
+  });
+});
+
+describe("the dialog when a read does not answer", () => {
+  it("stays open on the last report, and never opens by itself", async () => {
+    state.health = held();
+    const { rerender } = renderTarget();
+    fireEvent.click(showTheList()!);
+    await screen.findByRole("dialog");
+    state.health = notAnswered;
+    redraw(rerender);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getAllByText("Changed").length).toBeGreaterThan(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    state.health = held();
+    redraw(rerender);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

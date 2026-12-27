@@ -26,10 +26,10 @@ import { sortByName } from "@/lib/sort";
  * check, on any version, draws no notice, no word and no dot.
  */
 
-/** What the read says about the check, counted once: the functions A to Z, and those that are not `unchanged`. */
+/** What the read says about the check, counted once: the functions A to Z, and those changed or missing (§19's {m}). */
 export function checkOf(check: VersionCheck | undefined) {
   const functions = sortByName(check?.functions ?? [], (f) => f.name.toLowerCase(), (f) => f.name);
-  const changed = functions.filter((f) => f.verdict !== "unchanged");
+  const changed = functions.filter((f) => f.verdict === "changed" || f.verdict === "missing");
   return { functions, changed, held: check?.state === "changed" };
 }
 
@@ -40,39 +40,39 @@ function productOf(said: TargetHealth | undefined, name: string) {
   return { product, version };
 }
 
-type HealthAgain = { press: () => Promise<void>; pending: boolean; error: unknown; errorAt?: number };
+type HealthAgain = { press: () => Promise<TargetHealthReply>; pending: boolean; error: unknown; errorAt?: number };
 
 const OPERATOR: Reader = { audience: "operator", person: "" };
+
+/** What a fresh read found: judged on the read's own reply, never on the page's copy, which lands later. */
+const foundIn = (reply: TargetHealthReply) =>
+  notRead(reply.addon) ? ("not_read" as const) : checkOf(dataOf(reply.addon)?.version_check).held ? ("held" as const) : ("cleared" as const);
 
 /**
  * The notice, above the two cards. Danger while someone whose access was revoked still has it, warn
  * otherwise; drawn while the check holds work, or while Syndra's own record says revocations wait and
- * the add-on did not answer. It stays mounted and folds when the hold ends. After a Read again of yours
- * that finds nothing held, the seat holds the outcome instead, until the page is left.
+ * the add-on did not answer. A read that does not answer leaves it as the last answered check drew it
+ * (SPEC: "Not read: Notice unchanged"). It stays mounted and folds when the hold ends (`Unfold` keeps
+ * the words it showed). After a Read again of yours that finds nothing held, the seat holds the
+ * outcome instead, until the page is left.
  */
 export function VersionNotice({ name, health, again }: { name: string; health: TargetHealthReply | undefined; again: HealthAgain }) {
   const auto = useAutoRetry();
-  const said = health ? dataOf(health.addon) : undefined;
-  const answered = health !== undefined && !notRead(health.addon);
+  // The last check the add-on answered, kept while a read does not answer.
+  const last = useRef<TargetHealth | undefined>(undefined);
+  if (health && !notRead(health.addon)) last.current = dataOf(health.addon);
+  const said = health && !notRead(health.addon) ? dataOf(health.addon) : last.current;
   const { changed, held } = checkOf(said?.version_check);
   const people = health?.waiting_removals;
-  const show = held || (health !== undefined && !answered && (people ?? 0) > 0);
+  const show = held || (health !== undefined && !said && (people ?? 0) > 0);
   const { product, version } = productOf(said, name);
   const words = copy.versionNotice(
-    answered ? { system: name, product, version, changed: changed.length, people, auto } : { system: name, people, auto },
+    said ? { system: name, product, version, changed: changed.length, people, auto } : { system: name, people, auto },
   );
-  // The words it closes with are the ones it showed: a fold never rewrites itself on the way out.
-  const shown = useRef(words);
-  if (show) shown.current = words;
 
-  // A press of mine, and what it found once it landed. Consumed by the press, never by a clock, so the
-  // outcome is never replayed by a re-render or a poll.
-  const [asked, setAsked] = useState(false);
+  // What a press of mine found, set by the press itself: never by a clock, so a re-render or a poll
+  // never replays it.
   const [found, setFound] = useState<"held" | "cleared" | "not_read" | null>(null);
-  if (asked && !again.pending) {
-    setAsked(false);
-    setFound(again.error ? null : !answered ? "not_read" : held ? "held" : "cleared");
-  }
   const cleared = found === "cleared" && !held;
 
   const outcomeRef = useRef<HTMLDivElement>(null);
@@ -104,8 +104,8 @@ export function VersionNotice({ name, health, again }: { name: string; health: T
   const outcome = copy.clearedOutcome(product, version);
   return (
     <>
-      <Notice open={show && !cleared} tone={shown.current.tone} title={shown.current.title} next={shown.current.next}>
-        {shown.current.body}
+      <Notice open={show && !cleared} tone={words.tone} title={words.title} next={words.next}>
+        {words.body}
         {/* A block of its own: a button is never inside the Notice's sentence (D-1 §4). Its words are said
             by the Notice's own live region. */}
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -116,9 +116,8 @@ export function VersionNotice({ name, health, again }: { name: string; health: T
             isPending={again.pending}
             disabled={left > 0}
             onClick={() => {
-              setAsked(true);
               setFound(null);
-              void again.press().catch(() => {});
+              again.press().then((reply) => setFound(foundIn(reply)), () => {});
             }}
           >
             {/* One width for both words, so the pressed button never moves or resizes. */}
@@ -165,17 +164,23 @@ export function FunctionsRow({ name, health, labelOf }: {
   labelOf: (id: string) => string;
 }) {
   const [open, setOpen] = useState(false);
-  const said = health ? dataOf(health.addon) : undefined;
-  const check = said?.version_check;
-  if (!health || !check) return null;
+  // While the dialog is open, a read with no report keeps the last one: the dialog never unmounts under
+  // the reader's focus, and closing it is theirs.
+  const last = useRef(health);
+  if (health && dataOf(health.addon)?.version_check) last.current = health;
+  const shown = health && dataOf(health.addon)?.version_check ? health : open ? last.current : undefined;
+  const check = shown ? dataOf(shown.addon)?.version_check : undefined;
+  if (!shown || !check) return null;
   const { functions, changed, held } = checkOf(check);
   const unread = check.state === "unread";
+  // An add-on whose report lists no function: no count and no list to open, so no claim over nothing.
+  const none = functions.length === 0;
   return (
     <CardRow
       top
       seat="default"
       action={
-        unread ? undefined : (
+        unread || none ? undefined : (
           <Button variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setOpen(true)}>
             {copy.SHOW_THE_LIST}
           </Button>
@@ -188,12 +193,12 @@ export function FunctionsRow({ name, health, labelOf }: {
       </span>
       {unread ? (
         <span className="text-small text-muted">{copy.NOT_CHECKED_YET}</span>
-      ) : held ? (
+      ) : none ? null : held ? (
         <StatusSeat tone="warn" word={copy.changedOf(changed.length, functions.length)} />
       ) : (
         <span className="w-(--seat-number) text-right text-body">{functions.length}</span>
       )}
-      <FunctionsDialog open={open} onClose={() => setOpen(false)} name={name} health={health} labelOf={labelOf} />
+      <FunctionsDialog open={open} onClose={() => setOpen(false)} name={name} health={shown} labelOf={labelOf} />
     </CardRow>
   );
 }
@@ -227,7 +232,7 @@ const FunctionsDialog = mountedWhileOpen(function FunctionsDialog({
       />
       <ul data-functions className="px-6" aria-label={`${copy.FUNCTIONS} on ${product}`}>
         {functions.map((f) => (
-          <FunctionItem key={f.name} f={f} product={product} labelOf={labelOf} waiting={f.verdict === "unchanged" ? undefined : waiting[f.name]} />
+          <FunctionItem key={f.name} f={f} product={product} labelOf={labelOf} waiting={waiting[f.name]} />
         ))}
       </ul>
       <p className="px-6 pt-3 text-fine text-faint">{copy.caption(product)}</p>

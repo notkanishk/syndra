@@ -149,8 +149,10 @@ func whySentence(system, product string, why addons.Why, member bool) string {
 		if why.Cause == addons.CauseUnchecked {
 			return product + " changed how it answers this, so Syndra won't use it. Update the add-on."
 		}
-		if fns := strings.TrimSpace(why.Detail); fns != "" {
-			return product + " answers " + fns + " differently from what " + system + "'s add-on expects. Update the add-on."
+		if strings.TrimSpace(why.Detail) != "" {
+			// Never the functions' names: this sentence can reach Basic, and
+			// they appear in Advanced's list only (owner, Q6, 27 Dec 2026).
+			return product + " answers differently from what " + system + "'s add-on expects. Update the add-on."
 		}
 		return system + "'s add-on doesn't offer this. Update the add-on."
 	case addons.ReasonReadRefused:

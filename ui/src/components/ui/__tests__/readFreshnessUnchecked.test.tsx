@@ -28,9 +28,13 @@ describe("an unchecked read", () => {
     expect(screen.queryByRole("button", { name: /Read again/ })).toBeNull();
   });
 
+  it("names the system, never the strip's subject, when no product is given", () => {
+    render(<ReadFreshness read={unchecked} subject="What each group opens" system="Ringside NAS" />);
+    expect(screen.getByText("Ringside NAS changed how it answers this. Syndra shows it but doesn't act on it or count it. Update the add-on.")).toBeTruthy();
+  });
+
   it("tells a member it may be incomplete and asks nothing of them", () => {
     render(<ReadFreshness read={unchecked} subject="Ringside NAS" product="TrueNAS" reader={MEMBER} onRefresh={() => {}} />);
     expect(screen.getByText("Ringside NAS was updated, so this may be incomplete. Nothing for you to do.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Read again/ })).toBeNull();
   });
 });

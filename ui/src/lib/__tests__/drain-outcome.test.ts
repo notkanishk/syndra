@@ -21,16 +21,14 @@ describe("describeDrain", () => {
 
   // The regression this exists for: a pass that requeued eight changes used to
   // report "0 sent, 0 failed" and read as an idle queue.
-  // And, since the background drain retries them (owner, 5 Nov 2026), it
-  // never tells the operator to send again: Syndra does, at each row's next try.
-  it("never reports a requeue as success, nor as the operator's to resend", () => {
+  // Who sends them next is `sendsNext`'s (fix round 1 on PR 282): a change that waits for staff is
+  // never promised to go by itself, so the detail carries the step ("a requeue's next step" below).
+  it("never reports a requeue as success", () => {
     const outcome = describeDrain(result({ requeued: 8 }), truenasName);
     expect(outcome.tone).toBe("warning");
     expect(outcome.message).toContain("8 to be sent again");
     expect(outcome.message).not.toMatch(/Send again|waiting for you/);
-    expect(outcome.detail).toMatch(/Syndra sends them again on its own; each change below says when/);
-    expect(outcome.sendsItself).toBe(true);
-    expect(outcomeFromDrain(result({ requeued: 8 }), truenasName)).toMatchObject({ kind: "queued", sendsItself: true });
+    expect(outcomeFromDrain(result({ requeued: 8 }), truenasName)).toMatchObject({ kind: "queued" });
   });
 
   it("says a decided-but-unrecorded change is settled at its next try", () => {
@@ -263,3 +261,22 @@ describe("a send that put an add-on system's changes back", () => {
     );
   });
 });
+
+// Fix round 1 on PR 282: a requeue says who sends next through `sendsNext`, so a change that waits for
+// staff (`role_waits`, `manual`) is never promised to go by itself, and no system is guessed.
+describe("a requeue's next step", () => {
+  const pass = { applied: 0, failed: 0, errored: 0, abandoned: 0, halted: false };
+  it("names no system it does not know, never Zitadel", () => {
+    const out = named(result({ requeued: 2 }));
+    expect(out.detail).not.toMatch(/Zitadel/);
+    expect(out.detail).toBe("The connected system didn't answer for 2 changes. Revocations go on their own; send the rest again.");
+  });
+
+  it("says who sends next once the system answers, with the sender on and off", () => {
+    const r = result({ requeued: 1, passes: [{ target: "truenas", ...pass, requeued: 1 }] });
+    expect(named(r).detail).toBe("TrueNAS didn't answer for one change. Once TrueNAS answers, revocations go on their own; send the rest again.");
+    expect(named(r).sendsItself).toBeUndefined();
+    expect(named(r, false).detail).toBe("TrueNAS didn't answer for one change. Once TrueNAS answers, press Send on Pending changes to try again.");
+  });
+});
+

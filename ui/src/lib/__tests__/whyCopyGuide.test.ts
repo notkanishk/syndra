@@ -21,7 +21,7 @@ const rows = section
 
 const OPERATOR: Reader = { audience: "operator", person: "" };
 const fill = (s: string) =>
-  s.replaceAll("{system}", "Ringside NAS").replaceAll("{product}", "TrueNAS").replaceAll("{n}", "9").replaceAll("{functions}", "user.update");
+  s.replaceAll("{system}", "Ringside NAS").replaceAll("{product}", "TrueNAS").replaceAll("{n}", "9");
 /** "functions named" is not a cause on the wire: it is a detail naming them (TARGET_VERSION_UNSUPPORTED). */
 const causeOf = (cause: string) => (cause === "—" ? {} : cause === "functions named" ? { detail: "user.update" } : { cause });
 
@@ -51,4 +51,10 @@ describe("why a system was not read, as the guide's section 19 says it", () => {
     expect(section).toContain(`| ${UNCONFIRMED_WORD} · This may have been applied. · ${UNCONFIRMED_NEXT} |`);
     expect(section).toContain(`| ${NOTHING_SENT_WORD} |`);
   });
+});
+
+// Owner, Q6 (27 Dec 2026): function names appear in Advanced's list only, never in a sentence Syndra writes.
+it("never names the functions in the sentence it writes for them", () => {
+  const line = whyLine({ reason: "addon_outdated", detail: "user.update, user.query" }, "Ringside NAS", OPERATOR, "TrueNAS");
+  expect(line).not.toMatch(/user\.update|user\.query/);
 });
