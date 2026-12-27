@@ -1,3 +1,5 @@
+# Finish the screens the Basic and Advanced redesign left out
+
 ## Why
 
 The Basic/Advanced rebuild (`basic-advanced-ia`) landed against a handoff in which only the Basic surface and the access map were drawn. S1–S4, S2b and S6–S11 were "specified in the brief but not yet drawn", and the Advanced screens were built from prose. The handoff has since been revised: every route in the matrix is now drawn, S6 and the People index are marked **high** fidelity, and several screens carry prohibitions the prose version never stated.

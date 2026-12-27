@@ -1,3 +1,5 @@
+# Role creation and one role catalog
+
 ## Why
 
 Syndra had no local role storage, no role creation workflow, and no global role catalog. Roles existed only as opaque `(projectID, roleKey)` references scattered across `bundle_roles`, `mapping_rules`, and `direct_role_grants`. Creating a new role required manual Zitadel console interaction. There was no way to clone role metadata for accelerated setup, and no consolidated inventory for auditing unused or orphaned roles across projects.

@@ -1,3 +1,5 @@
+# Read users, projects and roles from live Zitadel
+
 ## Why
 
 Syndra's admin UI still shows **demo catalog data** (Becky Lynch, Rey Mysterio, the Laser Lab) even when `ZITADEL_DOMAIN`, `ZITADEL_MACHINE_KEY_PATH`, Actions v2 signing key, and webhook listener are all correctly configured. The zero-trust auth boundary is complete end-to-end (OIDC login, RS256 JWT validation, token forwarding), but the **data boundary** is not — `services/views.go` and `services/roles.go` still call `demo.Users()`, `demo.Projects()`, `demo.Applications()` directly, with no live-mode branch.

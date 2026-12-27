@@ -1,3 +1,5 @@
+# A service that carries role changes into LLDAP
+
 ## Why
 
 Syndra can emit provisioning intents and store shadow credentials, but nothing consumes those intents to execute actual LLDAP mutations. Users who gain or lose roles in Zitadel see no change in their LLDAP group memberships or Samba access. The Bridge Plane described in the architecture has no runtime implementation.

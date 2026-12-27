@@ -3,6 +3,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="root" content="__ROOT__">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fff">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="oklch(.22 .015 285)">
 <title>Syndra tracker</title>
 <style>
   :root { color-scheme: light dark;
@@ -53,9 +55,11 @@
 
   .section { position: sticky; top: -8px; margin: 0 -16px; padding: 14px 16px 6px; background: var(--bg); z-index: 1; font-size: 13px; }
   .section span { font-weight: 400; }
-  .row { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 0 10px; width: 100%; text-align: left; padding: 4px 8px;
+  .row { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 0 10px; width: 100%; text-align: left; padding: 4px 8px; scroll-margin-top: 40px;
     border-color: transparent; background: none; content-visibility: auto; contain-intrinsic-size: auto 48px; }
   .row:hover { background: color-mix(in oklch, var(--pick) 60%, transparent); }
+  .flat .row { grid-template-columns: minmax(0, 1fr); }
+  .flat .row .badge { display: none; }
   .row[aria-current="true"] { background: var(--pick); border-color: var(--accent); }
   .row .badge { grid-row: span 2; align-self: center; }
   .row .badge:empty { background: none; }
@@ -63,7 +67,7 @@
   .row .meta { font-size: 12px; color: var(--mute); }
   .meta > * { margin-right: 10px; }
   .meta .dot { margin-right: 5px; }
-  .stale { border-bottom: 1px dashed light-dark(oklch(.55 .13 70), oklch(.8 .12 80)); color: light-dark(oklch(.45 .11 65), oklch(.83 .11 80)); }
+  .stale { --h: 75; } .stale.old { --h: 25; }
 
   .home #list > * { max-width: 1200px; margin-inline: auto; }
   .stats { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 16px; }
@@ -133,7 +137,7 @@ const WAITS = [
   ["Unsorted", "none", (i) => !i.triage],
 ];
 const DAY = 864e5;
-let data = { items: [], changes: [], orphans: [], activity: [] };
+let data = { items: [], changes: [], orphans: [] };
 const open = new Set(); // groups the reader opened
 const drafts = new Map(); // unsent comments, by ticket
 
@@ -143,6 +147,8 @@ function el(tag, props, ...kids) {
   node.append(...kids.filter(Boolean));
   return node;
 }
+
+const attr = (node, name, value) => (node.setAttribute(name, value), node);
 
 // The little markdown tickets use, built as nodes: code, bold, italic.
 const INLINE = /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)|\*\*(\S(?:[\s\S]*?\S)?)\*\*|(?<![\w*])\*([^\s*](?:[^*]*?[^\s*])?)\*(?![\w*])|(?<![\w])_([^\s_](?:[^_]*?[^\s_])?)_(?!\w)/g;
@@ -232,8 +238,10 @@ function dot(slug) {
   return d;
 }
 const nameOf = (slug) => data.changes.find((c) => c.slug === slug)?.name ?? slug;
+// A change with no title shows its slug, which is an identifier and not words.
+const named = (name, slug) => (name === slug ? [attr(el("code", { textContent: slug }), "translate", "no")] : inline(name));
 const plain = (text) => text.replace(/[`*]/g, "");
-const changeTag = (slug) => el("span", {}, dot(slug), ...inline(nameOf(slug)));
+const changeTag = (slug) => el("span", {}, dot(slug), ...named(nameOf(slug), slug));
 const triageChip = (tag) => tag && el("span", { className: `chip ${TRIAGE[tag][1]}`, textContent: TRIAGE[tag][0] });
 const badge = (p) => el("span", { className: `badge ${(p ?? "").toLowerCase()}`, textContent: p ?? "" });
 
@@ -245,7 +253,8 @@ function when(i) {
   if (i.status === "done") return i.doneAt && el("span", { textContent: `done ${shortDate(i.doneAt)}` });
   if (!i.addedAt) return null;
   const days = daysSince(i.addedAt);
-  return el("span", days > 30 ? { className: "stale", title: "Stale: open for more than 30 days", textContent: age(days) } : { textContent: age(days) });
+  if (days < 30) return el("span", { textContent: age(days) });
+  return el("span", { className: `tone stale${days < 90 ? "" : " old"}`, title: `Stale: open for ${days} days`, textContent: age(days) });
 }
 
 const view = () => {
@@ -304,12 +313,18 @@ function row(i, selected) {
 
 // A folded group; its rows are built only once it is opened.
 function fold(key, label, fill) {
+  // While a search or a filter narrows the list, a shut group would hide its hits.
+  const { q, triage, change, priority } = view();
+  const narrowed = Boolean(q || triage || change || priority);
   const head = el("summary", {}, ...label);
   head.dataset.id = `group:${key}`;
-  const d = el("details", { open: open.has(key) }, head);
+  const d = el("details", { open: narrowed || open.has(key) }, head);
   const fillOnce = () => d.children.length === 1 && d.append(...fill());
   if (d.open) fillOnce();
-  d.ontoggle = () => { d.open ? (open.add(key), fillOnce()) : open.delete(key); };
+  d.ontoggle = () => {
+    if (d.open) fillOnce();
+    if (!narrowed) d.open ? open.add(key) : open.delete(key);
+  };
   return d;
 }
 const section = (title, count, tone) => el("h3", { className: "section" }, el("span", { className: `tone ${tone}`, textContent: title }), " ", el("span", { className: "m", textContent: count }));
@@ -331,33 +346,39 @@ function svg(tag, attrs, ...kids) {
   node.append(...kids);
   return node;
 }
-function chart() {
-  const days = data.activity ?? [];
-  if (!days.length) return null;
+function chart(items) {
+  const now = new Date();
+  const days = Array.from({ length: 30 }, (_, n) => ({ date: new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29 + n), done: 0 }));
+  const byDay = new Map(days.map((d) => [d.date.toDateString(), d]));
+  for (const i of items) {
+    const day = i.doneAt && byDay.get(new Date(i.doneAt).toDateString());
+    if (day) day.done++;
+  }
   const most = Math.max(1, ...days.map((d) => d.done));
   const total = days.reduce((n, d) => n + d.done, 0);
   const bars = days.map((d, n) => {
     const h = d.done ? Math.max(3, (d.done / most) * 60) : 1;
     return svg("rect", { x: n * 10 + 1, y: 60 - h, width: 8, height: h, class: d.done ? "" : "zero" },
-      svg("title", {}, `${d.date}: ${d.done} done`));
+      svg("title", {}, `${shortDate(d.date)}: ${d.done} done`));
   });
   return el("figure", { className: "chart", style: "margin: 8px 0" },
-    svg("svg", { viewBox: "0 0 300 60", preserveAspectRatio: "none", role: "img", "aria-label": `${total} tickets done in the last 30 days, at most ${most} in a day` }, ...bars),
-    el("div", {}, el("span", { textContent: days[0].date }), el("span", { textContent: `${total} done in 30 days, best day ${most}` }), el("span", { textContent: "today" })));
+    svg("svg", { viewBox: "0 0 300 60", preserveAspectRatio: "none", role: "img", "aria-label": `${plural(total, "ticket")} done in the last 30 days, at most ${most} in a day` }, ...bars),
+    el("div", {}, el("span", { textContent: shortDate(days[0].date) }), el("span", { textContent: `${total} done in 30 days, best day ${most}` }), el("span", { textContent: shortDate(now) })));
 }
 
 function done(items, selected) {
   const week = items.filter((i) => doneWithin(i, 7)).sort(newest);
   const month = items.filter((i) => doneWithin(i, 30) && !doneWithin(i, 7)).sort(newest);
   const list = (title, rows) => (rows.length ? [section(title, rows.length, "done"), ...rows.map((i) => row(i, selected))] : []);
+  const groups = [...Map.groupBy(items, (i) => i.change)].sort((a, b) => plain(nameOf(a[0])).localeCompare(plain(nameOf(b[0]))));
   return [
-    chart(),
+    chart(items),
     data.gitPending && el("p", { className: "m", textContent: "Reading dates from git…" }),
     ...list("Done this week", week),
-    ...list("Earlier this month", month),
+    ...list("Earlier, last 30 days", month),
     section("All done, by change", items.length, "done"),
-    ...[...Map.groupBy(items, (i) => i.change)].map(([slug, rows]) =>
-      fold(slug, [dot(slug), ...inline(nameOf(slug)), ` (${rows.length})`], () => rows.map((i) => row(i, selected)))),
+    ...groups.map(([slug, rows]) =>
+      fold(slug, [dot(slug), ...named(nameOf(slug), slug), ` (${rows.length})`], () => rows.map((i) => row(i, selected)))),
   ].filter(Boolean);
 }
 
@@ -365,7 +386,7 @@ function home() {
   const waiting = data.items.filter((i) => i.status === "later");
   const stat = (key, value, label, tone, patch) => {
     const b = el("button", { className: `stat ${tone}`, onclick: () => go({ ...CLEAR, id: "", line: "", ...patch }) },
-      el("b", { className: "tone", textContent: value }), el("span", { textContent: label }));
+      el("b", { className: "tone", textContent: value }), " ", el("span", { textContent: label }));
     b.dataset.id = `stat:${key}`;
     return b;
   };
@@ -386,7 +407,7 @@ function home() {
     const bar = el("i");
     bar.style.width = `${(100 * c.done) / total}%`;
     const card = el("button", { className: "card", onclick: () => go({ ...CLEAR, id: "", line: "", tab: c.later ? "later" : "doing", change: c.slug }) },
-      el("strong", {}, dot(c.slug), el("span", {}, ...inline(c.name))),
+      el("strong", {}, dot(c.slug), el("span", {}, ...named(c.name, c.slug))),
       el("span", { className: "bar", ariaHidden: "true" }, bar),
       el("span", { className: "counts" },
         el("span", { className: "m", textContent: `${c.done} of ${total} done` }),
@@ -399,7 +420,7 @@ function home() {
 
   const shut = (list, key, label) => fold(key, [label], () => [el("div", { className: "cards" }, ...list.sort((a, b) => a.name.localeCompare(b.name)).map((c) => {
     const card = el("button", { className: "card finished", onclick: () => { open.add(c.slug); go({ ...CLEAR, id: "", line: "", tab: openCount(c) ? "later" : "done", change: c.slug }); } },
-      dot(c.slug), el("span", {}, ...inline(c.name)), el("span", { className: "m", textContent: `${c.done} done` }));
+      dot(c.slug), el("span", {}, ...named(c.name, c.slug)), el("span", { className: "m", textContent: `${c.done} done` }));
     card.dataset.id = `card:${c.slug}`;
     return card;
   }))]);
@@ -426,6 +447,8 @@ function renderList(v, found) {
     nodes.push(el("h3", { textContent: "Orphaned comments" }), ...data.orphans.map((o) =>
       el("div", {}, el("strong", { textContent: o.id }), ...o.comments.map((c) => el("pre", { className: "note", textContent: `${new Date(c.at).toLocaleString()}  ${c.text}` })))));
   }
+  // No priority anywhere in this list, so no column held empty for one.
+  $("list").classList.toggle("flat", !items.some((i) => i.priority));
   $("list").replaceChildren(...nodes);
 }
 
@@ -473,7 +496,7 @@ function renderDetail(v) {
   });
   const { aside, title } = splitAside(i.title);
   const change = data.changes.find((c) => c.slug === i.change && c.archived === i.archived);
-  const link = (path, label, line) => path && el("a", { href: `vscode://file${encodeURI(`${ROOT}/${path}`)}${line ? `:${line}` : ""}`, textContent: label });
+  const link = (path, label, line) => path && el("a", { href: `vscode://file${`${ROOT}/${path}`.split("/").map(encodeURIComponent).join("/")}${line ? `:${line}` : ""}`, textContent: label });
   // The lead paragraph is the heading, so the prose starts after it.
   const lines = i.body.split("\n");
   let lead = 1;
@@ -509,8 +532,8 @@ function render() {
   const focused = document.activeElement;
   const keep = focused?.id || focused?.dataset?.id;
   document.body.classList.toggle("home", v.tab === "home");
-  $("tabs").replaceChildren(...TABS.map((t, n) => el("button", { id: `tab-${t}`, ariaPressed: String(v.tab === t), title: `Key ${n}`,
-    textContent: `${t[0].toUpperCase()}${t.slice(1)}${t === "home" ? "" : ` ${found.filter((i) => i.status === t).length}`}`, onclick: () => toTab(t) })));
+  $("tabs").replaceChildren(...TABS.map((t, n) => attr(el("button", { id: `tab-${t}`, ariaPressed: String(v.tab === t), title: `Key ${n}`,
+    textContent: `${t[0].toUpperCase()}${t.slice(1)}${t === "home" ? "" : ` ${found.filter((i) => i.status === t).length}`}`, onclick: () => toTab(t) }), "aria-keyshortcuts", n)));
   options($("change"), "All changes", data.changes.map((c) => [c.slug, plain(c.name)]).sort((a, b) => a[1].localeCompare(b[1])), v.change);
   options($("triage"), "Any triage", [["you", "Needs you or info"], ...TAGS.map((t) => [t, TRIAGE[t][0]])], v.triage);
   options($("priority"), "Any priority", same(PRIORITIES), v.priority);

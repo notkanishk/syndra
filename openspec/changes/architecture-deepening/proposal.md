@@ -1,3 +1,5 @@
+# One answer in one place for access, plans and the add-on
+
 ## Why
 
 An architecture review on 16 Oct 2026 walked the code that changed most since 15 Sep (access changes, plans, the TrueNAS add-on, the targets and access screens) looking for shallow modules: places where one question is answered by several copies, so a fix in one leaves the others wrong. The review is `review-2026-10-16.html` in this folder (open it in a browser). It uses the `codebase-design` vocabulary: module, interface, depth, seam, adapter, leverage, locality.

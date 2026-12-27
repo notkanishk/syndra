@@ -28,13 +28,14 @@ export function addComment(root, path, id, text, expectTitle) {
   writeAtomic(path, `${JSON.stringify(all, null, 2)}\n`, 0o600);
 }
 
-// A change is called what its proposal calls it.
+const FENCED = /^\s*```[\s\S]*?(^\s*```|(?![\s\S]))/gm;
+
+// A change is called what its proposal calls it, or else by its slug.
 function describe(root, { change, file }) {
   const doc = (name) => (existsSync(join(root, dirname(file), name)) ? `${dirname(file)}/${name}` : null);
   const proposal = doc("proposal.md");
-  const heading = proposal && /^# +(.+?)\s*$/m.exec(readFileSync(join(root, proposal), "utf8"))?.[1];
-  const words = change.replace(/^\d{4}-\d\d-\d\d-/, "").split("-");
-  return { name: heading ?? words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" "), proposal, design: doc("design.md") };
+  const heading = proposal && /^# +(.+?)\s*$/m.exec(readFileSync(join(root, proposal), "utf8").replace(FENCED, ""))?.[1];
+  return { name: heading ?? change, proposal, design: doc("design.md") };
 }
 
 export function snapshot(root, path) {

@@ -1,3 +1,5 @@
+# Put claims into real tokens with Actions v2
+
 ## Why
 
 `design.md §Data Plane` and `application-claims/spec.md §Compatibility Boundary` designate **Zitadel Actions v2** as the sole source-of-truth-facing claim-injection path for Syndra. Phases 1–4 built the receiving end: `POST /api/action/inject`, per-project degraded posture (`fail_closed` | `minimal_safe`), a 50 ms Redis timeout budget, and handler-level tests. What never existed was the Zitadel side of the contract — no target, no execution binding, no signature verification. Until that gap closes, every grant, bundle, mapping rule, webhook, and sync intent emits into a cache that nothing consumes.

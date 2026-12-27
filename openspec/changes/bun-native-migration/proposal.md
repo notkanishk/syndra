@@ -1,4 +1,4 @@
-# Proposal: Bun-Native Migration — ARCHIVED
+# Bun-native migration
 
 > **Status:** Archived. Bun adoption is complete. The UI uses `bun.lock`, `bun run`, and `oven/bun` Docker images. This change is closed.
 

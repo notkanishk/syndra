@@ -1,3 +1,5 @@
+# A clearer dashboard: distinct look, names instead of ids
+
 ## Why
 
 `dashboard-ux-elevation` shipped the missing UX foundation (toast, ConfirmModal, theme toggle, audit grouping, topology pan/zoom) but the dashboard still has three structural problems that compound into poor day-to-day usability:

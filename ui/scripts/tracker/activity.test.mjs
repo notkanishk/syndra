@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { activityCache, decorate, readGit } from "./activity.mjs";
 import { commit, git, makeRepo } from "./fixtures.mjs";
@@ -21,14 +21,14 @@ function repo() {
 }
 const read = (root) => {
   const data = snapshot(root, join(root, "comments.json"));
-  decorate(data, readGit(root, data), new Date("2026-12-27T12:00:00Z"));
+  decorate(data, readGit(root));
   return { data, by: (number) => data.items.find((i) => i.number === number) };
 };
 const iso = (s) => new Date(s).toISOString();
 
 test("a done date is the commit that ticked the box", () => {
   const { data, by } = read(repo());
-  expect(by("1.1").doneAt).toBe(iso(DAY2)); // matched by number after the rewording
+  expect(by("1.1").doneAt).toBe(null); // reworded after its tick: the number alone is not enough
   expect(data.items.find((i) => i.title === "no number").doneAt).toBe(iso(DAY2)); // matched by title
   expect(by("1.4").doneAt).toBe(iso(DAY3));
   expect(by("1.3").doneAt).toBe(null); // never seen open
@@ -42,10 +42,18 @@ test("a ticket ticked again after a reopen keeps the newest date", () => {
   expect(read(root).by("1.1").doneAt).toBe(iso("2026-12-22T12:00:00Z"));
 });
 
-test("an added date is the blame of the first line, for open tickets only", () => {
-  const { by } = read(repo());
-  expect(by("1.2").addedAt).toBe(iso(DAY1));
+test("an added date is the first commit that wrote the ticket open, for open tickets only", () => {
+  const root = repo();
+  commit(root, "2026-12-21T12:00:00Z", { [FILE]: "- [x] 1.1 first\n- [ ] 1.2 P1 second [needs-info]\n" });
+  const { by } = read(root);
+  expect(by("1.2").addedAt).toBe(iso(DAY1)); // the tag change is not a new ticket
   expect(by("1.1").addedAt).toBe(null);
+});
+
+test("a reused number does not borrow the done date of the ticket before it", () => {
+  const root = repo();
+  commit(root, "2026-12-21T12:00:00Z", { [FILE]: "- [x] 1.1 another ticket entirely\n" });
+  expect(read(root).by("1.1").doneAt).toBe(null);
 });
 
 test("an uncommitted tick counts, and an archive move keeps the dates", () => {
@@ -59,19 +67,9 @@ test("an uncommitted tick counts, and an archive move keeps the dates", () => {
   expect(Date.now() - Date.parse(read(root).by("1.2").doneAt)).toBeLessThan(60_000);
 });
 
-test("activity counts ticks per day over the last 30 days", () => {
-  const { data } = read(repo());
-  expect(data.activity).toHaveLength(30);
-  expect([data.activity[0].date, data.activity[29].date]).toEqual(["2026-11-28", "2026-12-27"]);
-  expect(data.activity.reduce((n, d) => n + d.done, 0)).toBe(1); // only DAY3 is inside the window
-  expect(data.activity.find((d) => d.done).date).toBe("2026-12-20");
-});
-
 test("outside git there are no dates and no failure", () => {
-  const root = makeRepo();
-  const { data, by } = read(root);
+  const { by } = read(makeRepo());
   expect([by("1.2").doneAt, by("1.1").addedAt]).toEqual([null, null]);
-  expect(data.activity).toHaveLength(30);
 });
 
 test("the server's cache answers at once, fills in the background, and follows edits", async () => {
@@ -88,4 +86,14 @@ test("the server's cache answers at once, fills in the background, and follows e
   writeFileSync(join(root, FILE), "- [x] 1.2 second\n");
   expect(cache(data).pending).toBe(true);
   expect((await settled()).git).not.toBe(first.git);
+});
+
+test("a ticket file that is gone mid-checkout is read as missing", async () => {
+  const root = repo();
+  const cache = activityCache(root);
+  const data = snapshot(root, join(root, "comments.json"));
+  rmSync(join(root, FILE));
+  expect(() => cache(data)).not.toThrow();
+  for (let n = 0; n < 200 && cache(data).pending; n++) await Bun.sleep(10);
+  expect(cache(data).pending).toBe(false);
 });

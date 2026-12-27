@@ -1,3 +1,5 @@
+# A dashboard that explains access, not just lists it
+
 ## Why
 
 `live-only-production-ui` closed the demo-leak surface and added empty-state coverage, but the UX audit (recorded in a local UX audit note) showed the dashboard was still functionally-but-not-elegantly delivering on the `syndra-core-architecture/design.md` promises:

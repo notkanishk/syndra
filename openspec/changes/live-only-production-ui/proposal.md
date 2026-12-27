@@ -1,3 +1,5 @@
+# No demo data in the production UI
+
 ## Why
 
 The `live-zitadel-data-source` and `live-directory-identity-completeness` changes flipped the backend's directory layer to live Zitadel when configured. But the **frontend still leaked demo identifiers into production**, and live deployments now hit empty/sparse states the UI never planned for. Concretely:

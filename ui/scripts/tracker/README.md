@@ -33,9 +33,9 @@ address, so it can be bookmarked.
 
 - **Home**: what waits on you, on agents and on a decision, what was done this week, and a card per change with open tickets.
 - **Later**: grouped by who it waits on; inside a group, P0 first, then change and number.
-- **Done**: 30 days of ticks, this week, earlier this month, then everything by change.
+- **Done**: 30 days of ticks, this week, earlier in the last 30 days, then everything by change. The chart and the lists follow the filters.
 
-A change is named by the first `# ` heading of its `proposal.md`, or else by its slug.
+A change is named by the first `# ` heading of its `proposal.md` (code fences skipped), or else by its raw slug.
 
 ## Reading a ticket
 
@@ -75,7 +75,6 @@ A pane reads this shape; keep it stable. The page reads it from `/api/data`.
   }],
   "changes": [{ "slug": "slug", "name": "from proposal.md", "proposal": "path or null", "design": "path or null",
     "archived": false, "later": 0, "doing": 0, "done": 0 }],
-  "activity": [{ "date": "local YYYY-MM-DD", "done": 0 }],   // the last 30 days
   "orphans": [{ "id": "change:9.9", "comments": [] }]   // their ticket is gone
 }
 ```
@@ -83,10 +82,12 @@ A pane reads this shape; keep it stable. The page reads it from `/api/data`.
 `/api/data` adds `"branch"`, the checkout's current branch, and `"gitPending"`, true while the
 server is still reading git.
 
-`doneAt` is the commit that turned the box from `[ ]` or `[~]` to `[x]` (matched by title, then by
-number), or the file's mtime for an uncommitted tick; a box written already ticked has none.
-`addedAt` is `git blame` on an open ticket's first line, so editing that line (a tag, a priority)
-resets it. The page reads git in the background, cached by HEAD and the files' mtimes.
+`doneAt` is the commit that turned the box from `[ ]` or `[~]` to `[x]`, matched by title, then by
+number; a number counts only if the title already stood at that tick, so a reused number borrows
+nothing (and a ticket reworded after its tick has no date). An uncommitted tick takes the file's
+mtime; a box written already ticked has none. `addedAt` is the first commit that wrote the title as
+an open box, so a tag or a priority change keeps it. The page reads git in the background, cached by
+HEAD and the files' mtimes.
 
 `list` filters narrow `items` only; `changes` and `orphans` are always whole.
 

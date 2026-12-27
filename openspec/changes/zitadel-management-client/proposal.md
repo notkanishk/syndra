@@ -1,3 +1,5 @@
+# A working client for the Zitadel Management API
+
 ## Why
 
 Syndra's orchestrator has contained the logic for mapping-rule enforcement and role propagation since Phase 2, but the actual Zitadel Management API client was stubbed — `MgmtClient interface{} = nil`. The system ran in "local-policy-only mode": webhook-driven orchestration triggered the code path but every grant operation was a no-op. This blocked the Live Webhook Listener and any production role lifecycle management.

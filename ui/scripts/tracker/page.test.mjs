@@ -123,23 +123,23 @@ test("Home is first, counts what waits, and each number opens that list", async 
     "openspec/changes/closed/tasks.md": "- [x] 1 all done\n",
     "openspec/changes/archive/old/tasks.md": "- [x] 1 gone\n" });
   const numbers = () => all(".stat").map((s) => s.textContent);
-  expect(numbers()).toEqual(["4Needs you", "1Agent-ready", "1Needs a decision", "0Done this week"]);
+  expect(numbers()).toEqual(["4 Needs you", "1 Agent-ready", "1 Needs a decision", "0 Done this week"]);
   const cards = all(".card:not(.finished)");
-  expect(cards.map((c) => c.querySelector("strong").textContent)).toEqual(["Alpha", "Beta"]);
+  expect(cards.map((c) => c.querySelector("strong").textContent)).toEqual(["alpha", "beta"]);
   expect(cards[0].textContent).toContain("3 need you");
   // The bar's fill takes its colour from the card.
   expect(cards[0].style.getPropertyValue("--hue")).not.toBe("");
   expect(cards[0].querySelector(".bar i").style.width).toBe("0%");
   expect(cards[0].textContent).toContain("1 agent-ready");
   expect(all("summary").map((s) => s.textContent)).toContain("Finished changes (1)");
-  expect(window.document.querySelector("#list > .cards").textContent).not.toContain("Old");
+  expect(window.document.querySelector("#list > .cards").textContent).not.toContain("old");
 
   all(".stat")[0].click();
   expect(window.location.hash).toContain("tab=later");
   expect(all("#list .row")).toHaveLength(4);
   window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "0" }));
   all(".card:not(.finished)")[1].click();
-  expect(all("#list .row")).toHaveLength(3); // beta, with Won't do still folded
+  expect(all("#list .row")).toHaveLength(4); // beta, its Won't do opened by the filter
 });
 
 test("Done lists this week first and draws 30 days", async () => {
@@ -150,12 +150,82 @@ test("Done lists this week first and draws 30 days", async () => {
     Object.assign(b, { doneAt: ago(3) });
     Object.assign(c, { doneAt: ago(1) });
     Object.assign(d, { addedAt: ago(45) });
-    data.activity = Array.from({ length: 30 }, (_, n) => ({ date: `d${n}`, done: n === 29 ? 2 : 0 }));
   });
-  expect(all("#list h3").map((h) => h.textContent)).toEqual(["Done this week 2", "Earlier this month 1", "All done, by change 3"]);
+  expect(all("#list h3").map((h) => h.textContent)).toEqual(["Done this week 2", "Earlier, last 30 days 1", "All done, by change 3"]);
   expect(all("#list .row .t").map((t) => t.textContent).slice(0, 3)).toEqual(["newest", "fresh", "older"]);
   expect(all("#list svg rect")).toHaveLength(30);
   const later = await open({ "openspec/changes/demo/tasks.md": "- [ ] 4 stuck\n" }, "#tab=later", undefined, (data) => Object.assign(data.items[0], { addedAt: ago(45) }));
   expect(later.all(".row .meta")[0].textContent).toContain("open 6 weeks");
   expect(later.all(".row .stale")).toHaveLength(1);
+});
+
+const daysAgo = (days) => new Date(Date.now() - days * 864e5).toISOString();
+const dated = (dates) => (data) => data.items.forEach((i, n) => Object.assign(i, i.status === "done" ? { doneAt: dates[n] ?? daysAgo(1) } : { addedAt: dates[n] }));
+const press = (window, value) => {
+  const q = window.document.querySelector("#q");
+  q.value = value;
+  q.dispatchEvent(new window.Event("input"));
+};
+
+test("a search or a filter opens the folds, and clearing it shuts them again", async () => {
+  const files = { "openspec/changes/demo/tasks.md": "- [x] 1 apple\n- [x] 2 pear\n" };
+  const { all, window } = await open(files, "#tab=done", undefined, dated([daysAgo(60), daysAgo(60)]));
+  expect(all("#list .row")).toHaveLength(0);
+  press(window, "apple");
+  expect(all("#list details[open] .row")).toHaveLength(1);
+  await tick(); // the toggle event of the forced fold must not be remembered
+  press(window, "");
+  expect(all("#list details[open]")).toHaveLength(0);
+  for (const filter of ["change=demo", "priority=P1"]) {
+    const page = await open({ "openspec/changes/demo/tasks.md": "- [x] 1 P1 apple\n" }, `#tab=done&${filter}`);
+    expect(page.all("#list details[open] .row")).toHaveLength(1);
+  }
+  const wont = await open({ "openspec/changes/demo/tasks.md": "- [ ] 1 no [wontfix]\n" }, "#tab=later&triage=wontfix");
+  expect(wont.all("#list details[open] .row")).toHaveLength(1);
+});
+
+test("the chart counts the filtered tickets, and its ends are dates", async () => {
+  const { all, window } = await open({ "openspec/changes/demo/tasks.md": "- [x] 1 apple\n- [x] 2 pear\n- [x] 3 long ago\n" }, "#tab=done",
+    undefined, dated([daysAgo(0), daysAgo(3), daysAgo(40)]));
+  const bars = () => all("#list svg rect:not(.zero)");
+  expect(bars()).toHaveLength(2);
+  press(window, "apple");
+  expect(bars()).toHaveLength(1);
+  expect(all("#list svg")[0].getAttribute("aria-label")).toStartWith("1 ticket");
+  const ends = all(".chart span").map((s) => s.textContent);
+  const short = (at) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  expect([ends[0], ends[2]]).toEqual([short(daysAgo(29)), short(daysAgo(0))]);
+});
+
+test("stale is amber from 30 days and red from 90", async () => {
+  const { all } = await open({ "openspec/changes/demo/tasks.md": "- [ ] 1 young\n- [ ] 2 amber\n- [ ] 3 red\n" }, "#tab=later",
+    undefined, dated([daysAgo(29), daysAgo(30), daysAgo(90)]));
+  const tones = all(".row .meta").map((m) => m.querySelector(".stale")?.className ?? "");
+  expect(tones).toEqual(["", "tone stale", "tone stale old"]);
+});
+
+test("a list with no priority drops the gutter", async () => {
+  const flat = async (tasks) => (await open({ "openspec/changes/demo/tasks.md": tasks }, "#tab=later")).all("#list.flat").length;
+  expect(await flat("- [ ] 1 a\n")).toBe(1);
+  expect(await flat("- [ ] 1 P2 a\n- [ ] 2 b\n")).toBe(0);
+});
+
+test("done groups are sorted by the name shown", async () => {
+  const { all } = await open({ "openspec/changes/a/tasks.md": "- [x] 1 x\n", "openspec/changes/a/proposal.md": "# Zed\n",
+    "openspec/changes/b/tasks.md": "- [x] 1 x\n", "openspec/changes/b/proposal.md": "# Ant\n" }, "#tab=done");
+  expect(all("#list summary").map((s) => s.textContent)).toEqual(["Ant (1)", "Zed (1)"]);
+});
+
+test("a change with no title is its slug, in code and not translated", async () => {
+  const { all } = await open({ "openspec/changes/no-title/tasks.md": "- [ ] 1 x\n" }, "#tab=later");
+  const tag = all(".row .meta code")[0];
+  expect([tag.textContent, tag.getAttribute("translate")]).toEqual(["no-title", "no"]);
+  expect(all("#change option")[1].textContent).toBe("no-title");
+});
+
+test("the vscode link survives # and ? in a path, and tabs name their keys", async () => {
+  const { all } = await open({ "openspec/changes/a#b?c/tasks.md": "- [ ] 1 x\n" }, "#tab=later", undefined, (data) => { data.items[0].id = "x:1"; });
+  all(".row")[0].click();
+  expect(all("#detail a")[0].getAttribute("href")).toContain("/a%23b%3Fc/tasks.md:1");
+  expect(all("#tabs button").map((b) => b.getAttribute("aria-keyshortcuts"))).toEqual(["0", "1", "2", "3"]);
 });

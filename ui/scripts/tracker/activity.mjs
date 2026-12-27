@@ -17,8 +17,15 @@ function keys(slug, line) {
   return { number: t.number && `${slug}\n#${t.number}`, text: `${slug}\n${text}` };
 }
 
-/** Add each tick in a patch to `done`. Newest patches go first, so the first date wins. */
-function ticks(patch, date, done) {
+const earliest = (map, key, date) => {
+  if (!map.has(key) || date < map.get(key)) map.set(key, date);
+};
+
+/**
+ * Read one patch into `git`. Newest patches go first, so the first tick seen wins.
+ * `added` is the first time a text was written open, `seen` the first time at all.
+ */
+function scan(patch, date, { done, added, seen }) {
   const open = new Set();
   const closed = [];
   let slug = null;
@@ -33,63 +40,57 @@ function ticks(patch, date, done) {
   for (const line of patch.split("\n")) {
     if (line.startsWith("diff --git ")) flush();
     else if (line.startsWith("+++ ")) slug = line.endsWith("/tasks.md") ? slugOf(line.slice(6)) : null;
-    else if (!slug) continue;
-    else if (/^-\s*- \[[ ~]\]/.test(line)) {
+    else if (slug) {
+      const box = /^([-+])\s*- \[([ xX~])\]/.exec(line);
+      if (!box) continue;
       const k = keys(slug, line.slice(1));
-      if (k.number) open.add(k.number);
-      open.add(k.text);
-    } else if (/^\+\s*- \[[xX]\]/.test(line)) closed.push(keys(slug, line.slice(1)));
+      const ticked = box[2] === "x" || box[2] === "X";
+      if (box[1] === "+") {
+        earliest(seen, k.text, date);
+        if (ticked) closed.push(k);
+        else earliest(added, k.text, date);
+      } else if (!ticked) {
+        if (k.number) open.add(k.number);
+        open.add(k.text);
+      }
+    }
   }
   flush();
 }
 
-/** `git blame --line-porcelain` to the commit time of each line, from line 1. */
-function blameTimes(out) {
-  const times = [];
-  let line = 0;
-  for (const row of out.split("\n")) {
-    const head = /^[0-9a-f]{40,64} \d+ (\d+)/.exec(row);
-    if (head) line = Number(head[1]);
-    else if (row.startsWith("committer-time ")) times[line] = new Date(Number(row.slice(15)) * 1000).toISOString();
-  }
-  return times;
-}
-
-const mtime = (root, file) => statSync(join(root, file)).mtime.toISOString();
+// Undefined when the file is gone, as it can be in the middle of a checkout.
+const mtime = (root, file) => statSync(join(root, file), { throwIfNoEntry: false })?.mtime.toISOString();
 
 // The git commands one read needs, so the sync and async readers can't differ.
-const commands = (data) => [
+const COMMANDS = [
   ["diff", ...DIFF, "HEAD", "--", TASKS], // not committed yet, so newest
   ["log", "-p", ...DIFF, "--format=%x00%cI", "--", TASKS],
-  ...[...new Set(data.items.filter((i) => !i.archived && i.status !== "done").map((i) => i.file))].map((file) => ["blame", "--line-porcelain", "--", file]),
 ];
 
-function collect(root, cmds, outputs) {
-  const done = new Map();
-  const [diff, log, ...blames] = outputs;
-  // An uncommitted tick is dated by its file's last write.
+function collect(root, [diff, log]) {
+  const git = { done: new Map(), added: new Map(), seen: new Map() };
+  // An uncommitted line is dated by its file's last write.
   for (const part of diff.split(/^(?=diff --git )/m)) {
     const file = /^\+\+\+ b\/(.*)$/m.exec(part)?.[1];
-    if (file) ticks(part, mtime(root, file), done);
+    const at = file && mtime(root, file);
+    if (at) scan(part, at, git);
   }
-  for (const part of log.split("\0").slice(1)) ticks(part, new Date(part.slice(0, part.indexOf("\n"))).toISOString(), done);
-  return { done, added: new Map(blames.map((out, n) => [cmds[n + 2].at(-1), blameTimes(out)])) };
+  for (const part of log.split("\0").slice(1)) scan(part, new Date(part.slice(0, part.indexOf("\n"))).toISOString(), git);
+  return git;
 }
 
 const argv = (root, cmd) => ["git", "-C", root, "-c", "core.quotepath=off", ...cmd];
 
-// A command that fails (no repo, an untracked file) just gives no dates.
-export function readGit(root, data) {
-  const cmds = commands(data);
-  return collect(root, cmds, cmds.map((c) => {
+// A command that fails (no repo) just gives no dates.
+export function readGit(root) {
+  return collect(root, COMMANDS.map((c) => {
     const run = Bun.spawnSync(argv(root, c), { stderr: "ignore" });
     return run.success ? run.stdout.toString() : "";
   }));
 }
 
-async function readGitAsync(root, data) {
-  const cmds = commands(data);
-  return collect(root, cmds, await Promise.all(cmds.map(async (c) => {
+async function readGitAsync(root) {
+  return collect(root, await Promise.all(COMMANDS.map(async (c) => {
     const run = Bun.spawn(argv(root, c), { stdout: "pipe", stderr: "ignore" });
     const [out, code] = await Promise.all([new Response(run.stdout).text(), run.exited]);
     return code === 0 ? out : "";
@@ -106,9 +107,9 @@ export function activityCache(root) {
   let reading = null;
   return (data) => {
     const head = Bun.spawnSync(["git", "-C", root, "rev-parse", "HEAD"], { stderr: "ignore" }).stdout.toString().trim();
-    const now = [head, ...new Set(data.items.map((i) => `${i.file} ${mtime(root, i.file)}`))].join("\n");
+    const now = [head, ...[...new Set(data.items.map((i) => i.file))].map((file) => `${file} ${mtime(root, file)}`)].join("\n");
     if (now !== key && !reading) {
-      reading = readGitAsync(root, data)
+      reading = readGitAsync(root)
         .then((read) => { git = read; key = now; })
         .catch((e) => { console.error(`tracker: could not read git: ${e.message}`); key = now; })
         .finally(() => { reading = null; });
@@ -117,27 +118,21 @@ export function activityCache(root) {
   };
 }
 
-const localDay = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-
-/** Put `doneAt`, `addedAt` and the 30-day `activity` on a snapshot. */
-export function decorate(data, git, now = new Date()) {
-  const perDay = new Map();
+/** Put `doneAt` and `addedAt` on a snapshot. */
+export function decorate(data, git) {
   for (const i of data.items) {
     i.doneAt = i.addedAt = null;
     if (!git) continue;
-    if (i.status === "done") {
-      const k = keys(slugOf(i.file), i.body.split("\n")[0]);
-      // A number that repeats in its change is not in the id, and names no one ticket.
-      i.doneAt = git.done.get(k.text) ?? (i.id === `${i.change}:${i.number}` ? git.done.get(k.number) : null) ?? null;
-      if (i.doneAt) {
-        const day = localDay(new Date(i.doneAt));
-        perDay.set(day, (perDay.get(day) ?? 0) + 1);
-      }
-    } else i.addedAt = git.added.get(i.file)?.[i.line] ?? null;
+    const k = keys(slugOf(i.file), i.body.split("\n")[0]);
+    if (i.status !== "done") {
+      i.addedAt = git.added.get(k.text) ?? null;
+      continue;
+    }
+    // A number can be reused, so its tick counts only if this text already stood then.
+    // One that repeats in its change is not in the id, and names no one ticket.
+    let byNumber = i.id === `${i.change}:${i.number}` ? git.done.get(k.number) : undefined;
+    if (byNumber < git.seen.get(k.text)) byNumber = undefined;
+    i.doneAt = git.done.get(k.text) ?? byNumber ?? null;
   }
-  data.activity = Array.from({ length: 30 }, (_, n) => {
-    const date = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29 + n));
-    return { date, done: perDay.get(date) ?? 0 };
-  });
   return data;
 }
