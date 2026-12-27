@@ -141,8 +141,13 @@ func homeFields(p string) map[string]any {
 func (s *server) convergeQuota(ctx context.Context, who caller, desired desiredState, home string, uid int64) (string, error) {
 	dataset, want, owed, err := s.quotaOwed(ctx, desired, home, uid)
 	if err != nil || !owed {
-		return "", readBeforeWrite(err) // the limit's own read: nothing of it was sent
+		return "", err
 	}
+	return s.setQuota(ctx, who, dataset, want, uid)
+}
+
+// setQuota is convergeQuota's write, for a limit quotaOwed found owed.
+func (s *server) setQuota(ctx context.Context, who caller, dataset string, want, uid int64) (string, error) {
 	if err := s.send(ctx, who, "pool.dataset.set_quota", []any{dataset, []any{map[string]any{
 		"quota_type": "USER", "id": strconv.FormatInt(uid, 10), "quota_value": want,
 	}}}, nil); err != nil {

@@ -1046,6 +1046,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		// converged.
 		ids, err := s.groupIDsFor(ctx, *c.groups)
 		if err != nil {
+			err = readBeforeWrite(err) // converge's reads come before its first write
 			return blockedOr(req.Subject, err, statusFor(err))
 		}
 		// Plus the built-in memberships, which current.Groups never listed:
@@ -1066,6 +1067,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 	// are home.go's; what is not done is said in the outcome.
 	home, err := s.decideHome(ctx, desired, current.Username, current.Home, current.UID, true)
 	if err != nil {
+		err = readBeforeWrite(err) // its stat only reads
 		return ApplyOutcome{}, statusFor(err), err
 	}
 	c.home = home
@@ -1090,9 +1092,18 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 	if !c.writes() {
 		// Nothing for user.update. The limit is its own call, and may still be
 		// owed.
-		quota, err := s.convergeQuota(ctx, who, desired, homeAfter, current.UID)
+		// The limit's read is still before any write; its set is a write of its
+		// own, answered as send answers it.
+		dataset, want, owed, err := s.quotaOwed(ctx, desired, homeAfter, current.UID)
 		if err != nil {
+			err = readBeforeWrite(err)
 			return ApplyOutcome{}, statusFor(err), err
+		}
+		quota := ""
+		if owed {
+			if quota, err = s.setQuota(ctx, who, dataset, want, current.UID); err != nil {
+				return ApplyOutcome{}, statusFor(err), err
+			}
 		}
 		if quota != "" {
 			detail := quota

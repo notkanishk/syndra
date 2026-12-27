@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -131,4 +132,136 @@ func TestADroppedQuotaReadBeforeAnyWriteIsNothingSent(t *testing.T) {
 	if r := records(t, s); len(r) != 0 {
 		t.Fatalf("nothing was written, so nothing is recorded: %+v", r)
 	}
+}
+
+// postWriteServer is charlotte on the reach fixture's home place, with her
+// limit's read on a wire that drops.
+func postWriteServer(t *testing.T, users string, refuse map[string]string) (*server, *mutatingRPC) {
+	t.Helper()
+	fake := reachFake()
+	fake.users, fake.refuse = users, refuse
+	m := &mutatingRPC{fakeRPC: *fake, folders: []string{kitHomeRoot}}
+	s := testServer(t, &m.fakeRPC)
+	s.nas = newNAS(func() (rpc, error) { return m, nil }, []string{"25.04"})
+	s.nas.version, s.nas.probed = "25.04.2", true
+	s.nas.selfName, s.nas.selfUID = "syndra", 3001
+	if err := s.store.PutBinding(Binding{SubjectID: "sub-1", Username: "charlotte", UID: 3051, UIDKind: uidKindAccount}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.PutSetting(settingHomeRoot, Setting{Value: kitHomeRoot}); err != nil {
+		t.Fatal(err)
+	}
+	watched(t, s, dropsOn{rpc: m, method: "pool.dataset.get_quota", wire: droppingNAS(t)})
+	s.nas.callWithin = time.Second // the real timeout path: Call waits its whole bound, then core.ping
+	return s, m
+}
+
+// A limit that fails after a write keeps its raw cause in the applied
+// outcome's detail: the write before it was sent, so "nothing was sent" would
+// be false there. Both writes that come before a limit: an update and a create.
+func TestALimitFailureAfterAWriteNeverSaysNothingWasSent(t *testing.T) {
+	for _, tc := range []struct{ write, users, body string }{
+		{"user.update", `[{"username":"charlotte","id":11,"uid":3051,"locked":true,"smb":true,"groups":[51],"home":"` + kitHomeRoot + `/charlotte"}]`,
+			`{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"enabled":true,"home":["true"],"home_quota":["10737418240"]}}`},
+		{"user.create", `[]`,
+			`{"call_id":"c1","subject":"sub-9","email":"zoe@example.org","desired":{"enabled":true,"home":["true"],"home_quota":["10737418240"]}}`},
+	} {
+		t.Run(tc.write, func(t *testing.T) {
+			s, m := postWriteServer(t, tc.users, noSuchPath)
+			rr := postApply(t, s, tc.body)
+			if rr.Code != http.StatusOK || !slices.Contains(m.calls, tc.write) {
+				t.Fatalf("want the %s, then the limit's failed read, got %d %v %s", tc.write, rr.Code, m.calls, rr.Body.String())
+			}
+			out := decodeOutcome(t, rr)
+			if !strings.Contains(out.Detail, "could not be set yet") || strings.Contains(out.Detail, "nothing was sent") {
+				t.Fatalf("the limit's failure after a write keeps its raw cause, got %q", out.Detail)
+			}
+		})
+	}
+}
+
+// dropsNth drops only the nth call of method (and the ping that asks about it).
+type dropsNth struct {
+	rpc
+	method string
+	n      int
+	seen   *int
+	wire   rpc
+}
+
+func (d dropsNth) Call(method string, timeout int64, params any) (json.RawMessage, error) {
+	if method == d.method {
+		*d.seen++
+		if *d.seen == d.n {
+			return d.wire.Call(method, timeout, params)
+		}
+	}
+	if method == "core.ping" && *d.seen >= d.n {
+		return d.wire.Call(method, timeout, params)
+	}
+	return d.rpc.Call(method, timeout, params)
+}
+
+// Every read converge makes before its first write is answered as a read
+// before a write: a dropped one is TARGET_UNREACHABLE, nothing was sent, and no
+// write follows. The home folder's stat, and the group table groupIDsFor reads.
+func TestAReadDroppedBeforeConvergesFirstWriteIsNothingSent(t *testing.T) {
+	for _, tc := range []struct {
+		read  string
+		users string
+		body  string
+	}{
+		{"filesystem.stat", `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],"home":""}]`,
+			`{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"home":["true"]}}`},
+		{"group.query", `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[],"home":""}]`,
+			`{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"group":["lab_makers"]}}`},
+	} {
+		t.Run(tc.read, func(t *testing.T) {
+			s, m := homeServer(t, tc.users, nil, nil)
+			var seen int
+			// The last read of its kind before the write: the first ones are locate's.
+			n := 1
+			if tc.read == "group.query" {
+				n = groupReadsBeforeConverge(t, tc.users, tc.body)
+			}
+			watched(t, s, dropsNth{rpc: m, method: tc.read, n: n, seen: &seen, wire: droppingNAS(t)})
+			s.nas.callWithin = time.Second
+			rr := postApply(t, s, tc.body)
+			if problemCode(t, rr) != CodeTargetUnreachable || !strings.Contains(rr.Body.String(), "nothing was sent") {
+				t.Fatalf("want TARGET_UNREACHABLE, nothing was sent; got %d %s (calls %v)", rr.Code, rr.Body.String(), m.calls)
+			}
+			if seen < n {
+				t.Fatalf("the %s under test was never made: %v", tc.read, m.calls)
+			}
+			for _, c := range m.calls {
+				if c == "user.update" || c == "pool.dataset.set_quota" {
+					t.Fatalf("no write may follow the failed read, saw %v", m.calls)
+				}
+			}
+			if r := records(t, s); len(r) != 0 {
+				t.Fatalf("nothing was written, so nothing is recorded: %+v", r)
+			}
+		})
+	}
+}
+
+// groupReadsBeforeConverge counts the group table reads an undisturbed apply
+// makes up to its update: the last of them is groupIDsFor's.
+func groupReadsBeforeConverge(t *testing.T, users, body string) int {
+	t.Helper()
+	s, m := homeServer(t, users, nil, nil)
+	if rr := postApply(t, s, body); rr.Code != http.StatusOK {
+		t.Fatalf("the undisturbed apply: %d %s", rr.Code, rr.Body.String())
+	}
+	n := 0
+	for _, c := range m.calls {
+		if c == "user.update" {
+			return n
+		}
+		if c == "group.query" {
+			n++
+		}
+	}
+	t.Fatalf("the undisturbed apply made no update: %v", m.calls)
+	return 0
 }
