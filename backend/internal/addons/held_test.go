@@ -102,6 +102,28 @@ func TestHeldTargetsIsOnlyTheSystemsHeldUnreachable(t *testing.T) {
 	}
 }
 
+// A version hold is not an outage (owner, Q13, 27 Dec 2026): the add-on
+// answers and holds the send on purpose, so the system's queued revocations
+// escalate past their age limit like any other. Only held unreachable is
+// exempt.
+func TestAVersionHoldIsNotExemptFromEscalation(t *testing.T) {
+	recorder(t, http.StatusOK)
+	m := monitor
+	monitor = newHealthMonitor()
+	t.Cleanup(func() { monitor = m })
+	h := probeOK
+	h.VersionCheck = VersionCheck{State: "changed", Functions: []VersionFunction{
+		{Name: "user.update", Effect: "write", Verdict: "changed", Holds: []string{"apply"}},
+	}}
+	monitor.observe("truenas", h, timeNow().UTC())
+	if st := HealthOf("truenas"); !st.HoldsApply {
+		t.Fatalf("the probe holds apply: %+v", st)
+	}
+	if got := HeldTargets(); len(got) != 0 {
+		t.Fatalf("a version-held system escalates: held = %v", got)
+	}
+}
+
 // Syndra's own database failing before the record is Syndra's fault, not an
 // unreachable add-on: ErrOwnFault, never a NotLandedError that says "check
 // its container".

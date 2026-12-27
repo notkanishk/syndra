@@ -140,10 +140,12 @@ func Unread(r CallResponse) Why {
 	case r.Code == codeTargetBusy:
 		return Why{Reason: ReasonBusy, Detail: problemDetail(r.Body), RetryAfter: max(1, r.RetryAfter)}
 	case r.Code == codeTargetUnreachable, r.Code == codeNoCurrentRead, r.Code == codeTargetUnreadable:
-		// Before 429: TARGET_UNREADABLE may come as one, and it is the app.
+		// TARGET_UNREADABLE may come as a 429, and it is the app.
 		return Why{Reason: ReasonAppUnreachable, Detail: problemDetail(r.Body), RetryAfter: r.RetryAfter,
 			Unusable: r.Code != codeTargetUnreachable}
-	case r.Code == codeFreshReadCooldown, r.Status == 429:
+	case r.Code == CodeFreshReadCooldown:
+		// The code, not the status: any other 429 is an ordinary failure, never
+		// a countdown (owner, 27 Dec 2026).
 		return Why{Reason: ReasonCooldown, RetryAfter: max(1, r.RetryAfter)}
 	case r.Code != "":
 		// Any other registered code is the add-on explaining itself, whatever
