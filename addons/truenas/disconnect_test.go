@@ -80,6 +80,7 @@ func TestAWriteWhoseConnectionDropsIsUnknownNeverNotSent(t *testing.T) {
 			s.nas.callWithin = time.Second // the real timeout path: Call waits its whole bound, then core.ping
 			return s, postApply(t, s, createBody)
 		}},
+		// The limit as the apply's only write: nothing for user.update (converge's !c.writes()).
 		{"pool.dataset.set_quota", func(t *testing.T, wire rpc) (*server, *httptest.ResponseRecorder) {
 			s, m := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],"home":"`+homePlace+`/charlotte"}]`,
 				map[string]string{"pool.dataset.get_quota": `[]`}, nil)
@@ -110,6 +111,9 @@ func TestAWriteWhoseConnectionDropsIsUnknownNeverNotSent(t *testing.T) {
 			if !seen {
 				t.Fatalf("no result recorded for %s: %+v", tc.write, records(t, s))
 			}
+			if tc.write == "pool.dataset.set_quota" && slices.ContainsFunc(records(t, s), func(r Record) bool { return r.Write == "user.update" }) {
+				t.Fatalf("the limit's row must skip user.update: %+v", records(t, s))
+			}
 		})
 	}
 }
@@ -134,8 +138,7 @@ func TestADroppedQuotaReadBeforeAnyWriteIsNothingSent(t *testing.T) {
 	}
 }
 
-// postWriteServer is charlotte on the reach fixture's home place, with her
-// limit's read on a wire that drops.
+// postWriteServer is charlotte on the reach fixture's home place.
 func postWriteServer(t *testing.T, users string, refuse map[string]string) (*server, *mutatingRPC) {
 	t.Helper()
 	fake := reachFake()
@@ -151,32 +154,60 @@ func postWriteServer(t *testing.T, users string, refuse map[string]string) (*ser
 	if err := s.store.PutSetting(settingHomeRoot, Setting{Value: kitHomeRoot}); err != nil {
 		t.Fatal(err)
 	}
-	watched(t, s, dropsOn{rpc: m, method: "pool.dataset.get_quota", wire: droppingNAS(t)})
-	s.nas.callWithin = time.Second // the real timeout path: Call waits its whole bound, then core.ping
 	return s, m
 }
 
-// A limit that fails after a write keeps its raw cause in the applied
-// outcome's detail: the write before it was sent, so "nothing was sent" would
-// be false there. Both writes that come before a limit: an update and a create.
+// A limit that fails after a write keeps its cause in the applied outcome's
+// detail, never "nothing was sent": the write before it was sent, and the
+// words would read as if the change was not made. Both writes that come
+// before a limit (an update and a create), and every way the limit can fail:
+// its read dropped on the wire, no session (the circuit open), and the
+// reconnect cooldown, the last two of which send nothing.
 func TestALimitFailureAfterAWriteNeverSaysNothingWasSent(t *testing.T) {
+	// after runs cause once the write's own read back is done: the limit's
+	// read is the next call.
+	after := func(cause func(*NAS)) func(*testing.T, *server, *mutatingRPC, string) {
+		return func(_ *testing.T, s *server, m *mutatingRPC, write string) {
+			m.after = map[string]func(){"group.query": func() {
+				if slices.Contains(m.calls, write) {
+					s.nas.mu.Lock()
+					defer s.nas.mu.Unlock()
+					cause(s.nas)
+				}
+			}}
+		}
+	}
+	causes := []struct {
+		name string
+		rig  func(*testing.T, *server, *mutatingRPC, string)
+	}{
+		{"dropped", func(t *testing.T, s *server, m *mutatingRPC, _ string) {
+			watched(t, s, dropsOn{rpc: m, method: "pool.dataset.get_quota", wire: droppingNAS(t)})
+			s.nas.callWithin = time.Second // the real timeout path: Call waits its whole bound, then core.ping
+		}},
+		{"no session", after(func(n *NAS) { n.client, n.openUntil = nil, n.now().Add(time.Hour) })},
+		{"cooldown", after(func(n *NAS) { n.client, n.lastTry = nil, n.now() })},
+	}
 	for _, tc := range []struct{ write, users, body string }{
 		{"user.update", `[{"username":"charlotte","id":11,"uid":3051,"locked":true,"smb":true,"groups":[51],"home":"` + kitHomeRoot + `/charlotte"}]`,
 			`{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"enabled":true,"home":["true"],"home_quota":["10737418240"]}}`},
 		{"user.create", `[]`,
 			`{"call_id":"c1","subject":"sub-9","email":"zoe@example.org","desired":{"enabled":true,"home":["true"],"home_quota":["10737418240"]}}`},
 	} {
-		t.Run(tc.write, func(t *testing.T) {
-			s, m := postWriteServer(t, tc.users, noSuchPath)
-			rr := postApply(t, s, tc.body)
-			if rr.Code != http.StatusOK || !slices.Contains(m.calls, tc.write) {
-				t.Fatalf("want the %s, then the limit's failed read, got %d %v %s", tc.write, rr.Code, m.calls, rr.Body.String())
-			}
-			out := decodeOutcome(t, rr)
-			if !strings.Contains(out.Detail, "could not be set yet") || strings.Contains(out.Detail, "nothing was sent") {
-				t.Fatalf("the limit's failure after a write keeps its raw cause, got %q", out.Detail)
-			}
-		})
+		for _, cause := range causes {
+			t.Run(tc.write+", "+cause.name, func(t *testing.T) {
+				s, m := postWriteServer(t, tc.users, noSuchPath)
+				cause.rig(t, s, m, tc.write)
+				rr := postApply(t, s, tc.body)
+				if rr.Code != http.StatusOK || !slices.Contains(m.calls, tc.write) {
+					t.Fatalf("want the %s, then the limit's failed read, got %d %v %s", tc.write, rr.Code, m.calls, rr.Body.String())
+				}
+				out := decodeOutcome(t, rr)
+				if !strings.Contains(out.Detail, "could not be set yet") || strings.Contains(out.Detail, "nothing was sent") {
+					t.Fatalf("the limit's failure after a write never says nothing was sent, got %q", out.Detail)
+				}
+			})
+		}
 	}
 }
 
@@ -264,4 +295,55 @@ func groupReadsBeforeConverge(t *testing.T, users, body string) int {
 	}
 	t.Fatalf("the undisturbed apply made no update: %v", m.calls)
 	return 0
+}
+
+// Every read a create or an adoption makes before its first NAS write is a
+// read before a write: a dropped one is TARGET_UNREACHABLE, nothing was sent,
+// no account is written and nothing is bound. The adoption's group table
+// (before its binding); the create's group table (groupIDsFor), its highest
+// uid and gid (nextIdentity), and its home folder's stat after a personal
+// group it adopted rather than made.
+func TestAReadDroppedBeforeACreateOrAdoptionIsNothingSent(t *testing.T) {
+	createBody := `{"call_id":"c1","subject":"sub-9","email":"zoe@example.org","desired":{"group":["lab_makers"],"enabled":true}}`
+	create := func(t *testing.T) (*server, *mutatingRPC) { return applyServer(t, `[]`) }
+	for _, tc := range []struct {
+		name, read    string
+		n             int
+		subject, body string
+		rig           func(t *testing.T) (*server, *mutatingRPC)
+	}{
+		{"adoption, its groups", "group.query", 3, "sub-1", applyCall("c1"), func(t *testing.T) (*server, *mutatingRPC) {
+			s, m := applyServer(t, `[{"username":"charlotte","id":19,"uid":200001,"locked":false,"smb":false,"password_disabled":true,"groups":[]}]`)
+			logWrite(t, s, "sub-1", "user.create", "200001", outcomeUnknown)
+			return s, m
+		}},
+		{"create, its groups", "group.query", 1, "sub-9", createBody, create},
+		{"create, its highest uid", "user.query", 3, "sub-9", createBody, create},
+		{"create, its highest gid", "group.query", 2, "sub-9", createBody, create},
+		{"create, its home after an adopted group", "filesystem.stat", 1, "sub-9",
+			`{"call_id":"c1","subject":"sub-9","email":"zoe@example.org","desired":{"enabled":true,"home":["true"]}}`,
+			func(t *testing.T) (*server, *mutatingRPC) {
+				s, m := homeServer(t, `[]`, nil, noSuchPath)
+				m.refuseGroupCreate = true
+				m.fakeRPC.groups = `[{"id":93,"gid":250000,"group":"zoe","builtin":false,"users":[]}]`
+				return s, m
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, m := tc.rig(t)
+			var seen int
+			watched(t, s, dropsNth{rpc: m, method: tc.read, n: tc.n, seen: &seen, wire: droppingNAS(t)})
+			s.nas.callWithin = time.Second
+			rr := postApply(t, s, tc.body)
+			if problemCode(t, rr) != CodeTargetUnreachable || !strings.Contains(rr.Body.String(), "nothing was sent") {
+				t.Fatalf("want TARGET_UNREACHABLE, nothing was sent; got %d %s (calls %v)", rr.Code, rr.Body.String(), m.calls)
+			}
+			if seen < tc.n || slices.Contains(m.calls, "user.create") || len(m.updates) != 0 {
+				t.Fatalf("want the %s dropped and no account write after it, calls %v", tc.read, m.calls)
+			}
+			if _, bound, _ := s.store.GetBinding(tc.subject); bound {
+				t.Fatal("nothing may be bound")
+			}
+		})
+	}
 }
