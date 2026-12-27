@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"maps"
 	"testing"
 )
 
@@ -73,6 +74,62 @@ func TestGetQuotaInAnyOtherShapeIsAReadError(t *testing.T) {
 			}
 			if u := (*unexpectedReply)(nil); !errors.As(err, &u) && !errors.Is(err, errNoAnswer) {
 				t.Errorf("err = %v, want the strict decode's refusal", err)
+			}
+		})
+	}
+}
+
+// quota_cb (plugins/pool_/dataset_quota.py) sets a row's used_bytes and quota
+// only from the ZFS userspace entry that exists, so either, or both, is absent
+// (obj_used and obj_quota likewise; neither is read here). Absent is ZFS's
+// zero: nothing saved, no limit.
+func TestGetQuotaRowsMissingWhatZFSDoesNotReport(t *testing.T) {
+	for name, tc := range map[string]struct {
+		row  string
+		want PlaceUsage
+		owed bool // against the 50 GiB the roles want
+	}{
+		"quota, no used_bytes": {`{"id":3001,"quota":53687091200}`, PlaceUsage{QuotaBytes: 53687091200}, false},
+		"used_bytes, no quota": {`{"id":3001,"used_bytes":10,"obj_used":2}`, PlaceUsage{UsedBytes: 10}, true},
+		"neither":              {`{"id":3001,"obj_used":2}`, PlaceUsage{}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			table, owed, err := getQuota27(t, `[`+tc.row+`]`)
+			if got, ok := table[3001]; !ok || got != tc.want {
+				t.Errorf("usage table = %+v, want %+v for 3001", table, tc.want)
+			}
+			if err != nil || owed != tc.owed {
+				t.Errorf("owed=%v err=%v, want owed=%v", owed, err, tc.owed)
+			}
+		})
+	}
+}
+
+func TestGetQuotaOneShortRowDoesNotLoseTheTable(t *testing.T) {
+	table, _, err := getQuota27(t, `[`+quotaRow27+`,{"id":3002,"quota":7},{"id":3003,"used_bytes":9},{"id":3004}]`)
+	want := map[int64]PlaceUsage{
+		3001: {UsedBytes: 10, QuotaBytes: 53687091200},
+		3002: {QuotaBytes: 7},
+		3003: {UsedBytes: 9},
+		3004: {},
+	}
+	if err != nil || !maps.Equal(table, want) {
+		t.Errorf("usage table = %+v err=%v, want %+v", table, err, want)
+	}
+}
+
+// Only absence gets ZFS's zero: a field that is there must be a number.
+func TestGetQuotaPresentButNotANumberIsAReadError(t *testing.T) {
+	for _, row := range []string{
+		`{"id":3001,"used_bytes":null}`,
+		`{"id":3001,"used_bytes":"10"}`,
+		`{"id":3001,"used_bytes":10,"quota":null}`,
+		`{"id":3001,"used_bytes":10,"quota":"0"}`,
+	} {
+		t.Run(row, func(t *testing.T) {
+			table, owed, err := getQuota27(t, `[`+quotaRow27+`,`+row+`]`)
+			if u := (*unexpectedReply)(nil); table != nil || owed || !errors.As(err, &u) {
+				t.Errorf("table=%+v owed=%v err=%v, want the strict decode's refusal", table, owed, err)
 			}
 		})
 	}
