@@ -1,6 +1,6 @@
 import react from "@vitejs/plugin-react";
 import { resolve } from "path";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 // Tests run in one stated zone (test config; the product writes none and takes
 // TZ from the backend), whatever the machine's: a fixture written as `new Date(2026, 9, 2)` is then
@@ -23,6 +23,8 @@ export default defineConfig({
     },
   },
   test: {
+    // The tracker's tests are Bun's (`bun test`, chained in the test script).
+    exclude: [...configDefaults.exclude, "scripts/tracker/**"],
     environment: "node",
     // jsdom defaults to `about:blank`, which is an opaque origin, and an
     // opaque origin has no usable storage — `localStorage.setItem` is not a

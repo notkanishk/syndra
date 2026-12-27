@@ -10,9 +10,9 @@ Finding IDs reference `AUDIT.md` → "Addendum — July 2026 Full Audit".
 - [x] SC5 — webhook dedup key = `aggregateID:eventType:sequence`; test: redelivery with fresh signature header dedupes, no re-dispatch
 - [x] SC8 — bind `requester_id` to principal for non-operators; test: spoofed requester overridden
 - [x] SC9 — `request<T>` 401 → redirect to `/login`
-- [ ] SC2 — sync: add `ErrorNetwork` to `IsConnectionError` (deferred — sync excluded; TOP PRIORITY on resume)
-- [ ] SC6 — sync: per-UID worker routing (deferred)
-- [ ] SC7 — sync: fresh bounded context for drain-time backend calls (deferred)
+- [ ] SC2 **Count network errors as connection errors in sync.** — sync: add `ErrorNetwork` to `IsConnectionError` (deferred — sync excluded; TOP PRIORITY on resume)
+- [ ] SC6 **Route sync work to per-UID workers.** — sync: per-UID worker routing (deferred)
+- [ ] SC7 **Give drain-time backend calls a fresh context.** — sync: fresh bounded context for drain-time backend calls (deferred)
 
 ## Over-engineering
 
@@ -27,8 +27,8 @@ Finding IDs reference `AUDIT.md` → "Addendum — July 2026 Full Audit".
 - [x] OE12 — remove no-op resolver `prefetch` + its single call site
 - [x] OE10 — sync: drop 9 decode-only `ProvisioningIntent` fields (pulled forward out of the sync deferral — decode shape only, no LDAP behavior)
 - [x] OE11 — sync: `GetShadowCredentialHash` returns hash only; `ShadowCredentialHash.Algorithm` dropped; interface, mock, and both client tests updated
-- [ ] OE7 / OE13 / OE14 — sync module cleanups (still deferred with sync)
-- [ ] OE15 — golang-migrate swap (deliberately declined: dirty-state guard worth the dep)
+- [ ] OE7 **Clean up the sync modules.** / OE13 / OE14 — sync module cleanups (still deferred with sync)
+- [ ] OE15 **Keep golang-migrate for its dirty-state guard.** — golang-migrate swap (deliberately declined: dirty-state guard worth the dep)
 
 ## Over-engineering — 2026-07-29 re-audit (OE16–OE22)
 
@@ -38,7 +38,7 @@ Finding IDs reference `AUDIT.md` → "Addendum — July 2026 Full Audit".
 - [x] OE19 — delete dead `db.InsertExclusion`
 - [x] OE20 — delete dead `db.RemoveBundleFromUser`
 - [x] OE22 — remove empty `backend/pkg/` directory
-- [ ] OE21 — `sortedKeys` → `slices.Sorted(maps.Keys(…))` (declined: nil-vs-`[]` would change `role_keys` JSON on a zero-role Zitadel grant)
+- [ ] OE21 **Keep `sortedKeys` so `role_keys` JSON stays unchanged.** — `sortedKeys` → `slices.Sorted(maps.Keys(…))` (declined: nil-vs-`[]` would change `role_keys` JSON on a zero-role Zitadel grant)
 
 ## Verification — 2026-07-29 re-audit
 

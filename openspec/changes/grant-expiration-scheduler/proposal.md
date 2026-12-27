@@ -1,3 +1,5 @@
+# Expired grants are removed, not just hidden
+
 ## Why
 
 Syndra's `direct_role_grants.expires_at` can be set (e.g. semester-bound access), but nothing enforces expiry. Expired grants silently persist: rows stay in the DB, LLDAP group memberships remain, and any Zitadel derived grants that the direct grant produced linger. There is no audit trail recording the lapse.

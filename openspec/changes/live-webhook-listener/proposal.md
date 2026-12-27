@@ -1,3 +1,5 @@
+# Act on each Zitadel event for what it is
+
 ## Why
 
 The webhook handler processed all events identically — no event type discrimination, no grant revocation flow, no event persistence for deduplication, and no user deactivation handling. When a role was revoked in Zitadel, Syndra couldn't cascade that revocation through mapping rules. Duplicate webhook deliveries were processed multiple times. Event history was invisible to operators.

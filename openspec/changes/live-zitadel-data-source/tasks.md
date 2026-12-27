@@ -35,7 +35,7 @@
 - [x] 5.6 `TestZitadelSource_InvalidateProject_DropsOnlyTargeted` — `InvalidateProject("p1")` drops `project_roles:p1`, `projects`, and `applications`; next `Projects()` re-fetches.
 - [x] 5.7 `TestZitadelSource_Users_UpstreamErrorSurfaces` — upstream error wrapped and surfaced; no silent fallback.
 - [x] 5.8 `TestZitadelSource_FindUser_FallsBackToGetUser` — list-cache miss triggers direct `GetUser` call.
-- [ ] 5.9 Seed-mode selection tests deferred — covered indirectly by `directory.Default.Tag()` behavior and env-var smoke.
+- [ ] 5.9 **Add the deferred seed-mode selection tests.** Seed-mode selection tests deferred — covered indirectly by `directory.Default.Tag()` behavior and env-var smoke.
 
 ## 6. OpenSpec deltas
 
@@ -49,6 +49,6 @@
 - [x] 7.1 `go vet ./... && go build ./...` in `backend/` — clean.
 - [x] 7.2 `go test ./...` in `backend/` — 253 tests pass (10 new in `internal/directory/`; existing suite unchanged because tests run in demo mode, which is the default when `zitadel.MgmtClient` is nil).
 - [x] 7.3 Frontend: `bun run test && bun run lint` in `ui/` — 6 tests pass, no lint errors.
-- [ ] 7.4 Manual smoke on the operator's configured Zitadel: confirm `[DIRECTORY] Source=zitadel` log line at startup; load `/users`, `/projects`, `/bundles`, `/applications` and verify real Zitadel entities appear instead of Rey/Bianca/Laser-Lab.
-- [ ] 7.5 Demo mode regression: unset `ZITADEL_MACHINE_KEY_PATH`, restart → `[DIRECTORY] Source=demo` log, UI unchanged.
-- [ ] 7.6 `mcp__codebase-memory-mcp__detect_changes` + reindex the new `internal/directory/` package.
+- [ ] 7.4 **Smoke test live directory data on real Zitadel.** Manual smoke on the operator's configured Zitadel: confirm `[DIRECTORY] Source=zitadel` log line at startup; load `/users`, `/projects`, `/bundles`, `/applications` and verify real Zitadel entities appear instead of Rey/Bianca/Laser-Lab.
+- [ ] 7.5 **Check demo mode still works without a key.** Demo mode regression: unset `ZITADEL_MACHINE_KEY_PATH`, restart → `[DIRECTORY] Source=demo` log, UI unchanged.
+- [ ] 7.6 **Re-index the new directory package.** `mcp__codebase-memory-mcp__detect_changes` + reindex the new `internal/directory/` package.

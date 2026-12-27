@@ -33,26 +33,26 @@ Contract: `design.md`. Tags per `docs/agents/triage-labels.md`.
 - [x] 4.9 Drop `app_claim_overrides` once every environment has been seeded (check that `app_claim_shape_versions` has a version 1 for each app)
   - Checked 5 Nov 2026, NOT done: nothing writes the table, but `ListAppClaimOverrides` (db/claim_profiles.go) is read by `seedApp` (services/claim_shape.go), which runs at start and hourly. Remove that reader, then drop with a guard refusing while an override's app has no shape version. See NEXT.md 0c.
   - Done 5 Nov 2026 in `rules-on-the-pipeline`. Production had 0 rows (verified read-only). `seedApp`'s fold and `ListAppClaimOverrides` are removed. Migration 000078 drops the table and refuses while it has any row, a stricter guard than the one proposed above (`TestMigration000078_RefusalsAgainstTheSchema`, case "an override row").
-- [ ] 4.10 [ready-for-human] Run `TestClaimShapeVersions_Live` against a `_test` database (it is skipped without `SYNDRA_TEST_DATABASE_URL`)
+- [ ] 4.10 [ready-for-human] **Run the claim shape test against a test database.** Run `TestClaimShapeVersions_Live` against a `_test` database (it is skipped without `SYNDRA_TEST_DATABASE_URL`)
 
 ## 5. The seed
 - [x] 5.1 Lazy, because apps live in Zitadel: at start, hourly, and on reading an app. It covers apps Zitadel created before the cutoff, with no shape yet, and gives them a Custom shape reproducing Actions v1, as version 1 "As Actions v1 sent it"
 - [x] 5.2 An old `app_claim_overrides` row is folded into that app's seed
-- [ ] 5.3 [ready-for-human] Before turning Actions v1 off, check that it and the v2 seed don't both write `groups` and `custom_claims` into one token in a way Zitadel refuses (both run until v1 is removed)
+- [ ] 5.3 [ready-for-human] **Check v1 and v2 claims don't clash.** Before turning Actions v1 off, check that it and the v2 seed don't both write `groups` and `custom_claims` into one token in a way Zitadel refuses (both run until v1 is removed)
 
 ## 6. Debug mode
 - [x] 6.1 `internal/claimdebug`: one account per app, 15 minutes enforced server-side, a ring of 200 per app kept 1 hour, in memory; filtered before anything is held; a non-blocking capture after the response
 - [x] 6.2 PUT (on, or switch keeping the end), DELETE and GET `…/debug`; GET `…/debug/sign-ins?after=`
 - [x] 6.3 Audit: started, switched, ended (by hand or "system")
-- [ ] 6.4 [needs-triage] More than one API replica splits captures: pin debug mode to one replica, or move it to Redis, if the API is scaled out
+- [ ] 6.4 [needs-triage] **Keep debug captures whole across API replicas.** More than one API replica splits captures: pin debug mode to one replica, or move it to Redis, if the API is scaled out
 
 ## 7. Not in this slice
 - [x] 7.1 UI slice: the claims part per A-14 on this API (§8 below)
 - [x] 7.2a Test people, rescoped (owner, 5 Nov: "pick any person and see exactly what their token would carry"): the preview's person picker already does it (`ClaimPreview`, A to Z, service accounts apart) through the one shaper, so no saved list and no `test-people` endpoints. What was missing was parity at the door: the preview shaped a token for someone Zitadel lists no project for, where the door answers `no_grants` and nothing. `explain` now applies the same gate (`zitadelLists`: an observed grant in the project, roles or none) and check 5 says so (`unlisted`). The property test now runs the door (`Door.Answer` on a decoded payload, 1,600 cases, ~270 with no project listed), not `Plane.Answer`
-- [ ] 7.2b [needs-triage] "What the app reads" (A-11 §6), and a saved test-people list only if the picker proves short
-- [ ] 7.3 [needs-info] Which Supabase provider the deployment uses (research unverified)
+- [ ] 7.2b [needs-triage] **Add "What the app reads" and saved test people.** "What the app reads" (A-11 §6), and a saved test-people list only if the picker proves short
+- [ ] 7.3 [needs-info] **Find which Supabase provider the deployment uses.** Which Supabase provider the deployment uses (research unverified)
 - [x] 7.4a The page says it when Zitadel doesn't send `application.client_id`: the newest call per step across every app (`claim_delivery_last`, `ClientID == "-"`, within a day) is the instance's answer, since Zitadel's version decides it (`clientIDMissing`). An app with its own shape whose steps are affected gets an amber check 4: "Zitadel doesn't say which app is signing in, so {app} gets {project}'s default, not this shape", and the fix (Zitadel 4.0 or later)
-- [ ] 7.4b [ready-for-human] Confirm on prod: the code path is in place, but whether prod sends the field is UNVERIFIED here (no prod read). Open any app's claims page after a sign-in: check 4 turns amber if it doesn't
+- [ ] 7.4b [ready-for-human] **Confirm production Zitadel sends `application.client_id`.** Confirm on prod: the code path is in place, but whether prod sends the field is UNVERIFIED here (no prod read). Open any app's claims page after a sign-in: check 4 turns amber if it doesn't
 - [x] 7.5 The live check (owner, 5 Nov): the preview response carries `live`, per person, their newest sign-in debug mode captured for the app against the saved shape's preview (`services.CompareServed`: the same `Envelope`, nothing where the shape doesn't land at that step, values compared as JSON, the claims' order kept). The preview says "carried exactly this", or "something different" with what was sent; with nothing seen, how to see one. Debug captures only: the correlator's relayed calls (`claims:calls:*`) carry outcomes, not payloads
 - [x] 7.6 The project-not-listed notice (`listingNotice`), under the header: the project's roles aren't asserted and no call was served in a day (so the app asks for no role scopes either), or the newest call was refused as cross-project (ADR-002: the extra `…:aud` scope)
 
@@ -67,7 +67,7 @@ Contract: `design.md`. Tags per `docs/agents/triage-labels.md`.
 - [x] 8.8 Debug mode: one account at a time (you by default, or someone else by search), the 15-minute end shown and enforced by the server, the live list whose new rows wait while the pointer, focus or an opened sign-in is in it, one sign-in opened in place (request, answer, checks, labelled rebuild, no signatures), the ended state
 - [x] 8.9 Apps index: the Claims column (real key, where it lands, amber "Doesn't reach it"), the sub-line naming the template or default, one warn line above the table. Backend: `GET /applications` gains `claims` per app (`attachClaimLines`); its verdict is check 1's last answer, never a fresh Zitadel call per app
 - [x] 8.10 The project default moves to the project's page (`ProjectClaimDefault`), with the apps it reaches
-- [ ] 8.11 [needs-triage] "Last on 2 Nov, for 15 minutes, by …" on the off row (needs the last session kept past its hour). Test people in the preview: done by 7.2a; the debug sheet's "Someone else" already picks any person
+- [ ] 8.11 [needs-triage] **Show who last turned debug mode on.** "Last on 2 Nov, for 15 minutes, by …" on the off row (needs the last session kept past its hour). Test people in the preview: done by 7.2a; the debug sheet's "Someone else" already picks any person
 
 ## 9. The page, calm by default (A-15, 3 Nov; Q-15 after the owner saw A-14 live)
 Layout only: every A-14 behaviour and the API stand (no API change).
@@ -79,7 +79,7 @@ Layout only: every A-14 behaviour and the API stand (no API change).
 - [x] 9.6 The preview: "Preview for [person]" title line with Checked and Check again at its end (you first in the picker); one verdict line (`verdictOf`, crossfading in its seat) with Show/Hide the checks; the trail unfolds on demand (whole) or by itself on a fail or warn (compact); the token sits under the trail, with one faint line (Zitadel adds…, the draft's one difference, or what the app misses on failure) and Copy preview in a right seat. Check 5 reads "Syndra answers with `…`, below." (", but only for userinfo." on failure; "would answer" on a draft)
 - [x] 9.7 One tools card: Sign-ins (30 bars, 178×20, the count), Debug mode (StatusSeat "Off" and its note; on and ended as built, live list inside the card), History (the version in use in one line; Show all N unfolds the table from two versions)
 - [x] 9.8 Tests: Basic has no claim rows; the fold is closed in Advanced and opens itself on a blocked row; checks collapse when all pass, open compact on a failure; Save only after the first edit; history shows one version until there are two; summary words, fold note and verdict phrases (`lib/__tests__/claims.test.ts`)
-- [ ] 9.9 [needs-info] Loading draws the summary's seat as two Skeleton lines: the page still loads as one card skeleton, since the summary has nothing to stand on before the shape is read
+- [ ] 9.9 [needs-info] **Draw the summary's loading seat as two skeletons.** Loading draws the summary's seat as two Skeleton lines: the page still loads as one card skeleton, since the summary has nothing to stand on before the shape is read
 - [x] 9.10 The fold's name: moot. A-16 removes the Claim rows fold; each line opens its own editor
 
 ## 10. The claims editor, simple for the common case (A-16, 4 Nov; Q-16 after the owner used A-15 on prod)
@@ -93,6 +93,6 @@ The owner accepted every recommendation. Every A-14/A-15 behaviour and the API s
 - [x] 10.7 The token in the list's order (Q2): `claims.Shape` sorts a copy of the rows (`ordered`), so the Actions v2 answer and every preview share it; `CanaryExpected` follows
 - [x] 10.8 Controls (Q3; `one-control-surface.test.ts` "keeps ghost for the quieter half of a pair", pinned on `components/apps/`): See the template, Copy another app's shape, Show the checks, Show all N, See the whole template, Change roles and Add a claim are outline sm; Remove is danger sm; Discard the draft stays ghost beside Save. `Input`/`Select` gain `dense` (`DENSE_FIELD`: 34px with a mouse, the 44px floor below desktop); `RoleWordsTable` gains `dense` (one line a role, 190px name seat, 70px Included seat). Lands in is a settings row after Add a claim, its ID token option's `title` carrying A-15's sentence (`ID_TOKEN_TITLE`); the template line and its two buttons sit at the card's foot
 - [x] 10.9 Tests: roles first and A to Z (UI lines, `compareKeys`, the shaper's `TestShape_Order`); the roles state phrasings; Basic opens only the roles, with no name, Sent as, Add a claim or Lands in; one line open at a time; the menu adds a finished row with no editor, greys Zitadel's keys and the taken roles claim, opens the picker first for if-role, and lands a fixed value opened and blocking Save; the reserved keys in `Validate` and `rowProblems`; the controls' parts
-- [ ] 10.10 [ready-for-agent] Q3's sweep across the rest of Syndra: the lone ghost buttons outside `components/apps/` (insights, storage, review, system, settings, targets, the bundles RolePicker); widen `SWEPT` as each area follows. PaginationRow keeps its own controls
-- [ ] 10.11 [ready-for-human] Resync and publish the design-system bundle (`ui/.design-sync`): `RoleWordsTable dense`, `Input`/`Select dense`, `ClaimRow` removed
-- [ ] 10.12 [needs-triage] Motion left plain: a removed claim leaves at once rather than as a LeavingRow (A-16 §6); arrival is a FormPart
+- [ ] 10.10 [ready-for-agent] **Sweep lone ghost buttons outside the apps pages.** Q3's sweep across the rest of Syndra: the lone ghost buttons outside `components/apps/` (insights, storage, review, system, settings, targets, the bundles RolePicker); widen `SWEPT` as each area follows. PaginationRow keeps its own controls
+- [ ] 10.11 [ready-for-human] **Publish the design bundle with dense claim controls.** Resync and publish the design-system bundle (`ui/.design-sync`): `RoleWordsTable dense`, `Input`/`Select dense`, `ClaimRow` removed
+- [ ] 10.12 [needs-triage] **Decide whether a removed claim leaves as a LeavingRow.** Motion left plain: a removed claim leaves at once rather than as a LeavingRow (A-16 §6); arrival is a FormPart

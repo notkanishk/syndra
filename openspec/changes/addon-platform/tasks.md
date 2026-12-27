@@ -257,8 +257,8 @@
 - [x] 6.16 The minted value scanned for in the response, the cache and the whole volume; the result recording that a rotation occurred; and two rotations asserted to mint **different** values, because a rotation that reuses one revokes nothing. The copy is asserted to say sessions end on reconnect rather than immediately — TrueNAS exposes no session-close method at all
 - [x] 6.17 Revocation composition: the operator action writes the disabling allowance and enqueues the rotation, with copy stating that established sessions end on reconnect
 - [x] 6.18 Tests: revocation produces both halves; the surface never presents it as immediate session termination
-- [~] 6.19 `user.delete` on a session opened under the injected key and **closed immediately** — never the shared one, because an elevated credential must not outlive the single call it was injected for and reusing the long-lived session would leave a delete-capable connection open for everything else the add-on does. The key is declared a `secret_param`, so every redaction rule covering a member's password covers the far more dangerous value too. **Remaining:** the plan's disclosure of retained home data, which needs `pool.dataset.query` and lands with the housekeeping view (9.11)
-- [~] 6.20 The injected key asserted to be the one used, used for `user.delete` and nothing else, and the session asserted **closed**; the shared session asserted never to carry a delete; the key absent from the response, the cache and the volume; and a purge without it refused before any session is opened. The manifest is asserted to require confirmation on the one irreversible operation. **Remaining:** the retained-data assertion, with 6.19
+- [~] 6.19 **Disclose retained home data in purge plans.** `user.delete` on a session opened under the injected key and **closed immediately** — never the shared one, because an elevated credential must not outlive the single call it was injected for and reusing the long-lived session would leave a delete-capable connection open for everything else the add-on does. The key is declared a `secret_param`, so every redaction rule covering a member's password covers the far more dangerous value too. **Remaining:** the plan's disclosure of retained home data, which needs `pool.dataset.query` and lands with the housekeeping view (9.11)
+- [~] 6.20 **Assert retained home data in purge tests.** The injected key asserted to be the one used, used for `user.delete` and nothing else, and the session asserted **closed**; the shared session asserted never to carry a delete; the key absent from the response, the cache and the volume; and a purge without it refused before any session is opened. The manifest is asserted to require confirmation on the one irreversible operation. **Remaining:** the retained-data assertion, with 6.19
 - [x] 6.21 `audit.query` scoped to SMB and to the bound account, plus `sharing.smb.query` for coverage. Reported whether or not there were events, because the case that matters is the empty one
 - [x] 6.22 An empty result names the shares that were not being watched. SMB auditing is per share, so a quiet answer means either nothing happened or nobody was looking, and only this tells them apart
 - [x] 6.23 All four, each optional and each failing on its own
@@ -308,7 +308,7 @@
 - [x] 9.8 Tests: an edit affecting many subjects shows the full plan and refuses without the blast-radius acknowledgement; rollback restores the prior version
 - [x] 9.9 Unconfirmed-revocation surface beside drift triage, with age-threshold escalation to a security-finding presentation
 - [x] 9.10 Tests: queued revokes are counted and presented apart from queued grants; crossing the threshold changes the presentation
-- [~] 9.11 Dormant-account housekeeping view: reason, age, individual and bulk action, plan before apply. **Built except the plan step (§22.8–22.10), deliberately:** a purge is one-shot and cannot be rehearsed against a queue an operator could still inspect, so the ceremony is a rung-2 acknowledgement naming the data plus a per-account re-resolution as the sweep runs. Stated here rather than silently reinterpreted — if a plan step is wanted it needs a different mechanism from every other plan on this branch
+- [~] 9.11 **Decide whether housekeeping needs a plan step.** Dormant-account housekeeping view: reason, age, individual and bulk action, plan before apply. **Built except the plan step (§22.8–22.10), deliberately:** a purge is one-shot and cannot be rehearsed against a queue an operator could still inspect, so the ceremony is a rung-2 acknowledgement naming the data plus a per-account re-resolution as the sweep runs. Stated here rather than silently reinterpreted — if a plan step is wanted it needs a different mechanism from every other plan on this branch
 - [x] 9.12 Tests: accounts held by an active role are excluded; bulk action plans before applying
 - [x] 9.13 Remove `System > Hardware sync` from `ui/src/lib/nav.ts` and its route (the route half was missed and is closed in 23.18); add a per-target System entry per registered add-on, derived from deployment configuration rather than from what the current operator can see
 - [x] 9.14 Tests: nav renders a target entry for each registered add-on regardless of that operator's data, and the LLDAP entry and route are gone
@@ -1055,8 +1055,8 @@ and the reason a recorded read is now recorded with its TYPES.
   write, which is the right split. The console refuses a `watch_list` entry that
   is not an SMB group by name, which is how the contents of these two lists were
   learned. Verified read-only against the target, 2026-08-25
-- [ ] 34.13 **A file-access audit row still has never been seen, and 34.12 no
-  longer explains it.** 691 SMB audit rows over the retained week, every one of
+- [ ] 34.13 **Observe one file-access audit row on the NAS.** A file-access audit row still has never been seen, and 34.12 no
+  longer explains it. 691 SMB audit rows over the retained week, every one of
   them `AUTHENTICATION`, with auditing on and scoped to nobody. So either no
   account has completed an SMB connection since it was switched on — consistent
   with the 553 `NT_STATUS_NO_SUCH_USER` failures already recorded — or this
@@ -1209,7 +1209,7 @@ too. Production showed every `system:reconcile` row to the NAS sent by hand.
   (sweep), `TestConvergeSubjectOn_ADepartureIsWithdrawOnly` (webhook path),
   `TestPendingRowsSayWhetherTheySendOnTheirOwn` (live), Pending changes page
   tests; mutation-checked (dropping the departure case fails five).
-- [ ] 37.5 Zitadel's event target delivers user events (`user.deactivated`,
+- [ ] 37.5 **Turn on Zitadel user event delivery.** Zitadel's event target delivers user events (`user.deactivated`,
   `user.locked`): production has received only grant events, the last on
   15 Sep. Console steps are the owner's; until then the sweep carries every
   departure within an observation interval. `ready-for-human`
@@ -1286,7 +1286,7 @@ too. Production showed every `system:reconcile` row to the NAS sent by hand.
   does not turn departures manual. Pending changes already says "{target}
   refused it" for such a row. Tests: live `TestARefusedWithdrawalMakesTheNextOneWait`,
   `TestATargetsRefusalIsMarkedAsOne`, the spent-row test (all mutation-checked).
-- [ ] 37.8 Locking a password-disabled account on the real NAS. TrueNAS
+- [ ] 37.8 **Confirm a password-disabled account can be locked.** Locking a password-disabled account on the real NAS. TrueNAS
   middleware source (24.10/25.04) refuses SMB with `password_disabled` but
   allows `locked` on such an account; not yet seen on the makerspace NAS. The
   first departure the runner sends is the check: its outcome should be

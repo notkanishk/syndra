@@ -181,7 +181,7 @@ nobody had built.
 
 ## 6. Open
 
-- [ ] 6.1 A person picker for adopting an account (the field is labelled *Person* with a hint saying where the id is found; a staffer still has to paste an id).
-- [ ] 6.2 Zitadel grants filter on resolved names (needs the name resolvers to expose their cache synchronously).
-- [ ] 6.3 `KiB/MiB/GiB` vs `GB` — TrueNAS shows GiB; kept GiB so Syndra never disagrees with the storage server. Revisit if members ask.
-- [ ] 6.4 The guard cannot check tone, referents or stated consequences. Those are checked by reading a sentence to somebody who has never seen the product.
+- [ ] 6.1 **Add a person picker for adopting an account.** A person picker for adopting an account (the field is labelled *Person* with a hint saying where the id is found; a staffer still has to paste an id).
+- [ ] 6.2 **Filter Zitadel grants by resolved names.** Zitadel grants filter on resolved names (needs the name resolvers to expose their cache synchronously).
+- [ ] 6.3 **Keep GiB unless members ask for GB.** `KiB/MiB/GiB` vs `GB` — TrueNAS shows GiB; kept GiB so Syndra never disagrees with the storage server. Revisit if members ask.
+- [ ] 6.4 **Read sentences aloud to someone new to Syndra.** The guard cannot check tone, referents or stated consequences. Those are checked by reading a sentence to somebody who has never seen the product.

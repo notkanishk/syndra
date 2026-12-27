@@ -161,7 +161,7 @@ while the feature could not create an account.
 - [x] 9.8 **Health says which of three states the key's expiry is in**, so `none` (deliberate) and `unrecorded` (nobody said, and it can still expire) stop being the same empty field
 - [x] 9.9 **Health carries the unaudited SMB share list**, so an operator learns auditing is off without running the activity report they had no reason to run — with `shares_readable` beside it, because "nothing is unaudited" and "could not look" must not render identically. Both live shares on the deployment this was written against had auditing off; it was switched on at the console on 2026-08-24, and what that revealed about reading `enable` alone is `addon-platform` §35
 - [x] 9.10 **Add-on targets can be reconciled on demand.** `ReconcileAddon` had run only from the six-hour scheduler; [Reconcile now] existed for Zitadel and no target
-- [ ] 9.11 **Reconciliation is a two-way diff and should be a three-way merge.** Proposed separately as `reconciliation-as-merge`: without a merge base, "Syndra moved", "the target was changed by hand" and "both moved differently" are the same difference, and the system resolves all three by overwriting. 9.6 is one hand-cut case of that general shape
+- [ ] 9.11 **Make reconciliation a three-way merge.** Reconciliation is a two-way diff and should be a three-way merge. Proposed separately as `reconciliation-as-merge`: without a merge base, "Syndra moved", "the target was changed by hand" and "both moved differently" are the same difference, and the system resolves all three by overwriting. 9.6 is one hand-cut case of that general shape
 
 ## 10. The member's own view, which was the thinner half
 

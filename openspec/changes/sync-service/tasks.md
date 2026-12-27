@@ -94,7 +94,7 @@
 
 ## 13. Follow-up Research
 
-- [ ] 13.1 Verify how the real target LLDAP deployment expects password updates to be performed
-- [ ] 13.2 Verify whether the target LLDAP deployment accepts Syndra's stored pre-hashed Argon2id credential format
-- [ ] 13.3 Verify compatibility specifically against the external Proxmox LXC LLDAP installation
-- [ ] 13.4 Decide whether the current `SetUserPassword` design is valid, needs revision, or should be replaced with a different password-sync model
+- [ ] 13.1 **Verify how real LLDAP expects password updates.** Verify how the real target LLDAP deployment expects password updates to be performed
+- [ ] 13.2 **Verify LLDAP accepts Syndra's Argon2id hashes.** Verify whether the target LLDAP deployment accepts Syndra's stored pre-hashed Argon2id credential format
+- [ ] 13.3 **Verify compatibility with the external LLDAP install.** Verify compatibility specifically against the external Proxmox LXC LLDAP installation
+- [ ] 13.4 **Decide whether `SetUserPassword` stays as designed.** Decide whether the current `SetUserPassword` design is valid, needs revision, or should be replaced with a different password-sync model

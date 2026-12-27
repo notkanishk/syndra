@@ -1,5 +1,7 @@
 > **Status:** Complete | Phase 5 | [< Index](../../INDEX.md)
 
+# Say when demo data is showing, and give a way to remove it
+
 ## Why
 
 A deployment running against a live Zitadel was showing demo bundles, demo rules and demo grants beside real ones, with nothing on screen saying so. Two separate defects put it there and a third kept it hidden.

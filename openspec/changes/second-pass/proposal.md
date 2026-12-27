@@ -1,4 +1,4 @@
-# second-pass
+# The second pass: the written rules, applied where the build breaks them
 
 A-20, the second pass: apply the rules already written (RULES G1 to G19) where the build still breaks them.
 Source: `design_handoff_syndra/reconcile-2026-10/from-design/A-20-second-pass.md`. The owner answered "all yes" on 5 Nov 2026.

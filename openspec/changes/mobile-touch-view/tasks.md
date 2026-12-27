@@ -127,7 +127,7 @@ blocks what follows it; the two marked independent can run at any time.
 
 ## 6. Screens
 
-- [~] 6.1–6.18 The Block B screens, per the design reply. Everything that was
+- [~] 6.1–6.18 **Record which expiry an acknowledgement covers.** The Block B screens, per the design reply. Everything that was
   a **defect or a missing safety statement** has landed; what remains is
   layout preference on screens that already reflow with zero overflow at 390,
   plus one item blocked on data nobody records.
@@ -206,7 +206,7 @@ blocks what follows it; the two marked independent can run at any time.
   last clause of a paragraph). Light theme verified on the screens this change
   touched, and the over-ceiling bar computed at 4.9:1 light / 9.7:1 dark
   against its own background, which is AA either way.
-- [ ] 8.2 The per-route a11y checklist `BIA-36` and `ISC-43` already owe, now
+- [ ] 8.2 **Run the per-route accessibility checklist with touch.** The per-route a11y checklist `BIA-36` and `ISC-43` already owe, now
   including touch targets and dynamic type.
 
 ## 9. Audit follow-up
@@ -268,7 +268,7 @@ Deferred in §9's pass, then asked for. See design §10.
 - [x] 10.9 The raw NUL in `useRowSelection.ts` is `\u0000`, so the line
   is visible to grep again.
 
-- [ ] 10.7 The 22 inline type sizes still under the floor — `text-[11px]`,
+- [ ] 10.7 **Raise the remaining small type to the floor.** The 22 inline type sizes still under the floor — `text-[11px]`,
   `text-[11.5px]`, `text-[12px]` across 17 components, `ActionOutcome` and
   `WithheldPill` among them. A layout change on seventeen screens; belongs with
   8.2's browser pass, not ahead of it.
@@ -285,7 +285,7 @@ Deferred in §9's pass, then asked for. See design §10.
   Tested at 501 rows on both. Automatic rules and expiring-access have no
   server cap; Converge has a cap but no row selection.
 
-- [ ] 11.3 `visibleCount` / `onSelectVisibleOnly` / `wholeScope` are still
+- [ ] 11.3 **Offer "only the N shown" on every selection surface.** `visibleCount` / `onSelectVisibleOnly` / `wholeScope` are still
   People-only, so the other four selection surfaces cannot offer "select only
   the N shown" or distinguish a whole-scope selection from a counted one.
 - [x] 11.4 `global-error.tsx` — done in 12.2.
@@ -314,7 +314,7 @@ per-route browser pass, now carrying every type change from §10 and §11).
   upper bound, on the surface whose verbs apply on tap and whose rules cascade
   revokes.
 
-- [ ] 13.3 `policies/page.tsx` does not pass `ceiling` to its bar. Harmless
+- [ ] 13.3 **Pass the bulk ceiling on the policies page.** `policies/page.tsx` does not pass `ceiling` to its bar. Harmless
   until 13.2 landed and now a real limit; the units agree there, so it is one
   prop. Left for the browser pass rather than added blind.
 
@@ -331,7 +331,7 @@ per-route browser pass, now carrying every type change from §10 and §11).
   measured against the original rather than computed from the padding. The
   first pair put the bar 6px low while the commit claimed it had not moved.
 
-- [ ] 8.2 **still open, and this is what remains of it.** The pass ran with no
+- [ ] 8.2 **Check dense rows and dialogs with real data.** still open, and this is what remains of it. The pass ran with no
   backend, so every list was empty or in its error state. Unverified: dense
   rows, the selection bars and their over-ceiling copy, the outcome pills in
   place, the expiry queue's new sub-500-people clause, the rehearsal dialogs,
@@ -350,12 +350,12 @@ per-route browser pass, now carrying every type change from §10 and §11).
   set at 744 and 1280: no horizontal overflow, every route scrolls, tab bar
   pinned at the viewport bottom, no sub-floor text, one exempt inline link.
 
-- [ ] 15.4 The bulk bar is 312px tall at 390 with five verbs stacked — 43% of
+- [ ] 15.4 **Measure the rebuilt bulk bar at 390 wide.** The bulk bar is 312px tall at 390 with five verbs stacked — 43% of
   the scrollport. Correct behaviour, open design question. Answered by A-12 §2
   (2a) and built (reconcile-build 6.104): one primary verb and "More changes",
   about 110px by its parts (14 + 28 + 8 + 44 + 14, plus the border), every
   target 44px. Closes once the touch sweep measures it at 390.
-- [ ] 15.5 Still unseen: the over-ceiling copy on any bar (needs >500 rows, and
+- [ ] 15.5 **See the still-unseen bulk and rehearsal states.** Still unseen: the over-ceiling copy on any bar (needs >500 rows, and
   the dev host has 5 people), the rehearsal dialogs and every plan they render,
   and the three routes whose endpoints answer 502 there — drift, holds and
   mapping rules.
@@ -379,7 +379,7 @@ per-route browser pass, now carrying every type change from §10 and §11).
   `.next` wiped by a concurrent build, and a job started in the wrong
   directory.
 
-- [ ] 16.6 The sweep needs a dev server and a reachable backend, so it gates a
+- [ ] 16.6 **Run the layout sweep automatically.** The sweep needs a dev server and a reachable backend, so it gates a
   release rather than a commit. Nothing runs it automatically.
 
 - [x] 16.7 The sweep's own blind spots: a missing tab bar is now a finding

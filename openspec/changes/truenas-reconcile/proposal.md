@@ -1,3 +1,5 @@
+# The TrueNAS add-on, finished to the design
+
 ## Why
 
 The October design reconcile (`design_handoff_syndra/reconcile-2026-10/`) settled how the TrueNAS add-on should look and behave, and found three ways the shipped product diverges from what the system can honestly claim:

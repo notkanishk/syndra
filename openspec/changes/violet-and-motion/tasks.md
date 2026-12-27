@@ -40,13 +40,13 @@
 - [x] VM-24 `SyndraMark` component — three spans, no colour of its own
 - [x] VM-25 Replace the rail's lime "m" square
 - [x] VM-26 `app/icon.svg` — filled bands and a gradient fill rather than gradient strokes, with an OS-theme block
-- [ ] VM-27 A raster apple-touch-icon. Deliberately not shipped: SVG covers every desktop browser and Android Chrome, and this is a home-screen icon rather than a tab
+- [ ] VM-27 **Add a raster apple-touch-icon.** A raster apple-touch-icon. Deliberately not shipped: SVG covers every desktop browser and Android Chrome, and this is a home-screen icon rather than a tab
 
 ## Track 6 — Repo media
 
 - [x] VM-28 `docs/assets/banner.png`; uncomment the README slot
 - [x] VM-29 Repo description set via `gh repo edit` — live on github.com
-- [ ] VM-30 **Operator-gated.** Social preview. GitHub exposes no REST endpoint for it, so `gh` cannot set it. File is staged at `docs/assets/social-preview.png`; upload at `github.com/notkanishk/syndra/settings` → Social preview
+- [ ] VM-30 **Upload the social preview image.** Operator-gated. Social preview. GitHub exposes no REST endpoint for it, so `gh` cannot set it. File is staged at `docs/assets/social-preview.png`; upload at `github.com/notkanishk/syndra/settings` → Social preview
 
 ## Track 7 — Spec
 

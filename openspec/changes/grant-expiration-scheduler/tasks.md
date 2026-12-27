@@ -53,5 +53,5 @@
 
 - [x] 7.1 `go vet ./... && go build ./...` in `backend/` — clean.
 - [x] 7.2 `go test ./...` in `backend/` — 243 tests pass (17 new in `services/expiry/`, including P1 renewal-race and P2 shutdown-join regression guards).
-- [ ] 7.3 Local smoke test: seed grant with `expires_at=NOW()+'10s'`; confirm row removed, audit+intent rows present, log line `[SCHEDULER] Sweep complete duration=...`.
-- [ ] 7.4 Run `mcp__codebase-memory-mcp__detect_changes` on the backend scope and re-index so the graph picks up the new package.
+- [ ] 7.3 **Smoke test grant expiry locally.** Local smoke test: seed grant with `expires_at=NOW()+'10s'`; confirm row removed, audit+intent rows present, log line `[SCHEDULER] Sweep complete duration=...`.
+- [ ] 7.4 **Re-index codebase memory for the scheduler package.** Run `mcp__codebase-memory-mcp__detect_changes` on the backend scope and re-index so the graph picks up the new package.

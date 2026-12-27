@@ -1,3 +1,5 @@
+# Real applications, titles and teams from the live directory
+
 ## Why
 
 The `live-zitadel-data-source` change flipped the directory seam from demo fixtures to the live Zitadel Management API when `ZITADEL_DOMAIN` + machine key are configured. Live data now drives the admin UI — but an operator opening the Identity-section pages sees **incomplete** live data:

@@ -1,3 +1,5 @@
+# A separate password for Samba and Wi-Fi
+
 ## Why
 
 Syndra bridges Zitadel (OIDC) identity to legacy makerspace infrastructure — Samba file shares, UniFi network equipment, and other systems that authenticate via LLDAP. These systems require an LDAP-compatible password, but users authenticate to Zitadel with their own OIDC credentials that Syndra never sees.

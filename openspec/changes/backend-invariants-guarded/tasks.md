@@ -44,8 +44,8 @@
 
 ## Open
 
-- [ ] 4.1 The untraced rule-propagation path (`openspec/NEXT.md`). Dormant, and
+- [ ] 4.1 **Enqueue rule propagation instead of calling it.** The untraced rule-propagation path (`openspec/NEXT.md`). Dormant, and
       the fix belongs in its own change: enqueue rather than call.
-- [ ] 4.2 Five dependency seams live outside `deps.go`
+- [ ] 4.2 **Move the last dependency seams into `deps.go`.** Five dependency seams live outside `deps.go`
       (`mapping_plan.go`, `rotation_status.go`, `system.go` ×3). Harmless where
       they are, but the pattern says one place, and 136 of 141 are in it.

@@ -52,4 +52,4 @@
 - [x] 5.1 `cd backend && go vet ./... && go test ./...` — 272 tests pass.
 - [x] 5.2 `cd ui && bun run test && bun run lint && bun run build` — 22 tests pass, lint clean, build clean.
 - [x] 5.3 `openspec validate dashboard-ux-elevation --strict`.
-- [ ] 5.4 Codebase memory: `mcp__codebase-memory-mcp__detect_changes` and re-index after merge.
+- [ ] 5.4 **Re-index codebase memory after the merge.** Codebase memory: `mcp__codebase-memory-mcp__detect_changes` and re-index after merge.

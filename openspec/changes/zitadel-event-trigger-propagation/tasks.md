@@ -62,4 +62,4 @@
 - [x] 8.10 Maintain index from grant.added/changed (upsert) and grant.removed (delete) dispatch
 - [x] 8.11 Update `EVENTS.md` payload reference + per-event field caveats
 - [x] 8.12 Update `application-claims/spec.md` and `lifecycle-event-propagation/spec.md` with wire-format + enrichment clauses
-- [ ] 8.13 Manual end-to-end verification against live Zitadel (operator gate; see plan Task 12)
+- [ ] 8.13 **Verify event propagation end to end on Zitadel.** Manual end-to-end verification against live Zitadel (operator gate; see plan Task 12)

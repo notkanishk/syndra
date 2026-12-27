@@ -108,7 +108,7 @@
       tagline, and on **System › Identity provider**, which is the one screen where the split is
       operationally literal: Zitadel is the door now, Syndra is the list. Folded into that page
       rather than given a nav entry — navigation structure is a contract, not a place for prose.
-- [ ] LD-36 **Operator-gated.** GitHub repo description still reads the old blurb. `gh` is not
+- [ ] LD-36 (claimed) **Operator-gated.** GitHub repo description still reads the old blurb. `gh` is not
       installed on this machine; run:
       `gh repo edit notkanishk/syndra --description "Syn keeps the door. Syndra keeps the list. An identity and access orchestration layer for Zitadel."`
 

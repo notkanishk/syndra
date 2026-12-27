@@ -1,3 +1,5 @@
+# React to Zitadel events as they happen
+
 ## Why
 
 The `zitadel-actions-v2-deployment` change wired Actions v2 for **claim injection only** (`function.preaccesstoken`, `function.preuserinfo`). The companion event-driven path — `/api/webhooks/zitadel` and the `live-webhook-listener` change — has handler code, HMAC verification, idempotency, and full downstream dispatch (cache invalidation, mapping-rule cascade, LLDAP provisioning intents, welcome-bundle onboarding), but **no Zitadel-side producer**. As a result, lifecycle changes that originate outside the Syndra UI (operator click in the Zitadel console, future Google Workspace deprovisioning per design.md L106) never propagate.
