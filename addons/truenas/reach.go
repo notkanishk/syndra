@@ -593,11 +593,14 @@ func (s *server) memberPlaces(ctx context.Context, fresh bool, groupIDs []apiID,
 // quotaRow is one `pool.dataset.get_quota` row: a uid's limit and use, for
 // the home folder's limit and the places' usage alike.
 type quotaRow struct {
-	ID        int64 `json:"id"`
-	UsedBytes int64 `json:"used_bytes"`
-	// Optional: TrueNAS 25.10's get_quota schema says "absent if no quota is
-	// set", and the production NAS had none set when recorded.
-	Quota int64 `json:"quota" nas:"optional"`
+	ID int64 `json:"id"`
+	// Optional, both: quota_cb sets only the key of the ZFS userspace entry it
+	// was called for (middleware plugins/pool_/dataset_quota.py,
+	// `entry = {..., value_key: quota.value}`, TS-25.10.7 line 48), so a uid
+	// with a quota and no bytes has no used_bytes, and one with files and no
+	// quota has no quota. Absent is ZFS's 0: nothing saved, no limit.
+	UsedBytes int64 `json:"used_bytes" nas:"optional"`
+	Quota     int64 `json:"quota" nas:"optional"`
 }
 
 // userQuotas reads one dataset's user quota table by uid, nil when it can't be
