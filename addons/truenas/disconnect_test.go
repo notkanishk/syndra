@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 	truenas "github.com/truenas/api_client_golang/truenas_api"
@@ -63,32 +64,36 @@ func TestAWriteWhoseConnectionDropsIsUnknownNeverNotSent(t *testing.T) {
 		{"user.update", func(t *testing.T, wire rpc) (*server, *httptest.ResponseRecorder) {
 			s, m := opServer(t)
 			watched(t, s, dropsOn{rpc: m, method: "user.update", wire: wire})
+			s.nas.callWithin = time.Second // the real timeout path: Call waits its whole bound, then core.ping
 			return s, postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.org","desired":{"enabled":false}}`)
 		}},
 		{"user.create", func(t *testing.T, wire rpc) (*server, *httptest.ResponseRecorder) {
 			s, m := applyServer(t, `[]`)
 			watched(t, s, dropsOn{rpc: m, method: "user.create", wire: wire})
+			s.nas.callWithin = time.Second // the real timeout path: Call waits its whole bound, then core.ping
 			return s, postApply(t, s, createBody)
 		}},
 		{"group.create", func(t *testing.T, wire rpc) (*server, *httptest.ResponseRecorder) {
 			s, m := applyServer(t, `[]`)
 			watched(t, s, dropsOn{rpc: m, method: "group.create", wire: wire})
+			s.nas.callWithin = time.Second // the real timeout path: Call waits its whole bound, then core.ping
 			return s, postApply(t, s, createBody)
 		}},
 		{"pool.dataset.set_quota", func(t *testing.T, wire rpc) (*server, *httptest.ResponseRecorder) {
 			s, m := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],"home":"`+homePlace+`/charlotte"}]`,
 				map[string]string{"pool.dataset.get_quota": `[]`}, nil)
 			watched(t, s, dropsOn{rpc: m, method: "pool.dataset.set_quota", wire: wire})
+			s.nas.callWithin = time.Second // the real timeout path: Call waits its whole bound, then core.ping
 			return s, postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"home":["true"],"home_quota":["10737418240"]}}`)
 		}},
 		{"user.delete", func(t *testing.T, wire rpc) (*server, *httptest.ResponseRecorder) {
 			s, _ := opServer(t)
-			s.elevated = func(string) (rpc, error) { return wire, nil }
+			s.elevated = func(string) (rpc, error) { return oneSecond{wire.(*truenas.Client)}, nil }
 			return s, postOperation(t, s, "account.purge", `{"call_id":"c1","subject":"sub-1","params":{"elevated_key":"k"}}`)
 		}},
 	} {
 		t.Run(tc.write, func(t *testing.T) {
-			s, rr := tc.run(t, oneSecond{droppingNAS(t)})
+			s, rr := tc.run(t, droppingNAS(t))
 			if rr.Code < 500 || problemCode(t, rr) == CodeTargetUnreachable {
 				t.Fatalf("want a 5xx that says the write may have acted, got %d %s", rr.Code, rr.Body.String())
 			}
@@ -105,5 +110,25 @@ func TestAWriteWhoseConnectionDropsIsUnknownNeverNotSent(t *testing.T) {
 				t.Fatalf("no result recorded for %s: %+v", tc.write, records(t, s))
 			}
 		})
+	}
+}
+
+// The limit's own read, on an apply with nothing for user.update, is a read
+// before any write: when its connection drops, nothing was sent.
+func TestADroppedQuotaReadBeforeAnyWriteIsNothingSent(t *testing.T) {
+	s, m := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],"home":"`+homePlace+`/charlotte"}]`, nil, nil)
+	watched(t, s, dropsOn{rpc: m, method: "pool.dataset.get_quota", wire: droppingNAS(t)})
+	s.nas.callWithin = time.Second // the real timeout path: Call waits its whole bound, then core.ping
+	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"home":["true"],"home_quota":["10737418240"]}}`)
+	if problemCode(t, rr) != CodeTargetUnreachable || !strings.Contains(rr.Body.String(), "nothing was sent") {
+		t.Fatalf("want TARGET_UNREACHABLE, nothing was sent; got %d %s", rr.Code, rr.Body.String())
+	}
+	for _, c := range m.calls {
+		if c == "user.update" || c == "pool.dataset.set_quota" {
+			t.Fatalf("no write may precede or follow the failed read, saw %v", m.calls)
+		}
+	}
+	if r := records(t, s); len(r) != 0 {
+		t.Fatalf("nothing was written, so nothing is recorded: %+v", r)
 	}
 }
