@@ -46,6 +46,10 @@ func TestUnreadNamesWhoIsDownAndWhy(t *testing.T) {
 		{"TARGET_UNREADABLE", CallResponse{Outcome: OutcomeIndeterminate, Status: 502, Code: codeTargetUnreadable, Body: problem(codeTargetUnreadable)}, ReasonAppUnreachable, "", true},
 		{"STORE_UNREADABLE", CallResponse{Outcome: OutcomeIndeterminate, Status: 500, Code: CodeStoreUnreadable, Body: problem(CodeStoreUnreadable)}, ReasonReadRefused, "", true},
 		{"cooldown", CallResponse{Outcome: OutcomeUnreached, Status: 429, Code: codeFreshReadCooldown, RetryAfter: 9}, ReasonCooldown, "", false},
+		// Only the code is a cooldown (owner, Q14, 27 Dec 2026): any other 429
+		// is an ordinary failure, never "read again in n s".
+		{"uncoded 429", CallResponse{Outcome: OutcomeUnreached, Status: 429, RetryAfter: 9}, ReasonReadRefused, "", false},
+		{"429 with another code", CallResponse{Outcome: OutcomeUnreached, Status: 429, Code: "RATE_LIMITED", Body: problem("RATE_LIMITED"), RetryAfter: 9}, ReasonReadRefused, "", true},
 		{"TARGET_BUSY", CallResponse{Outcome: OutcomeUnreached, Status: 503, Code: codeTargetBusy, Body: problem(codeTargetBusy), RetryAfter: 5}, ReasonBusy, "", true},
 		{"shape refusal", CallResponse{Outcome: OutcomeUnreached, Status: 400, ShapeRefusal: true}, ReasonAddonOutdated, "", false},
 		{"feature not declared", CallResponse{Outcome: OutcomeUnreached, Err: ErrFeatureNotDeclared}, ReasonAddonOutdated, "", false},

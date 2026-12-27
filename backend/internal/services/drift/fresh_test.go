@@ -28,7 +28,7 @@ func TestTheSweepAlwaysAsksForAFreshRead(t *testing.T) {
 func TestACooldownIsASkippedPassNeverAnOutage(t *testing.T) {
 	retry := 12
 	for name, read := range map[string]addons.SubjectsResult{
-		"refused, nothing to serve": {Outcome: addons.OutcomeUnreached, Status: 429, RetryAfter: retry},
+		"refused, nothing to serve": {Outcome: addons.OutcomeUnreached, Status: 429, Code: "FRESH_READ_COOLDOWN", RetryAfter: retry},
 		"answered with the copy": {Outcome: addons.OutcomeSucceeded, TakenAt: currentRead().TakenAt,
 			Stale: &addons.Stale{Reason: addons.StaleCooldown, RetryAfter: &retry}},
 	} {
@@ -76,7 +76,7 @@ func TestTheSweepWaitsOutOneCooldownAndReadsAgain(t *testing.T) {
 // declares; and an interrupted wait reads nothing more.
 func TestTheSweepsWaitIsBoundedByTheDeclaredCooldown(t *testing.T) {
 	retry := 3600
-	h := &addonReconcileHarness{read: addons.SubjectsResult{Outcome: addons.OutcomeUnreached, Status: 429, RetryAfter: retry}}
+	h := &addonReconcileHarness{read: addons.SubjectsResult{Outcome: addons.OutcomeUnreached, Status: 429, Code: "FRESH_READ_COOLDOWN", RetryAfter: retry}}
 	stubAddonReconcile(t, h)
 	if _, err := ReconcileAddon(context.Background(), "truenas"); err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestTheSweepsWaitIsBoundedByTheDeclaredCooldown(t *testing.T) {
 		t.Errorf("waited %v, want the declared 30 s, not the hour asked", h.waited)
 	}
 
-	h = &addonReconcileHarness{read: addons.SubjectsResult{Outcome: addons.OutcomeUnreached, Status: 429, RetryAfter: 5}}
+	h = &addonReconcileHarness{read: addons.SubjectsResult{Outcome: addons.OutcomeUnreached, Status: 429, Code: "FRESH_READ_COOLDOWN", RetryAfter: 5}}
 	stubAddonReconcile(t, h)
 	waitOut = func(context.Context, time.Duration) bool { return false } // the sweep stopped
 	res, _ := ReconcileAddon(context.Background(), "truenas")
@@ -98,7 +98,7 @@ func TestTheSweepsWaitIsBoundedByTheDeclaredCooldown(t *testing.T) {
 	if sweepWaitCeiling != 2*addons.FreshCooldown("no-such-target") {
 		t.Errorf("the ceiling is %v, want twice constants.cooldown_default (%v)", sweepWaitCeiling, addons.FreshCooldown("no-such-target"))
 	}
-	h = &addonReconcileHarness{read: addons.SubjectsResult{Outcome: addons.OutcomeUnreached, Status: 429, RetryAfter: 3600}}
+	h = &addonReconcileHarness{read: addons.SubjectsResult{Outcome: addons.OutcomeUnreached, Status: 429, Code: "FRESH_READ_COOLDOWN", RetryAfter: 3600}}
 	stubAddonReconcile(t, h)
 	freshCooldown = func(string) time.Duration { return 24 * time.Hour }
 	if _, err := ReconcileAddon(context.Background(), "truenas"); err != nil {
@@ -180,7 +180,7 @@ func TestTheInventorySaysHowFreshItsReadIs(t *testing.T) {
 		t.Errorf("an unchecked read is shown, kept and said unchecked: %+v", res)
 	}
 
-	h.read = addons.SubjectsResult{Outcome: addons.OutcomeUnreached, Status: 429, RetryAfter: 9}
+	h.read = addons.SubjectsResult{Outcome: addons.OutcomeUnreached, Status: 429, Code: "FRESH_READ_COOLDOWN", RetryAfter: 9}
 	_, err := Inventory(context.Background(), "truenas", true)
 	var nr addons.NotRead
 	if !errors.As(err, &nr) || nr.Why.Reason != addons.ReasonCooldown || nr.Why.RetryAfter != 9 {

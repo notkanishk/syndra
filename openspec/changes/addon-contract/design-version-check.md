@@ -384,6 +384,10 @@ to stop. The notice counts the departed members still waiting to lose
 access, prominently (§9). The count is the people whose removals wait
 unsent in the system's outbox, each counted once however many rows are
 theirs, while its pass is halted for the hold (§7); nothing new is stored.
+A removal that would also wait for a staff press (`role_waits`, manual) is
+counted: that person still holds access (owner, 27 Dec 2026). Held
+revocations escalate past their age limit like any other; only a system held
+unreachable is exempt (owner, 27 Dec 2026).
 
 ### 6.1 `unchecked`: one flag, on the path that exists
 
@@ -540,6 +544,7 @@ never becomes "out of retries".
 | A reply's shape breaks with the schema unchanged | The strict decode fails that read, every time, with the field named (§5). A write whose pre-read fails is not sent and waits without spending an attempt (§7). |
 | Same shape, different behaviour | Not visible to any schema check. Apply's read-back sees it. Today it shows as drift and is queued again, which can loop; §12 holds the function instead. |
 | Add-on updated, NAS not | The new dependency is compared like the rest. |
+| A 429 | A cooldown only with the code `FRESH_READ_COOLDOWN` (Read again says when). Any other 429 is an ordinary failure, `read_refused` (owner, 27 Dec 2026). |
 | The baseline file is unreadable | The add-on refuses to start. It is embedded and tested, so this is a build fault. |
 
 ## 9. Copy (for the copy guide §19; final words go through it)
