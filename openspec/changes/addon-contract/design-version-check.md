@@ -380,7 +380,7 @@ One table, in `server.unavailable`, from the report alone.
 | The operation's functions | A read | A write (apply, a write operation, a setting TrueNAS holds) |
 |---|---|---|
 | all `unchanged` | normal | normal, on any version |
-| any `changed` | stays declared; its reply is `unchecked` (§6.1) | held: `TARGET_VERSION_UNSUPPORTED`, nothing sent |
+| any `changed` | stays declared; its reply is `unchecked` (§6.1) | held: `TARGET_VERSION_UNSUPPORTED`, nothing sent. An apply's functions are the ones *that* apply will call (§14) |
 | any `missing` | withdrawn: `available: false`, reason names the function | withdrawn, same |
 | `unread` | stays declared; answers busy (§6.2) | stays declared; answers busy, nothing sent |
 
@@ -397,9 +397,9 @@ unchanged, held when any changed.
 **A revocation through a changed function stays held.** Sending
 `user.update` in a shape TrueNAS no longer documents is the risk this exists
 to stop. The notice counts the departed members still waiting to lose
-access, prominently (§9). The count is the people whose removals wait
-unsent in the system's outbox, each counted once however many rows are
-theirs, while its pass is halted for the hold (§7); nothing new is stored.
+access, prominently (§9). The count is the people whose removals the add-on
+held for the check, each counted once however many rows are theirs: the
+rows record the functions it named (§14), and nothing halts the pass.
 A removal that would also wait for a staff press (`role_waits`, manual) is
 counted: that person still holds access (owner, 27 Dec 2026). Held
 revocations escalate past their age limit like any other; only a system held
@@ -481,9 +481,10 @@ fields go in the same change, both containers deploy together.
   "state": "unchanged | changed | unread",
   "version": "TrueNAS-26.04.0",
   "note": "the add-on's own sentence",
+  "checked_at": "2026-12-28T09:12:03Z",
   "functions": [
     {"name": "user.update", "effect": "write", "verdict": "changed",
-     "detail": "smb: was boolean, now string", "holds": ["apply", "password.set"]},
+     "detail": "smb: was boolean, now string", "holds": ["password.set"]},
     {"name": "user.query", "effect": "read", "verdict": "unchanged"}
   ]
 }
@@ -493,8 +494,8 @@ fields go in the same change, both containers deploy together.
 is at least one function changed or missing. `unread` is no method list yet,
 with `functions` empty. Whether the version is one a baseline was recorded
 on is not said: it changes nothing anyone does. `effect` comes from
-`readMethods`. `holds` names the writes held or withdrawn because of that
-function (operation ids, and `apply`); it comes from `server.unavailable`,
+`readMethods`. `holds` names the operations held or withdrawn because of
+that function, never `apply` (§14); it comes from `server.unavailable`,
 so health and the manifest cannot disagree. The names are app-neutral: a
 UniFi or inventory add-on fills the same object.
 
@@ -521,18 +522,16 @@ backend changes in five places, each with a test:
   With it the row goes through `deferUnsent`, the one path for "nothing went
   out": pending again, no attempt spent, due after `Retry-After`. The case
   asks for the code, not the reason, so a shape refusal behaves as today.
-- `haltReason` (`propagation/drain.go:304`) reads `version_check` from the
-  monitor's last health answer and halts the pass, as `addon_outdated`, for
-  a system whose `holds` name `apply`. The rows wait unsent, as they do for
-  a system in maintenance.
+- ~~`haltReason` halts the pass for a system whose `holds` name `apply`.~~
+  Replaced by §14: nothing halts the pass for a hold; the add-on holds each
+  change that needs a changed function, and the row records which.
 
 The add-on changes in the two places the table names: the registry entry
 with its Go twin, and the status at `operations.go:155` and `apply.go:641`.
 
-A row meets the code past the pass halt in one case: **a write's pre-read
-fails its decode while the schema is unchanged**, so nothing is in `holds`.
-The fourth place is what makes it wait like the rest instead of being
-refused for good.
+Every held apply now reaches the fourth place (§14). It also takes **a
+write's pre-read that fails its decode while the schema is unchanged**, so it
+waits like the rest instead of being refused for good.
 
 `Retry-After` is the cap of the check's backoff (§8): a version hold (§7) ends on a
 new connection or a new add-on, not sooner. A misbehaviour hold (§12) does not.
@@ -1165,3 +1164,93 @@ the backend calls when a function is held.
 4. One candidate left out: a reply that fails its strict decode with the
    schema unchanged (§5) is also a function misbehaving, and holding it
    would put its waiting removals in the count.
+5. **§14, decided 28 Dec 2026: the hold decides per change.** It changes
+   §6's apply row and §7's fifth backend place, which now point to it.
+
+## 14. The hold decides per change
+
+**Status: decided by the owner, 28 Dec 2026 (Q14 yes); built in slice 9h-a.**
+It replaces §6's apply cell and §7's pass halt, which point here. It comes
+from 9h: he asked for a count of waiting
+changes per function ("each pending change records which add-on functions
+it needs"; "more control and safeguards … elegant and not overengineered").
+The full reasoning, the slice and its tests are in
+`design_handoff_syndra/version-check-9h/SPEC.md`, "What the two new values
+mean".
+
+**The rule, replacing §6's apply cell and §7's pass halt.** An apply is
+judged on the functions *that* apply will call, not on every function any
+apply could. The add-on decides it, at each attempt, from the account as it
+is then, with the decision that drives its writes (`decide`, `apply.go:1040`,
+and the create path), and checks the report for all of them, reads and
+read-back included, before its first write. Any `changed` or `missing`:
+nothing is sent, and it answers `TARGET_VERSION_UNSUPPORTED` with
+`details.functions` naming the ones it needs (§7's own shape). All
+`unchanged`: it sends, on any version. "Only before anything was sent" (§5)
+holds as before: the whole set is checked first, and `sendWrite`'s own check
+stays behind it as the backstop.
+
+**What goes.** `apply` is never named in `holds`. `haltReason`'s case for a
+system whose `holds` name `apply` (§7, `drain.go:306`) and the monitor's
+`HoldsApply` go. `holds` still names a whole operation whose functions are
+fixed (`password.set`).
+
+**What is added.** The outbox row records the functions that answer named
+(`held_by`), written by `deferUnsent`, the one path for "nothing went out".
+The health route counts rows per function beside `waiting_removals`, which
+becomes the people whose removal was refused this way. `version_check`
+gains `checked_at`, the moment the report was swapped in (§3).
+
+**Why this is the design's own meaning and not a second rule.** §8 already
+says "those functions are held; the rest carry on", and §9 "They stay off;
+everything else works." Under the pass halt that is false for every change
+that did not need the function: it waits too. §12's narrowed holds answer
+with the same code, so they write the same record.
+
+**Its costs.** During a hold each waiting change is asked again every
+`Retry-After` (the check's cap, §8) instead of the pass stopping once: a
+read and a refusal each, nothing sent. Not measured. A change is counted
+only after it has been asked once.
+
+**As built (slice 9h-a, 28 Dec 2026), each checked against the code first.**
+
+- *The decision.* `applyFunctions` (`addons/truenas/version_gate.go`): the
+  reads every apply makes (`user.query`, `group.query`), then from `decide`,
+  `decideHome` taking the folder as free (the plan's reading) and the create
+  path: `filesystem.stat` when a home may be made, `group.create`,
+  `group.delete` and `user.create` for a create, `user.update` when the
+  update has anything to carry, and for a managed limit the reads behind
+  home places, `pool.dataset.get_quota`, and `pool.dataset.set_quota` when a
+  limit is given. Wider than one run may need where only a read would tell,
+  never narrower. A withdrawal has no path of its own: it is an apply that
+  locks and empties groups. Checked right after `locate`, before anything is
+  concluded from the read or sent. A call the gate did not judge, to a
+  function the check judges, is refused unsent (`ungated`), and the add-on's
+  whole suite fails if any apply scenario reaches one (its `TestMain`).
+- *Until 9d* the verdicts are the old whole-version gate's (`verdictOf`): on
+  an untested major every function is `changed` together, so every apply is
+  still held. 9d swaps the per-function report into `NAS.report`, which
+  `verdictOf` already reads first, sets `checked_at` there (today it is when
+  the version was read), and builds `sendWrite`'s backstop.
+- *The record.* `propagation_outbox.held_by` (migration 000104), one column:
+  non-empty is the version hold's wait reason. Not `wait_reason`, which a
+  held row that waits for a staff press (`role_waits`, `manual`) must keep.
+  Exactly two statements return a row to `pending`: `DeferPropagation`
+  writes it (the functions, or none for an outage or a maintenance window)
+  and `RequeuePropagation` empties it. The counts read unresolved rows only,
+  so a settled row's `held_by` is history, never counted.
+- *Not built: the plan refusal.* A system-made row is planned again before
+  it is sent (`fingerprintFor`). A plan read through a changed function
+  comes back `stale: unchecked` with a sentence and no function names on
+  the wire, so it cannot join `deferUnsent` with the functions named; it
+  still records an error and leaves the row claimable, counted under no
+  function. Naming them needs a contract field (for instance
+  `stale.functions`), which is the owner's to decide.
+- *`HoldsApply`* was read only by `haltReason`. It is replaced by
+  `HealthState.VersionCheck`, the last answered report, which the health
+  route counts against when the add-on does not answer.
+- *Read again.* The route counts against the report it serves, and a fresh
+  read (`?fresh=true`) reads the add-on live, so the counts follow it at
+  once. A held row is asked again at its `not_before`, the later of
+  `Retry-After` and the monitor's probe interval (30 s): no second path.
+- *9j's pick* of one waiting change (§12.4) is not designed here.

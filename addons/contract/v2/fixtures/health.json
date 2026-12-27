@@ -6,6 +6,7 @@
     "state": "changed",
     "version": "TrueNAS-25.10.5",
     "note": "TrueNAS changed 1 function Syndra uses.",
+    "checked_at": "2026-11-10T09:12:03Z",
     "functions": [
       {
         "name": "user.update",
@@ -13,7 +14,6 @@
         "verdict": "changed",
         "detail": "smb: was boolean, now string",
         "holds": [
-          "apply",
           "password.set"
         ]
       },

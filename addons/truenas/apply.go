@@ -635,16 +635,14 @@ func (s *server) handleApply(w http.ResponseWriter, r *http.Request, body []byte
 // applyNow is one apply that was not a replay, admitted by the lifecycle gate
 // and alone for its subject (once).
 func (s *server) applyNow(ctx context.Context, w http.ResponseWriter, req ApplyRequest) {
-	if supported, why := s.nas.MajorSupported(); !supported {
-		// A mutation against an untested major is held, not attempted: 503 with
-		// Retry-After, so it waits for the add-on update (design-version-check
-		// §7). Reads continue; this is the half that could break something.
-		writeError(w, http.StatusServiceUnavailable, CodeTargetVersionUnsupported, why, nil)
-		return
-	}
-
 	outcome, status, err := s.applyOne(ctx, req)
+	var held *versionHeld
 	switch {
+	case errors.As(err, &held):
+		// A function this change needs is not unchanged: held, nothing sent,
+		// 503 with Retry-After and the functions it needs, so it waits for the
+		// add-on update without spending an attempt (design-version-check §14).
+		writeError(w, http.StatusServiceUnavailable, CodeTargetVersionUnsupported, held.Error(), held.details())
 	case writeUnsupported(w, err, true):
 		// A read before the first write failed its decode: nothing was sent,
 		// and it waits for the add-on update without spending an attempt.
@@ -701,6 +699,12 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 	}
 
 	current, binding, conflict, truncated, adopt, err := s.locate(ctx, req)
+	// Judged before anything is concluded from the read or sent: what this
+	// apply will call, against the version check (gate).
+	ctx, held := s.gate(ctx, current, desired)
+	if held != nil {
+		return ApplyOutcome{}, http.StatusServiceUnavailable, held
+	}
 	err = readBeforeWrite(err) // locate only reads the NAS
 	if errors.Is(err, errNoIdentityToDeriveFrom) && noAccountToSwitchOff(nil, desired) {
 		// No binding, so no account of theirs here, and nothing to make: the
@@ -1531,6 +1535,9 @@ func (s *server) mutate(c caller, write string, do func() error) error {
 // send is one NAS write through mutate: the method the intent names is the
 // method sent, one variable for both.
 func (s *server) send(ctx context.Context, c caller, method string, params, out any) error {
+	if err := ungated(ctx, method); err != nil {
+		return err // before its intent: nothing was sent
+	}
 	return s.mutate(c, method, func() error { return s.nas.sendWrite(ctx, method, params, out) })
 }
 

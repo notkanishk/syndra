@@ -109,6 +109,10 @@ type ApplyResponse struct {
 	LifecycleRefusal bool
 	// Why is Unread of the reply: a reachability cause spends no attempt.
 	Why Why
+	// HeldBy is a TARGET_VERSION_UNSUPPORTED refusal's details.functions: the
+	// app functions this change needs that the add-on is behind on, which the
+	// row records (held_by, design-version-check §14). Nil on any other reply.
+	HeldBy []string
 }
 
 // Standing is whether an account on a target can be used yet, and who is
@@ -217,6 +221,9 @@ func Apply(ctx context.Context, req ApplyRequest) ApplyResponse {
 	out := ApplyResponse{
 		Outcome: resp.Outcome, Status: resp.Status, Err: resp.Err,
 		LifecycleRefusal: resp.LifecycleRefusal, Code: resp.Code, Why: Unread(resp),
+	}
+	if resp.Code == CodeTargetVersionUnsupported {
+		out.HeldBy = heldFunctions(resp.Body)
 	}
 	var wire applyWire
 	decodeErr := DecodeReply(resp.Body, &wire)

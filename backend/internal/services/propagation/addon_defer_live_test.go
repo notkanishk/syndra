@@ -3,8 +3,10 @@ package propagation
 import (
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,7 +18,6 @@ import (
 
 	"syndra/internal/addons"
 	"syndra/internal/db"
-	"syndra/internal/models"
 )
 
 // liveOutbox points db.PG at the throwaway _test database
@@ -129,61 +130,109 @@ func TestAnOutageLeavesTheRowToTheBackgroundDrainLive(t *testing.T) {
 	t.Fatalf("the background drain must claim the deferred row once due, got %d rows", len(got))
 }
 
-// Live: a revocation queued while a version hold halts the send spends no
-// attempt and gets no backoff across passes, and the first pass after the
-// hold ends claims it (design-version-check §7, slice 9g).
-func TestAVersionHoldSpendsNoAttemptLive(t *testing.T) {
+// Live: the hold decides per change (design-version-check §14). Three of the
+// Undertaker's removals are held, two by user.update, one by it and the quota
+// function, and Kane's change behind them is sent in the same pass; each held
+// row is pending with no attempt spent and held_by as answered. The counts
+// are per function (a row held by two counts under both) and per person (the
+// Undertaker once). Next pass, one held row answers an outage and one a
+// refusal that spends an attempt, and neither carries a hold; the third
+// lands; nothing is counted.
+func TestAVersionHoldHoldsOnlyTheChangesThatNeedItLive(t *testing.T) {
 	pool, ctx := liveOutbox(t)
 	const target = "hold-live"
 	if _, err := pool.Exec(ctx, `INSERT INTO targets (target) VALUES ($1) ON CONFLICT DO NOTHING`, target); err != nil {
 		t.Fatalf("seed target: %v", err)
 	}
-	var id string
-	if err := pool.QueryRow(ctx, `
-		INSERT INTO propagation_outbox (op_type, user_id, payload_json, idempotency_key, initiated_by, source, target, withdraws_only)
-		VALUES ('apply', 'the-undertaker', '{}', gen_random_uuid(), 'tester', 'direct', $1, true) RETURNING id`,
-		target).Scan(&id); err != nil {
-		t.Fatalf("seed row: %v", err)
+	seed := func(user string, removal bool) string {
+		var id string
+		if err := pool.QueryRow(ctx, `
+			INSERT INTO propagation_outbox (op_type, user_id, payload_json, idempotency_key, initiated_by, source, target, withdraws_only)
+			VALUES ('apply', $2, '{}', gen_random_uuid(), 'tester', 'direct', $1, $3) RETURNING id`,
+			target, user, removal).Scan(&id); err != nil {
+			t.Fatalf("seed row: %v", err)
+		}
+		return id
 	}
+	lock, lockQuota, retry, give := seed("the-undertaker", true), seed("the-undertaker", true), seed("the-undertaker", true), seed("kane", false)
 	t.Cleanup(func() {
 		_, _ = pool.Exec(ctx, `DELETE FROM propagation_outbox WHERE target = $1`, target)
 		_, _ = pool.Exec(ctx, `DELETE FROM targets WHERE target = $1`, target)
 	})
 
-	h := stubAddonDrain(t)
-	t.Cleanup(swap(&registeredAddons, func() []addons.Registration { return []addons.Registration{{Target: target}} }))
-	// The real claim for this target alone: the Zitadel leg must not take
-	// another test's rows.
-	t.Cleanup(swap(&claimRevocations, func(ctx context.Context, tg string, n int) ([]models.PendingPropagation, error) {
-		if tg != target {
-			return nil, nil
-		}
-		return db.ClaimPendingRevocations(ctx, tg, n)
-	}))
-	t.Cleanup(swap(&countPendingFor, db.CountPendingForTarget))
+	stubAddonDrain(t)
+	t.Cleanup(swap(&claimPending, db.ClaimPendingPropagations))
 	t.Cleanup(swap(&markSending, db.MarkPropagationSending))
-	t.Cleanup(swap(&addonState, func(string) addons.HealthState {
-		return addons.HealthState{State: addons.StateAnswering, HoldsApply: true}
+	t.Cleanup(swap(&deferRow, db.DeferPropagation))
+	t.Cleanup(swap(&markApplied, db.MarkPropagationApplied))
+	t.Cleanup(swap(&requeue, db.RequeuePropagation))
+	heldBy := func(fns ...string) addons.ApplyResponse {
+		return addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported,
+			Why: addons.Why{Reason: addons.ReasonAddonOutdated}, HeldBy: fns}
+	}
+	answers := map[string]addons.ApplyResponse{
+		lock:      heldBy("user.update"),
+		lockQuota: heldBy("pool.dataset.set_quota", "user.update"),
+		retry:     heldBy("user.update"),
+		give:      {Outcome: addons.OutcomeSucceeded},
+	}
+	t.Cleanup(swap(&applyEntitlement, func(_ context.Context, req addons.ApplyRequest) addons.ApplyResponse {
+		return answers[req.CallID]
 	}))
-	for range 3 {
-		if res, err := DrainRevocations(ctx); err != nil || res.Reason != addons.ReasonAddonOutdated {
-			t.Fatalf("runner: %+v %v", res, err)
+	row := func(id string) (status string, attempts int, held []string) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `SELECT status, attempts, held_by FROM propagation_outbox WHERE id = $1`, id).
+			Scan(&status, &attempts, &held); err != nil {
+			t.Fatal(err)
 		}
-		if res, err := DrainAddon(ctx, target); err != nil || res.Reason != addons.ReasonAddonOutdated || res.Waiting != 1 {
-			t.Fatalf("send: %+v %v", res, err)
+		return
+	}
+	counts := func() (int, map[string]int) {
+		t.Helper()
+		removals, err := db.CountWaitingRemovals(ctx, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byFunction, err := db.CountWaitingByFunction(ctx, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return removals, byFunction
+	}
+
+	if res, err := DrainAddon(ctx, target); err != nil || res.Halted {
+		t.Fatalf("a version hold never halts the pass: %+v %v", res, err)
+	}
+	for id, want := range map[string][]string{lock: {"user.update"}, lockQuota: {"pool.dataset.set_quota", "user.update"}, retry: {"user.update"}} {
+		if status, attempts, held := row(id); status != "pending" || attempts != 0 || !slices.Equal(held, want) {
+			t.Fatalf("held row %s: %s, %d attempts, held by %v; want pending, 0, %v", id, status, attempts, held, want)
 		}
 	}
-	var attempts int
-	var deferred bool
-	if err := pool.QueryRow(ctx, `SELECT attempts, not_before IS NOT NULL FROM propagation_outbox
-		WHERE id = $1 AND status = 'pending'`, id).Scan(&attempts, &deferred); err != nil {
-		t.Fatalf("the row must still be pending: %v", err)
+	if status, _, _ := row(give); status != "applied" {
+		t.Fatalf("the change behind the held ones is sent: %s", status)
 	}
-	if attempts != 0 || deferred || len(h.dispatched) != 0 {
-		t.Fatalf("held: attempts %d, deferred %t, sent %d; want none", attempts, deferred, len(h.dispatched))
+	if removals, byFunction := counts(); removals != 1 ||
+		!maps.Equal(byFunction, map[string]int{"user.update": 3, "pool.dataset.set_quota": 1}) {
+		t.Fatalf("want the Undertaker once, user.update 3 and the quota 1; got %d %v", removals, byFunction)
 	}
-	got, err := db.ClaimPendingRevocations(ctx, target, 100)
-	if err != nil || len(got) != 1 || got[0].ID != id {
-		t.Fatalf("the first pass after the hold claims the revocation: %v %v", got, err)
+
+	closed := addons.CallResponse{Outcome: addons.OutcomeUnreached, Err: errors.New("dial tcp: connection refused")}
+	answers[lock] = addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Err: closed.Err, Why: addons.Unread(closed)}
+	answers[lockQuota] = addons.ApplyResponse{Outcome: addons.OutcomeSucceeded}
+	answers[retry] = addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Status: 502, Why: addons.Why{Reason: addons.ReasonReadRefused}}
+	if res, err := DrainAddon(ctx, target); err != nil || res.Halted {
+		t.Fatalf("second pass: %+v %v", res, err)
+	}
+	if status, attempts, held := row(lock); status != "pending" || attempts != 0 || len(held) != 0 {
+		t.Fatalf("an outage after a hold: %s, %d attempts, held by %v; want pending, 0, none", status, attempts, held)
+	}
+	if status, attempts, held := row(retry); status != "pending" || attempts != 1 || len(held) != 0 {
+		t.Fatalf("a requeue after a hold: %s, %d attempts, held by %v; want pending, 1, none", status, attempts, held)
+	}
+	if status, _, _ := row(lockQuota); status != "applied" {
+		t.Fatalf("the held row lands once answered: %s", status)
+	}
+	if removals, byFunction := counts(); removals != 0 || len(byFunction) != 0 {
+		t.Fatalf("nothing held, nothing counted: %d %v", removals, byFunction)
 	}
 }

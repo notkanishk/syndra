@@ -602,18 +602,42 @@ func CountPendingForTarget(ctx context.Context, target string) (int, error) {
 	return n, nil
 }
 
-// CountWaitingRemovals counts the people one target's unsent removals are
-// for: unresolved rows that only take access away (sendsOnItsOwn), one per
-// person however many of theirs wait. The notice a version hold shows reads
-// it: someone who left still has access (design-version-check §6, §9).
+// CountWaitingRemovals counts the people one target's version hold keeps
+// access for: unresolved rows that only take access away (sendsOnItsOwn) and
+// that the add-on last held for its version check (held_by), one per person
+// however many of theirs wait. The notice a version hold shows reads it
+// (design-version-check §9, §14).
 func CountWaitingRemovals(ctx context.Context, target string) (int, error) {
 	const q = `SELECT COUNT(DISTINCT p.user_id) FROM propagation_outbox p
-		WHERE p.status IN ('pending','in_flight') AND p.target = $1 AND ` + sendsOnItsOwn
+		WHERE p.status IN ('pending','in_flight') AND p.target = $1 AND cardinality(p.held_by) > 0 AND ` + sendsOnItsOwn
 	var n int
 	if err := querier(ctx).QueryRow(ctx, q, target).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count waiting removals for %s: %w", target, err)
 	}
 	return n, nil
+}
+
+// CountWaitingByFunction counts one target's unresolved rows per app function
+// the add-on last held them for (held_by): a row held by two counts under
+// both. Nothing forecast: a row is counted once the add-on has answered it.
+func CountWaitingByFunction(ctx context.Context, target string) (map[string]int, error) {
+	const q = `SELECT f, COUNT(DISTINCT p.id) FROM propagation_outbox p, unnest(p.held_by) AS f
+		WHERE p.status IN ('pending','in_flight') AND p.target = $1 GROUP BY f`
+	rows, err := querier(ctx).Query(ctx, q, target)
+	if err != nil {
+		return nil, fmt.Errorf("count waiting by function for %s: %w", target, err)
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var f string
+		var n int
+		if err := rows.Scan(&f, &n); err != nil {
+			return nil, fmt.Errorf("count waiting by function for %s: %w", target, err)
+		}
+		out[f] = n
+	}
+	return out, rows.Err()
 }
 
 // TargetsAwaitingDispatch lists active targets holding unresolved outbox rows,
@@ -921,7 +945,7 @@ var outboxBackoff = extcall.OutboxRetry
 // row indexes it, so the count and the wait cannot disagree.
 func RequeuePropagation(ctx context.Context, id, errMsg string) (int, error) {
 	const q = `UPDATE propagation_outbox
-		SET status='pending', attempts=attempts+1, last_error=$2, started_at=NULL,
+		SET status='pending', attempts=attempts+1, last_error=$2, started_at=NULL, held_by='{}',
 		    not_before = NOW() + make_interval(secs => ($3::float8[])[LEAST(attempts+1, cardinality($3::float8[]))])
 		WHERE id=$1 AND status='in_flight' RETURNING attempts`
 	var attempts int
@@ -993,11 +1017,17 @@ func backoffSchedule() []float64 {
 // Guarded by `status='in_flight'` like every other settle, so a row terminated
 // while its dispatch was out is not returned to pending on a target that no
 // longer exists.
-func DeferPropagation(ctx context.Context, id, reason string, after time.Duration) error {
+//
+// heldBy is the app functions an add-on's version check held it for
+// (TARGET_VERSION_UNSUPPORTED details.functions), empty for any other reason:
+// the row's held_by, its version hold's wait reason, replaced on every
+// deferral and emptied by a requeue (design-version-check §14). Its own
+// column, never wait_reason, which a held row that waits for staff keeps.
+func DeferPropagation(ctx context.Context, id, reason string, after time.Duration, heldBy []string) error {
 	return settleOne(ctx, "defer propagation", id,
 		`UPDATE propagation_outbox SET status='pending', last_error=$2, started_at=NULL,
-		 not_before = NOW() + make_interval(secs => $3)
-		 WHERE id=$1 AND status='in_flight'`, reason, after.Seconds())
+		 not_before = NOW() + make_interval(secs => $3), held_by = COALESCE($4::text[], '{}')
+		 WHERE id=$1 AND status='in_flight'`, reason, after.Seconds(), heldBy)
 }
 
 // GetPendingPropagations returns rows still in flight (pending or in_flight),

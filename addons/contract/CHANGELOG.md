@@ -3,6 +3,20 @@
 One entry per major or feature: what it is, the schema files it touches, and the
 fixture that changed. This file lives above both majors because it spans them.
 
+## The version check holds each change, not the whole send (slice 9h-a, 28 Dec 2026)
+
+`design-version-check.md` §14 (the owner's yes, 28 Dec 2026). An apply is
+judged on the functions that apply will call, decided by the add-on at each
+attempt: one that needs a `changed` or `missing` function answers
+`TARGET_VERSION_UNSUPPORTED` with `details.functions` naming them, and every
+other apply is sent. `version_check.functions[].holds` never names `apply`
+(the schema refuses it); it names operations only. `version_check` gains
+`checked_at`, optional, when the add-on finished the comparison, once for
+the whole report and absent while `unread`. Syndra records the named
+functions on the outbox row and no longer halts a system's whole send on a
+hold. Schema: `health.json`. Fixture: `health.json` (`apply` out of
+`holds`, `checked_at` in).
+
 ## The add-on checks what it depends on: the contract (slice 9c, 23 Nov 2026)
 
 `design-version-check.md` §7. `/health`'s `version_tested` and

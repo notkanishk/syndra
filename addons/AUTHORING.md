@@ -133,10 +133,17 @@ Four steps, in order. Each ends on something you can check.
    setting the app holds) through a `changed` function MUST be held, nothing
    sent, with 503 `TARGET_VERSION_UNSUPPORTED`, a `Retry-After` and
    `details` naming the `functions` and their `verdict`; through a `missing`
-   one it is withdrawn in the manifest. `/health` MUST report the check in
-   `version_check`: `state` (`unread` until the check has answered), and
-   per function its `verdict` and the writes it `holds`, from the same
-   source as the manifest's `available`, so no write offered is one held.
+   one an operation is withdrawn in the manifest. An apply is judged on the
+   functions *that* apply will call, decided at each attempt from what it
+   will do, its reads and read-back included, and checked before its first
+   write: one that needs a function that is not `unchanged` is held and
+   names the ones it needs; every other is sent. Syndra records the names
+   on the change and counts them per function. `/health` MUST report the
+   check in `version_check`: `state` (`unread` until the check has
+   answered), `checked_at` (when it finished, once for the whole report),
+   and per function its `verdict` and the operations it `holds` (never
+   `apply`), from the same source as the manifest's `available`, so no
+   write offered is one held.
    The add-on MUST go on answering reads, `/plan` included.
    `/lifecycle` changes only the add-on and is accepted in every
    state ([`POST /lifecycle`](#post-lifecycle)). An app with no description
@@ -692,6 +699,7 @@ Schema: `v2/schema/health.json`.
     "state": "changed",
     "version": "TrueNAS-25.10.5",
     "note": "TrueNAS changed 1 function Syndra uses.",
+    "checked_at": "2026-11-10T09:12:03Z",
     "functions": [
       {
         "name": "user.update",
@@ -699,7 +707,6 @@ Schema: `v2/schema/health.json`.
         "verdict": "changed",
         "detail": "smb: was boolean, now string",
         "holds": [
-          "apply",
           "password.set"
         ]
       },

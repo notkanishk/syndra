@@ -3,9 +3,11 @@ package propagation
 import (
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -373,97 +375,76 @@ func TestAnUnknownLifecycleHaltsAsReadOnly(t *testing.T) {
 	}
 }
 
-// A version hold (the add-on's version_check holds apply) halts both passes
-// as addon_outdated before anything is claimed: a revocation queued while
-// held is not sent and spends no attempt, however many passes run, and lands
-// on the first pass after the hold ends (design-version-check §7, slice 9g).
-func TestAVersionHoldWaitsUnsentAndLandsWhenItEnds(t *testing.T) {
-	h := stubAddonDrain(t, addonRow("o1"))
-	held := true
-	t.Cleanup(swap(&addonState, func(string) addons.HealthState {
-		return addons.HealthState{State: addons.StateAnswering, HoldsApply: held}
+// A version hold never halts a pass (design-version-check §14): the add-on
+// holds each change that needs a changed function, the row records the
+// functions it named and waits with no attempt spent, and the row behind it
+// is sent in the same pass.
+func TestAVersionHoldHoldsTheRowAndSendsTheOneBehindIt(t *testing.T) {
+	h := stubAddonDrain(t, addonRow("held"), addonRow("sent"))
+	t.Cleanup(swap(&applyEntitlement, func(_ context.Context, req addons.ApplyRequest) addons.ApplyResponse {
+		h.dispatched = append(h.dispatched, req)
+		if req.CallID == "held" {
+			return addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported,
+				Why: addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update"}, HeldBy: []string{"user.update"}}
+		}
+		return addons.ApplyResponse{Outcome: addons.OutcomeSucceeded}
 	}))
-	t.Cleanup(swap(&registeredAddons, func() []addons.Registration { return []addons.Registration{{Target: "truenas"}} }))
-	queued := true
-	claims := 0
-	t.Cleanup(swap(&claimRevocations, func(_ context.Context, target string, _ int) ([]models.PendingPropagation, error) {
-		if target == db.TargetZitadel || !queued {
-			return nil, nil
-		}
-		claims++
-		return []models.PendingPropagation{addonRow("lock-1")}, nil
-	}))
-	sends := 0
-	t.Cleanup(swap(&markSending, func(context.Context, string) error { sends++; return nil }))
-	t.Cleanup(swap(&countPendingFor, func(context.Context, string) (int, error) { return 2, nil }))
-
-	for pass := range 3 {
-		bg, err := DrainRevocations(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		op, err := DrainAddon(context.Background(), "truenas")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bg.Halted || bg.Reason != addons.ReasonAddonOutdated || bg.HaltedTarget != "truenas" {
-			t.Fatalf("pass %d runner: want a halt as addon_outdated naming truenas, got %+v", pass, bg)
-		}
-		if !op.Halted || op.Reason != addons.ReasonAddonOutdated || op.Waiting != 2 {
-			t.Fatalf("pass %d send: want a halt as addon_outdated saying how many wait, got %+v", pass, op)
-		}
-	}
-	if claims != 0 || sends != 0 || len(h.dispatched) != 0 {
-		t.Fatalf("held: nothing claimed, no attempt spent, nothing sent; got %d claims, %d attempts, %d sent", claims, sends, len(h.dispatched))
-	}
-
-	held = false
-	if _, err := DrainRevocations(context.Background()); err != nil {
+	res, err := DrainAddon(context.Background(), "truenas")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if sends != 1 || len(h.applied) != 1 || h.applied[0] != "lock-1" {
-		t.Fatalf("the first pass after the hold sends the revocation once: %d attempts, applied %v", sends, h.applied)
+	if res.Halted || len(h.dispatched) != 2 || !slices.Equal(h.applied, []string{"sent"}) {
+		t.Fatalf("the pass goes on past a held row: %+v, sent %d, applied %v", res, len(h.dispatched), h.applied)
+	}
+	if !slices.Equal(h.released, []string{"held"}) || len(h.heldBy) != 1 || !slices.Equal(h.heldBy[0], []string{"user.update"}) ||
+		h.attempts != 0 {
+		t.Fatalf("the held row waits with what held it and no attempt spent: released %v, held by %v, attempts %d",
+			h.released, h.heldBy, h.attempts)
+	}
+	if haltReason(addons.HealthState{State: addons.StateAnswering}) != "" {
+		t.Fatal("an answering active target halts nothing")
 	}
 }
 
-// The hold is the add-on's answer, so it halts only an answering target: one
-// that is down halts as down. It comes before the maintenance switch, whose
-// next step (make it active) would not send anything either.
-func TestHaltReasonReadsTheVersionHold(t *testing.T) {
-	for _, tc := range []struct {
-		st   addons.HealthState
-		want string
-	}{
-		{addons.HealthState{State: addons.StateAnswering, HoldsApply: true}, addons.ReasonAddonOutdated},
-		{addons.HealthState{State: addons.StateAnswering, HoldsApply: true, Lifecycle: "draining"}, addons.ReasonAddonOutdated},
-		{addons.HealthState{State: addons.StateAppUnreachable, HoldsApply: true}, string(addons.StateAppUnreachable)},
-		{addons.HealthState{State: addons.StateAnswering}, ""},
-	} {
-		if got := haltReason(tc.st); got != tc.want {
-			t.Errorf("haltReason(%+v) = %q, want %q", tc.st, got, tc.want)
-		}
+// An outage defers a row with no functions: it carries no hold reason.
+func TestAnOutageDefersARowHeldByNothing(t *testing.T) {
+	h := stubAddonDrain(t, addonRow("o1"))
+	closed := addons.CallResponse{Outcome: addons.OutcomeUnreached, Err: errors.New("dial tcp: connection refused")}
+	h.resp = addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Err: closed.Err, Why: addons.Unread(closed)}
+	if _, err := DrainAddon(context.Background(), "truenas"); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.heldBy) != 1 || h.heldBy[0] != nil {
+		t.Fatalf("an outage holds by no function, got %v", h.heldBy)
 	}
 }
 
-// The waiting-removals count is asked only while the pass halts for the
-// version hold, and is then the outbox's count (slice 9g).
-func TestWaitingRemovalsCountsOnlyWhileTheHoldHalts(t *testing.T) {
+// What a version hold keeps waiting is the add-on's refusals, counted only
+// under a function the report lists as not unchanged, and never as zero.
+func TestWaitingCountsOnlyTheReportsHeldFunctions(t *testing.T) {
 	stubAddonDrain(t)
-	asked := 0
-	t.Cleanup(swap(&countRemovals, func(_ context.Context, target string) (int, error) { asked++; return 3, nil }))
-	for _, tc := range []struct {
-		st   addons.HealthState
-		want int
-	}{
-		{addons.HealthState{State: addons.StateAnswering, HoldsApply: true}, 3},
-		{addons.HealthState{State: addons.StateAnswering}, 0},
-		{addons.HealthState{State: addons.StateAnswering, Lifecycle: "read_only"}, 0},
-		{addons.HealthState{State: addons.StateAddonUnreachable, HoldsApply: true}, 0},
-	} {
-		asked = 0
-		n, err := WaitingRemovals(context.Background(), tc.st, "truenas")
-		if err != nil || n != tc.want || (asked == 1) != (tc.want > 0) {
-			t.Errorf("%+v: got %d (%v), asked %d times, want %d", tc.st, n, err, asked, tc.want)
+	t.Cleanup(swap(&countRemovals, func(context.Context, string) (int, error) { return 3, nil }))
+	t.Cleanup(swap(&countByFunction, func(context.Context, string) (map[string]int, error) {
+		return map[string]int{"user.update": 5, "pool.dataset.set_quota": 1, "user.query": 2, "not.in.report": 4}, nil
+	}))
+	report := addons.VersionCheck{State: "changed", Functions: []addons.VersionFunction{
+		{Name: "user.update", Verdict: "changed"},
+		{Name: "pool.dataset.set_quota", Verdict: "missing"},
+		{Name: "user.query", Verdict: "unchanged"},
+		{Name: "group.query", Verdict: "changed"},
+	}}
+	removals, byFunction, err := Waiting(context.Background(), "truenas", report)
+	want := map[string]int{"user.update": 5, "pool.dataset.set_quota": 1}
+	if err != nil || removals != 3 || !maps.Equal(byFunction, want) {
+		t.Fatalf("got %d %v (%v), want 3 %v", removals, byFunction, err, want)
+	}
+	t.Cleanup(swap(&countRemovals, func(context.Context, string) (int, error) {
+		t.Fatal("a report holding nothing reads nothing")
+		return 0, nil
+	}))
+	for _, state := range []string{"unchanged", "unread", ""} {
+		if removals, byFunction, _ := Waiting(context.Background(), "truenas", addons.VersionCheck{State: state}); removals != 0 || byFunction != nil {
+			t.Fatalf("a %q report counts nothing: %d %v", state, removals, byFunction)
 		}
 	}
 }
