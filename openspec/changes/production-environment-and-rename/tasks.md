@@ -69,11 +69,11 @@
 - [x] 8.2 `sync`: build, vet, test
 - [x] 8.3 `ui`: 349 tests, lint, production build
 - [x] 8.4a Proxied-origin resolution consolidated into `lib/request-url.ts`; all 6 call sites routed through it, 12 tests
-- [ ] 8.4 Post-deploy: log in via Zitadel and confirm the `admin` role resolves
+- [ ] 8.4 **Confirm the `admin` role resolves after deploy.** Post-deploy: log in via Zitadel and confirm the `admin` role resolves
 - [x] 8.5 Codebase-memory refresh after the rename — full re-index (6547 nodes, 14163 edges); the rename moved every Go module path, so an incremental pass would have left the graph pointing at symbols under the old module
 
 ## 9. Follow-ups (separate changes)
 
-- [ ] 9.1 Second Zitadel instance for development
-- [ ] 9.2 Rebuild `<LEGACY_HOST>` from `DEPLOY.md`
+- [ ] 9.1 **Set up a second Zitadel instance for development.** Second Zitadel instance for development
+- [ ] 9.2 **Rebuild the legacy host from the deploy guide.** Rebuild `<LEGACY_HOST>` from `DEPLOY.md`
 - [x] 9.3 ~~Fix~~ **delete** `scripts/deploy-lxc.sh` — the runner supersedes it, and a script that `rm -rf`s a remote directory holding `.env` and the machine key is not worth repairing

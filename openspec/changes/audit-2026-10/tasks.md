@@ -91,4 +91,4 @@
   - The smoke scripts share the env loader.
   - StatCard via `next/link`.
   - Four heavy dialogs load on demand.
-- [ ] 4.3 Not done, by choice: mega-component splits, a query-key registry, the arbitrary-utility codemod (review §2).
+- [ ] 4.3 **Splits and codemod left undone by choice.** Not done, by choice: mega-component splits, a query-key registry, the arbitrary-utility codemod (review §2).

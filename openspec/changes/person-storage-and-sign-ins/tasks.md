@@ -10,7 +10,7 @@
 - [x] 1.7 Read line gains one chip per system with no count (`NavSection.count` optional)
 - [x] 1.8 TrueNAS's page: each person row anchored; `?person=<id>#accounts` opens the list far enough, glides and flashes once; HoldDialog comment corrected
 - [x] 1.9 Pending changes seeds its search from `?q=` ("Waiting for you to send →" filtered to the person)
-- [ ] 1.10 `needs-info` The `norole` second sentence naming the roles that do reach the system
+- [ ] 1.10 `needs-info` **Name the roles that reach the system.** The `norole` second sentence naming the roles that do reach the system
 
 ## 2. Sign-ins (A-10 Part 2; owner, 3 Nov "1a with statistics")
 - [x] 2.1 Migration 000069: `usage_last_seen.app_id` in the key; `sign_in_daily`
@@ -22,5 +22,5 @@
 - [x] 2.7 App page: "9 people in 7 days · last sign-in 10 min ago" in the meta; the 30-day Sign-ins strip, naming nobody
 - [x] 2.8 Look up sign-ins: Activity tab and app page; reason and range; ends on its own result with Close; audit vocabulary `sign_ins.looked_up`
 - [x] 2.9 Insights "Held but not used" unchanged (any app of the role's project counts)
-- [ ] 2.10 `ready-for-human` First contact with a live Zitadel: confirm `events/_search` accepts `eventTypes` + `range` and returns `payload` as the tests assume (`zitadel/events.go`, UNOBSERVED like `GrantOriginByID`)
-- [ ] 2.11 `ready-for-human` Run `db/usage_live_test.go` against the dev box Postgres (migration 69, daily totals)
+- [ ] 2.10 `ready-for-human` **Confirm the event search against live Zitadel.** First contact with a live Zitadel: confirm `events/_search` accepts `eventTypes` + `range` and returns `payload` as the tests assume (`zitadel/events.go`, UNOBSERVED like `GrantOriginByID`)
+- [ ] 2.11 `ready-for-human` **Run the usage database test on dev Postgres.** Run `db/usage_live_test.go` against the dev box Postgres (migration 69, daily totals)

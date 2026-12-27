@@ -119,11 +119,11 @@ TrueNAS gives a new account the next free uid, and gives its personal group the 
 
 - [x] 11.1 The add-on assigns uids from its own range, 200000–999999 by default (`TRUENAS_ID_FLOOR`, `TRUENAS_ID_CEILING`). TrueNAS accepts 0–90,000,000 and can't change a uid later; the range sits clear of the NAS's own accounts, of Proxmox container ids (100000–165535) and of the idmap ranges above 90M. It keeps a high-water mark in its store, so a number is never handed out twice. Test
 - [x] 11.2 The personal group gets the same number: `group.create {gid: uid}`, then `user.create {group: <id>}`. If the user create fails, the group create is undone. Test
-- [ ] 11.3 Remediation, on the NAS:
+- [ ] 11.3 **Remediate reused identity numbers on the NAS.** Remediation, on the NAS:
   - [x] the 25 orphaned home folders are owned by root and private to the Admin group (14 Oct, with the owner's approval; the state before is kept for undo)
   - [x] the three Syndra-created accounts and their personal groups are deleted on TrueNAS (15 Oct, owner's approval); Syndra makes them again in the new range once the add-on and UI are complete
-  - [ ] files under `main` owned by a number no account or group holds are given to root, ACLs untouched, with the owners recorded for undo (owner runs it on the NAS, 15 Oct)
-  - [ ] their three bindings are released in Syndra ("Check for differences" on the system page lists them as pointing at nothing; owner, signed in)
+  - [ ] **Give ownerless files under `main` to root.** files under `main` owned by a number no account or group holds are given to root, ACLs untouched, with the owners recorded for undo (owner runs it on the NAS, 15 Oct)
+  - [ ] **Release the three bindings that point nowhere.** their three bindings are released in Syndra ("Check for differences" on the system page lists them as pointing at nothing; owner, signed in)
 
 ## 7a. Mapping dialog (owner, 14 Oct)
 
@@ -138,7 +138,7 @@ TrueNAS gives a new account the next free uid, and gives its personal group the 
 - [x] 7.2 `design_handoff_syndra/reconcile-2026-10/SHIPPED.md` for this slice
 - [x] 7.3 `Notice`, `NotOpenYet`, `NextStep` and the other new parts reached the design system (3 Nov 2026): `ui/.design-sync` rebuilt to 104 components and published into the Syndra Project canvas (Claude Design is retired; `design_handoff_syndra/BRIDGE.md`).
 - [x] 7.4 Fold in A-01 from design (operator intermediate state, "paused" wording, NAS with no groups of its own)
-- [ ] 7.5 Codebase-memory re-index (`detect_changes`)
+- [ ] 7.5 **Re-index codebase memory after the loop.** Codebase-memory re-index (`detect_changes`)
 
 ## 8. Where to connect, from the NAS (WALKTHROUGH Part 3)
 
@@ -170,15 +170,15 @@ The only Syndra writes in 60 days were prod's 3 `user.create` and 1 `user.update
 - [x] P1 Dev and prod shared the production NAS and its API key, and dev holds an unsent outbox row that would have drained against production. Dev's add-on was stopped on 14 Oct (owner: dev pushes nothing). It restarts on the next `docker compose up -d`. A separate key, or no NAS at all for dev, is still owed.
 - [x] P2 The three Syndra-created accounts were switched to nologin on 14 Oct (owner approved). SSH password login, SSH keys and sudo were already off.
 - [x] P2 (moot: the accounts were deleted on 15 Oct, 11.3) Two Syndra-created accounts were `smb: false`, with no password yet. Once the fix deploys, their first password switches SMB on. The test account was fixed by hand.
-- [ ] P2 Share permissions must come from the role groups, never `builtin_users`. Syndra deliberately never adds members to it (D8). The NAS-side permission changes are with the owner.
-- [ ] P2 NAS hardening and data-protection findings that aren't Syndra's own were reported to the owner directly. They are deliberately not recorded in this public repository.
+- [ ] P2 **Set share permissions from role groups only.** Share permissions must come from the role groups, never `builtin_users`. Syndra deliberately never adds members to it (D8). The NAS-side permission changes are with the owner.
+- [ ] P2 **Fix NAS findings reported privately to the owner.** NAS hardening and data-protection findings that aren't Syndra's own were reported to the owner directly. They are deliberately not recorded in this public repository.
 
 ## Found in production, 15 Oct 2026 (Pending changes never drained)
 
 - [x] P1 The plan promised "SMB enabled" for an account still waiting on its first password, a change the apply never makes (the password carries it). Every "Check for differences" queued a new convergence for each such account, each drained to "no change", and Pending changes never emptied. The plan now says what the apply says: no change, waiting for the password. Test
 - [x] P2 The periodic pass queued a second row for a bound person who already had one waiting, so one difference was two rows after two passes. One row per person now, the rule the unbound half already kept. Test
 - [x] P2 Pending changes showed an add-on convergence as "give /", labelled "Given by hand". The reason each caller writes (`SystemConvergence.Reason`) was never stored. It is now (`propagation_outbox.reason`, migration 53), in plain words: the check's own "Joins Staff.", "Gets an account, for a role they hold.", "Their roles changed." The row reads "TrueNAS account: …", and says who queued it: a person, or Check for differences. Test
-- [ ] P2 Releasing an account does not withdraw a convergence already waiting for that person, and the next pass queues a create for anyone who still holds a mapped role. Releasing is not a way to keep someone off TrueNAS; removing their role, or the mapping, is.
+- [ ] P2 **Decide whether releasing should withdraw a waiting create.** Releasing an account does not withdraw a convergence already waiting for that person, and the next pass queues a create for anyone who still holds a mapped role. Releasing is not a way to keep someone off TrueNAS; removing their role, or the mapping, is.
 
 ## Code review before the 15 Oct deploy
 
@@ -193,8 +193,8 @@ The only Syndra writes in 60 days were prod's 3 `user.create` and 1 `user.update
 - [x] R9 Role counts on the system page and Mappings counted a role's group, home and limit rows as three roles. Test
 - [x] R10 Limit dialog: when the new limit saves and the old one doesn't end, it says so and retries only the ending, instead of saving a third.
 - [x] R11 A fractional limit read back rounded to one decimal and was rewritten on an unrelated change. Test
-- [ ] R12 Not fixed: `home_root` is not re-checked at apply time or part of the plan's fingerprint, so a place destroyed after it was chosen would get plain directories. Rare; the add-on refuses stale reads when it is chosen.
-- [ ] R13 Not fixed: rows a role leaves with no group row (only possible if a removal failed before R8) are not shown with a Remove.
+- [ ] R12 **Re-check `home_root` when applying.** Not fixed: `home_root` is not re-checked at apply time or part of the plan's fingerprint, so a place destroyed after it was chosen would get plain directories. Rare; the add-on refuses stale reads when it is chosen.
+- [ ] R13 **Show Remove on rows with no group.** Not fixed: rows a role leaves with no group row (only possible if a removal failed before R8) are not shown with a Remove.
 
 ## Found in production, 15 Oct 2026 (one role asked for five times)
 
@@ -229,4 +229,4 @@ test_user asked five times, from one dialog, for Community, which they held for 
 - [x] E11 The decision plan read withdrawn or fulfilled requests as "will change" and then refused them; a holding it couldn't read let it say approve. Both fixed. Test
 - [x] E12 A write that queued nothing (a removal cancelled, the grant still standing) reported "pending"; it reports applied, and nothing tries to drain an empty id.
 - [x] E8 UI sweep owes design's request rows (route-requests): one status seat (dot, word, note), Withdraw outline and last, the role named on a member's row. Today a withdrawn row shows a pill plus "Applied", and a member's row names only the project. Done: `StatusSeat` for a settled row and `ActionOutcome placement="seat"` for one just decided (Approved / Declined / You withdrew this, the note under it; queued adds the faint why, then "Waiting for you to send →" without a second dot), in the queue, a member's rows, Home and a person's Requests tab; "Review declining these". Tests
-- [ ] E13 Motion built short of the board (Q-05 §4), for the motion sweep after A-05: settle's push-down utility unused, so disclosures open instantly; dialogs, popovers and cards animate in but not out; rows a filter change brings in replay arrive; `ui/src/lib/ui-view.tsx:84` glides with reduced motion on; ActionOutcome, the selection bar and the offline and degraded Notices don't move as Motion 2a, 3a and 6a draw. Since `reconcile-build` step 1: the two system Notices unfold by 6a (`Unfold`), outcomes fade into their slot (2a); the selection bar (3a) and the rest remain.
+- [ ] E13 **Finish the motion the board draws.** Motion built short of the board (Q-05 §4), for the motion sweep after A-05: settle's push-down utility unused, so disclosures open instantly; dialogs, popovers and cards animate in but not out; rows a filter change brings in replay arrive; `ui/src/lib/ui-view.tsx:84` glides with reduced motion on; ActionOutcome, the selection bar and the offline and degraded Notices don't move as Motion 2a, 3a and 6a draw. Since `reconcile-build` step 1: the two system Notices unfold by 6a (`Unfold`), outcomes fade into their slot (2a); the selection bar (3a) and the rest remain.

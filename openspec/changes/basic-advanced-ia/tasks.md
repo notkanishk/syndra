@@ -61,6 +61,6 @@ Task IDs prefixed `BIA-`. All complete unless marked otherwise.
 
 ## Open
 
-- [ ] BIA-35 Exercise the claim editor, the simulator, role → members and the direct-grant delete against a live Postgres + Redis + Zitadel. Unit-tested only so far.
-- [ ] BIA-36 Per-route manual a11y checklist (empty / loading / error / dense / ultra-wide / narrow / keyboard / light-theme contrast).
-- [ ] BIA-37 Legacy path alignment (`/policies` → `/automation/rules`, `/graph` → `/automation/access-map`, `/operations` → `/system/events`) behind redirects. Cosmetic; deliberately deferred.
+- [ ] BIA-35 **Test claims and direct grants against live services.** Exercise the claim editor, the simulator, role → members and the direct-grant delete against a live Postgres + Redis + Zitadel. Unit-tested only so far.
+- [ ] BIA-36 **Check each route's accessibility by hand.** Per-route manual a11y checklist (empty / loading / error / dense / ultra-wide / narrow / keyboard / light-theme contrast).
+- [ ] BIA-37 **Align legacy paths behind redirects.** Legacy path alignment (`/policies` → `/automation/rules`, `/graph` → `/automation/access-map`, `/operations` → `/system/events`) behind redirects. Cosmetic; deliberately deferred.

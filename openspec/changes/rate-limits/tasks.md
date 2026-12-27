@@ -27,5 +27,5 @@ Branch `feat/rate-limits`, 5 Nov 2026. Proposal: [proposal.md](proposal.md). Des
 
 ## Open
 
-- [ ] Read `rate_limits` on production's `/healthz/claims` after deploy. `fail_open` should be 0 and `limited` empty or small. #ready-for-human
-- [ ] Confirm production's Caddy writes the client's address as the last `X-Forwarded-For` entry. Caddy's default does, and DEPLOY.md's site block sets nothing that changes it, but this has not been read off the live box. Without it, every failure would share Caddy's bucket. Signed calls would be unaffected either way. #ready-for-human
+- [ ] **Read production rate limits after deploy.** Read `rate_limits` on production's `/healthz/claims` after deploy. `fail_open` should be 0 and `limited` empty or small. #ready-for-human
+- [ ] **Confirm Caddy forwards the client's address last.** Confirm production's Caddy writes the client's address as the last `X-Forwarded-For` entry. Caddy's default does, and DEPLOY.md's site block sets nothing that changes it, but this has not been read off the live box. Without it, every failure would share Caddy's bucket. Signed calls would be unaffected either way. #ready-for-human

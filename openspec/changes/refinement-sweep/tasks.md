@@ -47,17 +47,17 @@ Source: `design_handoff_syndra/reconcile-2026-10/from-design/A-17-refinement-swe
 ## Q · Owner questions (A-17 §3): today's behaviour, one line each
 - [x] Q1 (answered 5 Nov: Cancel first, ghost; `CANCEL_FIRST = true`) Dialog footer order. `ui/src/components/ui/Modal.tsx` `CANCEL_FIRST = false`, which was the majority (act first) when asked. `true` gives the recommended Cancel-first. CancelQueuedStep keeps "Keep it" first per RULES. `ready-for-human`
 - [x] Q2 (answered 5 Nov: disabled "Send changes", no count) Pending's empty Send button. `sendLabel()` in `ui/src/app/governance/pending/page.tsx` still says "Send 0 changes". `ready-for-human`
-- [ ] Q3 (owner: leave unchanged; a design pass, A-18, decides what replaces it) My access's "Nine roles across six rooms". The line is unchanged in `MemberAccess.tsx`; deleting it is the one change. `ready-for-human`
+- [ ] Q3 **Decide what replaces the My access summary line.** (owner: leave unchanged; a design pass, A-18, decides what replaces it) My access's "Nine roles across six rooms". The line is unchanged in `MemberAccess.tsx`; deleting it is the one change. `ready-for-human`
 - [x] Q4 (answered 5 Nov: Zitadel card deleted, text saved for relocation; login line has no dash; guard exemptions removed. The relocation is pending A-18) Mythology lines (the Zitadel card and the login line). Both unchanged. The em-dash guard parks `LoginDoor.tsx` and `app/zitadel/page.tsx` in `PARKED`. `ready-for-human`
 - [x] Q5 (answered 5 Nov: 28, `HEADER_TO_CONTENT = 28`) Header→content. `HEADER_TO_CONTENT = 18` in `PageHeader.tsx`; 28 is the recommended value. `ready-for-human`
 - [x] Q6 (answered 5 Nov: client id in a copyable "Client ID" tools row; project and person ids stay in Advanced meta as CopyableValue; grant ids out of headings) Ids in Advanced meta (person, project, app client id, grant id in a person's project headings). Left where they were. `ready-for-human`
 - [x] Q7 (answered 5 Nov: "Give a role", everywhere a person reads it) "Grant direct access". `GIVE_ROLE_LABEL` in `ui/src/components/people/GrantDirectAccess.tsx` holds it. `ready-for-human`
 
 ## Left, with reasons
-- [ ] L1 G14 "names link by default". UserName, ProjectName and BundleName have no `link` prop yet. The plain names A-17 listed are wrapped in `link-hover` Links on each screen. Flipping the default touches every caller and risks nested anchors, so it is its own change. `needs-triage`
-- [ ] L2 A-16's ShapeCard still has a hand-copied chevron and a Cancel-first footer. It was kept as merged; the sweep guards park it. (when the claims card reopens) `ready-for-agent`
-- [ ] L3 `ActionOutcome` has no "partly done" kind. RevokeDialog's partial result uses `applied` with the word "Partly done", which blooms green. `needs-triage`
-- [ ] L4 `ready-for-agent` Polish skipped by the area passes:
+- [ ] L1 **Make names link by default.** G14 "names link by default". UserName, ProjectName and BundleName have no `link` prop yet. The plain names A-17 listed are wrapped in `link-hover` Links on each screen. Flipping the default touches every caller and risks nested anchors, so it is its own change. `needs-triage`
+- [ ] L2 **Tidy ShapeCard's chevron and footer.** A-16's ShapeCard still has a hand-copied chevron and a Cancel-first footer. It was kept as merged; the sweep guards park it. (when the claims card reopens) `ready-for-agent`
+- [ ] L3 **Give `ActionOutcome` a "partly done" kind.** `ActionOutcome` has no "partly done" kind. RevokeDialog's partial result uses `applied` with the word "Partly done", which blooms green. `needs-triage`
+- [ ] L4 `ready-for-agent` **Finish the polish the area passes skipped.** Polish skipped by the area passes:
   - Insights: LaneMap pills, the Timeline track, Map vs Map | List.
   - Drift and Expiring: hand-made all-clear lines.
   - Holds due: column heads.

@@ -55,10 +55,10 @@
 
 ## Open
 
-- [ ] 6.1 The four-column tables (`/projects`, `/roles`) are cramped between
+- [ ] 6.1 **Move four-column tables to the desktop breakpoint.** The four-column tables (`/projects`, `/roles`) are cramped between
       the tablet and desktop breakpoints: the fixed columns and the 252px rail
       leave the name column a few dozen pixels, and names truncate to one
       letter. Pre-existing, systemic, and not what this change is about — the
       table layout wants the `desktop:` breakpoint rather than `tablet:`.
-- [ ] 6.2 Nothing is bound on the production target, so the index has still
+- [ ] 6.2 **See the systems index with real bound data.** Nothing is bound on the production target, so the index has still
       only been seen in its registered-and-empty state against real data.

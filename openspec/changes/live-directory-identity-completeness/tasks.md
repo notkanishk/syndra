@@ -52,5 +52,5 @@
 - [x] 6.1 `go test ./... && go vet ./...` in `backend/` — all packages pass.
 - [x] 6.2 `go test ./internal/directory/... -v` — 18 tests including the 6 new ones plus 2 added for partial-cache-skip; all pass.
 - [x] 6.3 `go test ./internal/zitadel/... -v` — new applications_test.go parse cases pass.
-- [ ] 6.4 Manual smoke on operator's live Zitadel: `/applications` shows real app names per project with `consumer` = `OIDC Client` / `API` / `SAML SP`. Setting a user's `title` metadata in Zitadel console causes the `/users` card to pick it up after ≤30s.
-- [ ] 6.5 Graph refresh via `mcp__codebase-memory-mcp__detect_changes`.
+- [ ] 6.4 **Smoke test app names and titles on live Zitadel.** Manual smoke on operator's live Zitadel: `/applications` shows real app names per project with `consumer` = `OIDC Client` / `API` / `SAML SP`. Setting a user's `title` metadata in Zitadel console causes the `/users` card to pick it up after ≤30s.
+- [ ] 6.5 **Refresh the graph after verification.** Graph refresh via `mcp__codebase-memory-mcp__detect_changes`.

@@ -26,8 +26,8 @@
 - [x] 4.1 `insights_snapshots` re-keyed from `taken_at`, first picture of a day kept; idempotent (live test: 23:00 UTC → next day, twice)
 - [x] 4.2 `sign_in_daily_recount` asked through 2026-11-05; `handlers.RecountSignInDays` recounts from Zitadel's log on the daily usage pass (tests: IST day, dedupe, waits, failure leaves all, halving)
 - [x] 4.3 future UTC-midnight hold ends and review dates → 23:59:59 IST of that day (live test: moves once; lifted, past and counted ends stay)
-- [ ] 4.4 Run on staging against production's copy before production; check the `[FINDINGS] sign-in totals … recounted` line after 6 Nov. UNVERIFIED that staging's Zitadel credentials read production's event log `ready-for-human`
-- [ ] 4.5 Production counts before deploy (no production access here). `ready-for-human`
+- [ ] 4.4 **Recount sign-in totals on staging before production.** Run on staging against production's copy before production; check the `[FINDINGS] sign-in totals … recounted` line after 6 Nov. UNVERIFIED that staging's Zitadel credentials read production's event log `ready-for-human`
+- [ ] 4.5 **Take production counts before the deploy.** Production counts before deploy (no production access here). `ready-for-human`
   ```sql
   SELECT count(*) FROM allowances WHERE lifted_at IS NULL AND
     ((expires_at > now() AND extract(epoch FROM expires_at) = floor(extract(epoch FROM expires_at)/86400)*86400) OR
@@ -45,5 +45,5 @@
 
 ## Open
 
-- [ ] Other "today" sites outside W1c still read the browser's day (`member/RecentChanges.tsx`, `member/MemberAccess.tsx`, `targets/UnconfirmedChanges.tsx`, `apps/claim-words.ts`, `lib/drift-filters.ts`, `app/operations/page.tsx`, `lib/greeting.ts`). Right in an IST browser. `ready-for-agent`
-- [ ] Hold, revoke and storage-limit endpoints take the instant verbatim; normalising them server-side like `askedEnd` would make an old client harmless too. `ready-for-agent`
+- [ ] **Read "today" in the configured zone everywhere else.** Other "today" sites outside W1c still read the browser's day (`member/RecentChanges.tsx`, `member/MemberAccess.tsx`, `targets/UnconfirmedChanges.tsx`, `apps/claim-words.ts`, `lib/drift-filters.ts`, `app/operations/page.tsx`, `lib/greeting.ts`). Right in an IST browser. `ready-for-agent`
+- [ ] **Normalise hold and limit end times server-side.** Hold, revoke and storage-limit endpoints take the instant verbatim; normalising them server-side like `askedEnd` would make an old client harmless too. `ready-for-agent`

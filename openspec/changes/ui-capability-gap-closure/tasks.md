@@ -77,7 +77,7 @@ Item ids match [`docs/UI-CAPABILITY-GAPS.md`](../../../docs/UI-CAPABILITY-GAPS.m
 - [x] 4.6 **C9a** Advanced shows **Zitadel's** grant id per project (Syndra's own row was already
       there, and answers a different question). Operator-only and not fetched otherwise; a project
       with no upstream grant says so rather than showing a dash — design Decision 15
-- [ ] 4.7 **C9b** Hardware sync state on the person page. **Not buildable:** there is no per-user
+- [ ] 4.7 **Show hardware sync state on the person page.** C9b Hardware sync state on the person page. **Not buildable:** there is no per-user
       sync state while the bridge is parked, and a panel that invented one would be the failure
       `/system/hardware-sync` exists to avoid. Blocked on the same contract as 5.1
 - [x] 4.8 **C4** Expiry acknowledgement, with the **reopens-when-the-grant-changes** rule.
@@ -95,17 +95,17 @@ Item ids match [`docs/UI-CAPABILITY-GAPS.md`](../../../docs/UI-CAPABILITY-GAPS.m
 - [x] 4.10 Every write that moves an expiry drops the queue built from expiries. `useCreateGrant`
       and `useApplyBulk` both now invalidate `review`; the second was unreported and had every key
       root except the screen a bulk extend is launched from (design Decision 21)
-- [ ] — **C5**, **C8** deferred with their trigger conditions recorded; see the audit doc
+- [ ] **Build the two deferred items when their triggers fire.** — **C5**, **C8** deferred with their trigger conditions recorded; see the audit doc
 
 ## 5. E — live deployment
 
-- [ ] 5.1 **E1** `/system/hardware-sync` distinguishes a deliberately parked sync from a broken one, instead of stating "not connected yet" as a static fact
+- [ ] 5.1 **Tell parked hardware sync apart from broken.** E1 `/system/hardware-sync` distinguishes a deliberately parked sync from a broken one, instead of stating "not connected yet" as a static fact
 
 ## 6. Doc drift found by the audit
 
 - [x] 6.1 `feature-coverage.md` — "rule edits flow through DELETE+CREATE". `PUT` is the edit
       path; `DELETE` now exists and is a retirement, not half of an edit
-- [ ] 6.2 `feature-coverage.md` — theme toggle / mode persistence "not evidenced"; both exist
-- [ ] 6.3 `feature-coverage.md` — audit actor "demo/static in UI flows"; resolved via the name resolver
-- [ ] 6.4 `ROADMAP.md` Phase 5 — Welcome Bundle Configuration listed open; it shipped
+- [ ] 6.2 **Correct the theme toggle entry in feature coverage.** `feature-coverage.md` — theme toggle / mode persistence "not evidenced"; both exist
+- [ ] 6.3 **Correct the audit actor entry in feature coverage.** `feature-coverage.md` — audit actor "demo/static in UI flows"; resolved via the name resolver
+- [ ] 6.4 **Mark Welcome Bundle Configuration as shipped.** `ROADMAP.md` Phase 5 — Welcome Bundle Configuration listed open; it shipped
 - [x] 6.5 `advanced-role-crud` — `DisplayLabel` references updated to record the relocation

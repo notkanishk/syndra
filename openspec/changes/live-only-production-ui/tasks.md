@@ -58,4 +58,4 @@
 - [x] 9.1 `cd backend && go vet ./... && go test ./...` — 215 tests pass.
 - [x] 9.2 `cd ui && bun run test && bun run lint && bun run build` — 10 tests pass, lint clean, build clean.
 - [x] 9.3 `openspec validate live-only-production-ui --strict` — passes.
-- [ ] 9.4 Codebase memory: `mcp__codebase-memory-mcp__detect_changes` and re-index after merge.
+- [ ] 9.4 **Re-index codebase memory after the merge.** Codebase memory: `mcp__codebase-memory-mcp__detect_changes` and re-index after merge.

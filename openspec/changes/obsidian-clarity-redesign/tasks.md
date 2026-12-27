@@ -94,7 +94,7 @@ Tasks are grouped by stage. Stage 1 must complete before Stage 2; Stage 2 and St
 ### 2.D Stage 2 verification
 
 - [x] OCR-S2-18 `bun run lint && bun run test && bun run build` clean (51/51 tests across 8 files); `go test ./...` clean (280/280) and `go vet ./...` clean.
-- [ ] OCR-S2-19 Manual checklist on each of `/`, `/users`, `/audit`: empty / loading / error / dense / ultra-wide / narrow / keyboard / light-theme contrast. (Pending — requires the user to drive the dev server in a browser.)
+- [ ] OCR-S2-19 **Run the manual checklist on three core pages.** Manual checklist on each of `/`, `/users`, `/audit`: empty / loading / error / dense / ultra-wide / narrow / keyboard / light-theme contrast. (Pending — requires the user to drive the dev server in a browser.)
 - [x] OCR-S2-20 Spec deltas updated (see `specs/operational-readiness`, `specs/user-management`, `specs/access-governance`); `detect_changes` invocation pending the codebase-memory MCP heartbeat.
 
 ## Stage 3 — Remaining pages
@@ -108,7 +108,7 @@ Tasks are grouped by stage. Stage 1 must complete before Stage 2; Stage 2 and St
 - [x] OCR-S3-07 `ui/src/app/zitadel/page.tsx`: new `<LiveStatusTile/>` glass card at the top of the page polls `useZitadelHealth()` every 10s and surfaces a `<Pulse/>` whose variant flips between steady-success (`ok` + `static`), amber-pulse (`disabled`), and red-pulse (`error` / unreachable). System-mode awareness already ships in the Sidebar (`SystemModeBadge`) so the page header reuses that chrome rather than duplicating it. The deeper CRUD sections (Projects, Users, Grants, Rotation) keep their imperative `apiGet`/`apiSend` shape — full hook migration of those is out of stage scope.
 - [x] OCR-S3-08 `ui/src/app/login/page.tsx`: hero treatment uses Fraunces (`font-display`) on the 5–6xl headline, three eyebrow-tagged glass tiles for the role split, and a `<Card variant="glass"/>` for the login form. The global `bg-blob-hero` mounted by `app/layout.tsx` provides the soft gradient background. Demo-cookie rejection in OIDC mode is unchanged — `process.env.ZITADEL_DOMAIN` still gates the `<DemoIdentityCard/>` at both render branches.
 - [x] OCR-S3-09 Stage 3 verification: `bun run lint && test && build` clean (62/62 tests across 11 files); `cd backend && go vet ./... && go test ./...` clean (280/280). Per-page tests added for `/requests`, `/bundles`, `/policies` asserting the no-raw-UUID regression contract plus the impact-accordion lazy-fetch invariant. Spec deltas updated under `specs/operational-readiness`, `specs/topology-graph`, `specs/access-governance`, `specs/application-claims`. `detect_changes` invoked. Manual per-page browser checklist tracked at OCR-S3-10.
-- [ ] OCR-S3-10 Manual per-page checklist on each Stage 3 route (`/projects`, `/applications`, `/bundles`, `/policies`, `/requests`, `/graph`, `/zitadel`, `/login`): empty / loading / error / dense / ultra-wide / narrow / keyboard / light-theme contrast. Pending — requires the user to drive the dev server in a browser.
+- [ ] OCR-S3-10 **Run the manual checklist on remaining pages.** Manual per-page checklist on each Stage 3 route (`/projects`, `/applications`, `/bundles`, `/policies`, `/requests`, `/graph`, `/zitadel`, `/login`): empty / loading / error / dense / ultra-wide / narrow / keyboard / light-theme contrast. Pending — requires the user to drive the dev server in a browser.
 
 ## Stage 4 — Orphan surfacing
 
@@ -140,7 +140,7 @@ Tasks are grouped by stage. Stage 1 must complete before Stage 2; Stage 2 and St
 - [x] OCR-S4-12 `bun run lint && bun run test && bun run build` clean (73/73 across 16 files; new routes ship at `/operations` 4.97kB + `/grants` 8.24kB).
 - [x] OCR-S4-13 Manual: `/operations` and `/grants` walked in browser. Confirmed: admin-gate redirect for non-admins on both routes; sidebar Admin section visible only to admins; reconciliation Drawer a11y (Tab cycle, Esc, focus restore, side-by-side `JsonView`); polling pause on hidden tab. Operations Intents tab observed empty against the demo backend — distinct architectural finding (`provisioning_intents` is only written from the Zitadel webhook + expiry scheduler paths, not from Syndra-UI direct grants), not a Stage 4 regression. Payload Modal a11y + open-on-row contract is covered by `Modal.test.tsx` (focus trap / Esc / aria-modal) and `app/operations/__tests__/page.test.tsx` (row click → Modal opens with payload). Live Modal validation deferred until the demo Zitadel Actions v2 webhook is registered (separate from this redesign plan).
 - [x] OCR-S4-14 Spec deltas finalized in `specs/operational-readiness/spec.md` (Bundle/role authoring Modal, Operations page, Grants page requirements added). `openspec validate obsidian-clarity-redesign --strict` ⇒ valid. ADR refresh + `detect_changes` invocation tracked alongside this stage.
-- [ ] OCR-S4-15 Once all stages merged: `openspec/changes/obsidian-clarity-redesign` ready for `/opsx:archive` consideration.
+- [ ] OCR-S4-15 **Archive the redesign once all stages merge.** Once all stages merged: `openspec/changes/obsidian-clarity-redesign` ready for `/opsx:archive` consideration.
 
 ## Stage 5 — Palette Finalization (handoff)
 

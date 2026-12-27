@@ -57,14 +57,14 @@
 
 ### Codebase memory
 
-- [ ] Run `mcp__codebase-memory-mcp__detect_changes` then re-index the backend module so the graph reflects the reshaped handler, new middleware, and new files.
+- [ ] **Re-index the backend after the handler reshape.** Run `mcp__codebase-memory-mcp__detect_changes` then re-index the backend module so the graph reflects the reshaped handler, new middleware, and new files.
 
 ### Final verification
 
-- [ ] `cd backend && go test ./... && go vet ./...` — all green.
-- [ ] `cd ui && bun run lint && bun run test && bun run build` — all green (no UI changes, but confirm no regression).
-- [ ] `openspec validate zitadel-actions-v2-deployment --strict` — passes.
-- [ ] Manual: start `go run ./backend/cmd/api`, run `scripts/smoke-test-action-v2.sh` — receives 200 with `append_claims` array (dev mode, no signing key).
+- [ ] **Run the backend tests and vet.** `cd backend && go test ./... && go vet ./...` — all green.
+- [ ] **Run the UI lint, tests and build.** `cd ui && bun run lint && bun run test && bun run build` — all green (no UI changes, but confirm no regression).
+- [ ] **Validate the change with `openspec validate`.** `openspec validate zitadel-actions-v2-deployment --strict` — passes.
+- [ ] **Smoke test the action endpoint locally.** Manual: start `go run ./backend/cmd/api`, run `scripts/smoke-test-action-v2.sh` — receives 200 with `append_claims` array (dev mode, no signing key).
 
 ### Rotate-command follow-up (2026-04-24)
 
@@ -79,7 +79,7 @@ Zitadel does not expire the Action target signing key (`CreateTargetRequest` has
 - [x] `IMPLEMENTATION.md`: new "Rotate-command follow-up (2026-04-24)" subsection enumerating what was built, what was deliberately scoped out, and why.
 - [x] `bash -n zitadel/actions/rotate.sh` — syntax clean.
 - [x] `openspec validate zitadel-actions-v2-deployment --strict` — still passes after the addendum.
-- [ ] Operator manual validation against live Zitadel: run `make zitadel-actions-register` to bootstrap, then `make zitadel-actions-rotate-key` and verify new key in both response and `.action-signing-key`, old key in `.action-signing-key.previous`. Swap env var, restart backend, confirm `make zitadel-actions-verify` passes.
+- [ ] **Validate bootstrap and key rotation on live Zitadel.** Operator manual validation against live Zitadel: run `make zitadel-actions-register` to bootstrap, then `make zitadel-actions-rotate-key` and verify new key in both response and `.action-signing-key`, old key in `.action-signing-key.previous`. Swap env var, restart backend, confirm `make zitadel-actions-verify` passes.
 
 ### Rotation-status panel (2026-04-24)
 

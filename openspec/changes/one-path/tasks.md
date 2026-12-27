@@ -19,7 +19,7 @@
   - `handlers/discovery_roles_test.go`;
   - UI: `deleteRole.test.tsx`, `revokeGrant.test.tsx`.
 - [x] 1.13 `handlers/roles.go` (`POST /api/v1/roles`) answers through `writeRoleWriteError`, so both screens answer refusals alike: a bad key is a 400 (was a 500), a lost reply is OUTCOME_UNKNOWN (was "Something went wrong"). `TestCreateRole_AnswersAsTheProjectsScreenDoes` (release/coherence)
-- [ ] 1.14 Deploy, then delete a role nobody holds on the dev box and confirm both audit rows and the read-back (operator-gated) #ready-for-human
+- [ ] 1.14 **Delete an unheld role and check the audit.** Deploy, then delete a role nobody holds on the dev box and confirm both audit rows and the read-back (operator-gated) #ready-for-human
 
 ## W1d · Retries (branch `fix/one-retry-core`)
 
@@ -63,16 +63,16 @@
   - One consent rule (6 Nov): Approve, Give, Zitadel › Users assign and Drift adopt take their hold from one hook, `useRuleConsent` / `RuleConsentFailed` (`components/requests/RuleConsent.tsx`): held while the rule preview loads, held when it fails, with the reason and Try again. Bulk give and approve are held by `RehearsalDialog` (no apply without a plan). (8 Nov: Give and Approve now take it from the planner, `usePlanConsent`, architecture-deepening 1.2; Zitadel › Users and Drift adopt keep `useRuleConsent`.)
   - Stopped sending says why (6 Nov): a refused row keeps `wait_reason = refused:<cause>` (`db.MarkPropagationRefused`, migration 000083 widens the 000056 check). Pending changes names the cause per row; Home's card counts per cause; add-on failures and older rows keep the general sentence.
   - MyStorage: a pause never ends by itself (an operator sets the add-on back to active) and nothing resumes on its end alone, so "by itself" and "a few minutes" are gone (`handlers/my_storage.go` Lifecycle doc).
-- [ ] 1.8g Deploy, then 503 one give on the dev box (stop Zitadel briefly) and watch it go on its own at the named time; audit shows `propagation.retried` #ready-for-human
+- [ ] 1.8g **Watch a retried give go through on dev.** Deploy, then 503 one give on the dev box (stop Zitadel briefly) and watch it go on its own at the named time; audit shows `propagation.retried` #ready-for-human
 - [x] 1.9 Move the add-on transport onto `extcall` (W1e): `addons/transport.go` (`doAuthenticatedWith` is one `extcall.Do`, `addonPolicy`, `addonAttempts = 1` keeps the old send-once rule); tests and guard in `addons/extcall_path_test.go`
-- [ ] 1.10 Owner: after deploy, watch `[ZITADEL] ... req=` lines during the next Zitadel blip #ready-for-human
+- [ ] 1.10 **Watch request logs during the next Zitadel blip.** Owner: after deploy, watch `[ZITADEL] ... req=` lines during the next Zitadel blip #ready-for-human
 
 ## W1b. Error envelope
 - [x] Move the envelope to `handlers/errors.go`; sanitise raw upstream text at 502/503/504 `ready-for-agent`
 - [x] Proxy errors use the envelope; gateway text never reaches the screen
 - [x] `merge_findings.go` and `claim_shape.go` bodies use the envelope
 - [x] `writeUpstream` at every raw call site, `rawUpstreamCodes` deleted; guard `TestNoErrorTextReachesAFiveHundredBody` (branch `fix/one-name-path`)
-- [ ] Route `bundles.go`, `access.go`, `claimserve/door.go`, the add-on writer through one envelope type `needs-triage`
+- [ ] **Route the other errors through one envelope.** Route `bundles.go`, `access.go`, `claimserve/door.go`, the add-on writer through one envelope type `needs-triage`
 
 Branch `fix/one-addon-pipe`, 5 Nov 2026. Proposal: [proposal.md](proposal.md).
 
@@ -92,9 +92,9 @@ Branch `fix/one-addon-pipe`, 5 Nov 2026. Proposal: [proposal.md](proposal.md).
 ## Open
 
 - [x] The add-on's `PUT /settings/{name}` reads the `Idempotency-Key` header and dedupes on it through the same store as apply and operations (`kindSetting`): a replay is answered from the first call and writes nothing; a call without a key writes as before (`TestASettingReplayIsAnsweredFromTheFirstCall`, mutation-checked).
-- [ ] (architecture-deepening item 3's last gap) Create-path home: plan projects a new account's home from the desired state, apply asks `decideHome` (which reads the target). They can still disagree when the folder already exists. Fixing it makes plan read the filesystem for new accounts, which changes plan output, so it was left. #needs-triage
+- [ ] **Make plan and apply agree on new homes.** (architecture-deepening item 3's last gap) Create-path home: plan projects a new account's home from the desired state, apply asks `decideHome` (which reads the target). They can still disagree when the folder already exists. Fixing it makes plan read the filesystem for new accounts, which changes plan output, so it was left. #needs-triage
 - [x] (release/coherence: `UnconfirmedChanges.tsx` words `lifecycle.set` as the system's own state, "Set TrueNAS to read-only"; the audit vocabulary already had "a maintenance change") The Unconfirmed changes card (`ui/.../UnconfirmedChanges.tsx`) and `ui/src/lib/audit-vocabulary.ts` have no wording for `lifecycle.set`; it falls back to the default sentence. A lifecycle row that settles `indeterminate` is settled by a person, not from a read. #ready-for-agent
-- [ ] Outcome-to-HTTP mapping per handler (audit family 2, "differs per handler") and "reads drop the breaker reason" are not part of W1e. #needs-triage
+- [ ] **Map outcomes to HTTP the same in every handler.** Outcome-to-HTTP mapping per handler (audit family 2, "differs per handler") and "reads drop the breaker reason" are not part of W1e. #needs-triage
 
 ## W2b · One cache refresh (branch `fix/one-refresh-path`)
 
@@ -122,8 +122,8 @@ Branch `fix/one-addon-pipe`, 5 Nov 2026. Proposal: [proposal.md](proposal.md).
 - [x] No id passed off as a name: `directory.Source.ProjectName` returns `(name, ok, err)`, `("", false, nil)` when unlisted (`directory/directory.go`, `zitadel.go`, `demo.go`, `demo/catalog.go`); `claim_shape.go`, `role_members.go`, `views.go` (`upsertRole`, observed-only bucket), `insights_trends.go`, `insights_lens.go` (`lensNamer`) and `roles.go` (`GlobalRoleCatalog`, a seventh) send `""`; the UI renders it through `projectLabel` / `ResolvedProjectName` (`useUsers.ts` select, `Makerspace.tsx`, `CreateRoleDialog.tsx`, `ProjectClaimDefault.tsx`, `roles/[key]/page.tsx`); `services/project_name_test.go`, `directory_test.go`, `roles_test.go`
 - [x] Go `roleLabel` (`services/views.go`) now is `humanizeKey` character for character, pinned by `ui/src/lib/__fixtures__/humanize-key.json`, read by `services/role_label_test.go` and `lib/__tests__/names.test.ts`
 - [x] Review (Opus, 10 Nov 2026) follow-ups: the map's placeholder project has no label and `projectLabel(name)`/`ProjectName` read an empty name as the one signal (the `name !== id` defence is gone, 22 call sites); stored maps blanked by migration 000085 (production had none); a role the map hasn't drawn is said "Project · Role" through the one fallbacks (`insights/lens.ts`, `TrendsTab` reads it); a role created without a display name is named `roleLabel(key)`, never the key (`services/roles.go`); unnamed projects sort by id (`ExplainUserAccess`); `UNKNOWN_PROJECT` is imported only by the names components (lint `no-restricted-imports`, `ui/eslint.config.mjs`); the name catalog's key and fetch are one `queryOptions` each (`useNameCatalog.ts`). Open, the owner's call: existing roles whose display name is their key.
-- [ ] SQL `ORDER BY name` (`db/bundle_includes.go`, `target_bindings.go`, `role_waits.go`): DB collation UNVERIFIED #needs-triage
-- [ ] One envelope type for `bundles.go`, `access.go`, `claimserve/door.go`, add-on writer #needs-triage
+- [ ] **Verify the database collation for name sorting.** SQL `ORDER BY name` (`db/bundle_includes.go`, `target_bindings.go`, `role_waits.go`): DB collation UNVERIFIED #needs-triage
+- [ ] **Use one error envelope type everywhere.** One envelope type for `bundles.go`, `access.go`, `claimserve/door.go`, add-on writer #needs-triage
 
 ## Coherence group D (branch `fix/coherence-remaining`)
 
@@ -148,9 +148,9 @@ Branch `fix/one-addon-pipe`, 5 Nov 2026. Proposal: [proposal.md](proposal.md).
 - [x] 2a.9 UI: observed holder numbers, recorded ones labelled; `holdersLine` never heads with a recorded number; six fallbacks sort by observed (`heldSortKey`); copy traced (see design)
 - [x] 2a.10 One `Left` for bulk, insights, usage and the entitlement path
 - [x] 2a.11 Parity and behaviour tests; two mutations checked
-- [ ] 2a.12 `handlers/bundles.go` `GET /bundles/{id}/roles` (working copy, the editor's own list) and `BundlePage.tsx` re-deriving includes (`:164-167`) left: the editor shows what it edits #needs-triage
+- [ ] 2a.12 **The bundle editor keeps showing what it edits.** `handlers/bundles.go` `GET /bundles/{id}/roles` (working copy, the editor's own list) and `BundlePage.tsx` re-deriving includes (`:164-167`) left: the editor shows what it edits #needs-triage
 - [x] 2a.13 `RequestHolding` (`db/access_requests.go:84`), `GrantDirectAccess` `noteOf`, `MemberAccess` and `observedRolesByProject` overwrite: W3b's holding index. Done 10 Nov 2026: `RequestHolding` answers from the standing (`services/standing.go`), `noteOf`/`askState`/the member catalogue read `holdings`, `MemberAccess` reads `standings`, `observedRolesByProject` keeps every grant row (it overwrote). See 2a.17
 - [x] 2a.14 `claim_shape.reachOf`, `insights_asof` (recorded fallback), the "Bundle … is unused" hint (assignments): onto the snapshot in W3b. Done 10 Nov 2026: `reachOf` already read it; `insights_asof` stores null before the first read (owner; migration 000084); the unused-bundle hint stays on assignments (owner), on its grouped count
 - [x] 2a.17 **Role standing, built with W3b's holding index (owner, 10 Nov 2026; folds in architecture-deepening item 2).** One answer to "does this person hold this role, and why", computed once by the backend and sent with each role; the UI only renders it, never combines sources. Exactly five standings: **held** (seen in Zitadel), **sent, not seen back yet**, **waiting to be sent**, **being removed** (removal queued; still held, because holding is observed), **not held**; each with its reason (the bundle, rule or direct grant that explains it). Today the person page reads `collectUserRoles` without `svcQueuedRevocations` while the cascade and what-if subtract them, so mid-removal they disagree; the standing ends that. Do not close W3b without it. **Built 10 Nov 2026** (branch `feat/role-standing`; design.md W3b): `db.latestDeliveries`/`Deliveries` (one latest-row read and rule, shared with the planner's `deliveredFor` and the cascades' `queuedRevocationsFor`), `services.standingOf`, `personBasis`, `accessSnapshot.Standing`/`BasisFor`, `holdingFrom`; `/users/{id}/access` sends `standings` and `holdings`, role members `standing`; UI `lib/standing.ts` + `standing-guard.test.ts`. Tests: `standing_test.go`, `standing_view_test.go`, `request_holding_test.go`, `role_deliveries_live_test.go`; UI `standing.test.ts`, the surfaces' tests. `observed_only` holders carry a standing too (10 Nov 2026; the delete guard still counts a holder being removed, owner).
-- [ ] 2a.15 Cost: bundle and rule lists now walk the snapshot per request, like the role catalogue. Watch on prod; cache the snapshot across requests if slow #needs-triage
-- [ ] 2a.16 After deploy: drift may raise rule targets whose source is only in Zitadel; triage them with their source (operator) #ready-for-human
+- [ ] 2a.15 **Cache the snapshot if bundle lists are slow.** Cost: bundle and rule lists now walk the snapshot per request, like the role catalogue. Watch on prod; cache the snapshot across requests if slow #needs-triage
+- [ ] 2a.16 **Triage drift on rule targets after deploy.** After deploy: drift may raise rule targets whose source is only in Zitadel; triage them with their source (operator) #ready-for-human

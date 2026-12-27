@@ -24,8 +24,8 @@
 - [x] A3.4 Phone: `NavSheet` gains the Input; page list stays until something is typed
 - [x] A3.5 `ui/.design-sync`: entry, config (map, `dtsPropsFor`, override), previews, NOTES
 - [x] A3.6 Tests: keys open it and not while typing; alphabetical groups; Basic versus Advanced versus member; Enter navigates; Esc closes; combobox and listbox roles; the phone sheet
-- [ ] A3.7 Resync and publish the design bundle with GoTo and Kbd `ready-for-human: needs Chrome and a publish`
-- [ ] A3.8 A phone entry for Go to in Basic's tab bar, if the owner wants one `needs-triage`
+- [ ] A3.7 **Resync and publish the bundle with GoTo and Kbd.** Resync and publish the design bundle with GoTo and Kbd `ready-for-human: needs Chrome and a publish`
+- [ ] A3.8 **Decide on a phone entry for Go to.** A phone entry for Go to in Basic's tab bar, if the owner wants one `needs-triage`
 
 ## B. First moment and system tokens (P2, P11, P12, P14)
 
@@ -39,9 +39,9 @@
 - [x] EOY-F8 P14 tests: sends-itself wording and the waits case.
 - [x] EOY-F9 Copy guide section 5 carries the forecast tense table; `lib/__tests__/forecastGuide.test.ts` holds it to `FORECAST`.
 - [x] EOY-F12 Pending changes narrows by `?role=<project id>/<role key>` under a clearable FilterChip, as `?person=` does (A-19 wave 1 follow-up). Roles that wait: a role with changes waiting shows its own "Waiting for you to send" link, which carries the role; the page's footer link stays the whole queue. The chip's clear drops the parameter; Send still sends everything. Tests in `governance/pending/__tests__/person.test.tsx` and `changes/__tests__/roles-that-wait.test.tsx`.
-- [ ] EOY-F9 Copy guide: add the forecast tense table to section 5 (`plain-language-copy/design.md`). `ready-for-agent`
-- [ ] EOY-F10 Forecast in dialogs and `setQueryData` on the rail indicators, if the owner wants counts to move at the answer. `needs-triage`
-- [ ] EOY-F11 `--tap` is declared but components still write `min-h-[44px]`; convert as touched. `ready-for-agent`
+- [ ] EOY-F9 **Add the forecast tense table to the copy guide.** Copy guide: add the forecast tense table to section 5 (`plain-language-copy/design.md`). `ready-for-agent`
+- [ ] EOY-F10 **Decide if counts move at the answer.** Forecast in dialogs and `setQueryData` on the rail indicators, if the owner wants counts to move at the answer. `needs-triage`
+- [ ] EOY-F11 **Use `--tap` instead of hard-coded 44px heights.** `--tap` is declared but components still write `min-h-[44px]`; convert as touched. `ready-for-agent`
 
 ## C. Wave 2 · motion and keys (P6, P7, P10)
 
@@ -52,8 +52,8 @@ The owner approved all of it on 5 Nov 2026 (Q8, Q9, Q10, Q11). P5, P8, P9 and P1
 - [x] C1.2 The binding test grows to every `--duration-*` (7, with `PRESS_MS`, `BREATHE_MS`, `GLIDE_MS` added) and every `--ease-*` (6): `src/lib/motion/__tests__/motion.test.tsx`.
 - [x] C1.3 Moves and Phone lines on every card, generated from `ui/.design-sync/moves.json` by `moves.mjs` into each preview and `MOVES.md`; stale output fails a test.
 - [x] C1.4 Motion tokens: none missing from `globals.css`. The gap is the design-system artifact's `tokens.css`, which is a publish step.
-- [ ] C1.5 Resync and publish the bundle with the lines, `GoTo`, `Kbd` and `KeysSheet` `ready-for-human: needs Chrome and a publish`
-- [ ] C1.6 `tokens.css` of the Design System artifact gains the motion tokens when it is next published `ready-for-human`
+- [ ] C1.5 **Publish the bundle with lines, GoTo and keys.** Resync and publish the bundle with the lines, `GoTo`, `Kbd` and `KeysSheet` `ready-for-human: needs Chrome and a publish`
+- [ ] C1.6 **Add motion tokens to the design system artifact.** `tokens.css` of the Design System artifact gains the motion tokens when it is next published `ready-for-human`
 
 ### C2. P7, keys (Q8)
 - [x] C2.1 `lib/keys.ts`: the key table, `typingIn`, `otherDialogOpen`, roving focus (`useRovingRows`, `rowFocused`, `moveBetweenRows`). `/` stays Go to's.
@@ -61,7 +61,7 @@ The owner approved all of it on 5 Nov 2026 (Q8, Q9, Q10, Q11). P5, P8, P9 and P1
 - [x] C2.3 `ArriveList` carries the roving index: one `[data-row]` link per list is in the Tab order, ↑ ↓ move, Enter is the link's own press, a row's buttons stay on Tab. Marked on People, Projects, Apps, Roles and a role's holders.
 - [x] C2.4 Esc closes things: a Modal's own, Select's (People), and the Keys sheet.
 - [x] C2.5 Tests: `?` opens and not while typing, not over a dialog, not with a modifier; no letter verbs; arrows, ends, Tab stop, Enter, fields and buttons left alone.
-- [ ] C2.6 Arrow rows on the queues (Pending, Requests, Expiring, Holds). Their rows are not whole-row links, so the person link inside each would carry `data-row`. `needs-triage`
+- [ ] C2.6 **Add arrow-key rows to the queues.** Arrow rows on the queues (Pending, Requests, Expiring, Holds). Their rows are not whole-row links, so the person link inside each would carry `data-row`. `needs-triage`
 
 ### C3. P10, six dead ends closed
 - [x] C3.1 "Everything has reached Zitadel." links to Change history (Q11).
@@ -80,7 +80,7 @@ The owner approved all of it on 5 Nov 2026 (Q8, Q9, Q10, Q11). P5, P8, P9 and P1
 - [x] EOY-P5.3 Tests: `lib/__tests__/place.test.tsx` (Back restores fold, open section and scroll; a fresh visit does not; route-keyed; never in localStorage; sort and pill persist and search does not; stale and unreadable values; storage that throws), `shell/__tests__/IntentPrefetchHost.test.tsx`.
 - [x] EOY-P5.4 (built in A-20 P19: a person's project folds, the claims editor's open line) Place for the other open folds (`Unfold` owners other than Expiring, the claims editor's tab) `ready-for-agent`
 - [x] EOY-P5.5 (built in A-20 P19) Scroll is keyed by path at mount; a query-only change on the same page keeps its scroll rather than keying its own `needs-triage`
-- [ ] EOY-P9.2 Prefetch the other detail pages (project, bundle) once their reads have a shared fetcher `ready-for-agent`
+- [ ] EOY-P9.2 **Prefetch project and bundle detail pages.** Prefetch the other detail pages (project, bundle) once their reads have a shared fetcher `ready-for-agent`
 - [x] EOY-F11 Every touch floor is `var(--tap)` (`min-h-`, `min-w-`, `h-`, `size-`, `before:h-`); `design-system.test.ts` fails on a typed `44px` or `11`.
 
 ## C. Wave 3 · hygiene (P13)
@@ -90,7 +90,7 @@ The owner approved all of it on 5 Nov 2026 (Q8, Q9, Q10, Q11). P5, P8, P9 and P1
 - [x] P13.3 `ChosenChip` already lives in `ui/Badge.tsx` (G15; both role pickers and the service-account owner use it); now in the bundle map with a preview, and `ChosenChip.test.tsx`.
 - [x] P13.4 `FoldChevron` joins the bundle (entry, map, preview). `Term` and `PushedStep` (CancelQueuedStep) were already in.
 - [x] P13.5 Nine zero-example cards get previews, each saying its still form where the part moves: Seat, CopiedSeat, Crossfade, Ticks, TokenBlock, CheckTrail, RunLabel, Tinted, UnfoldOnArrival (plus ChosenChip and FoldChevron).
-- [ ] P13.6 Nine cards still have no preview (ReadGate, ArriveList, GlideIndicator, LeavingRow, FormPart, SectionPill, RoleWordsTable, SignInRow, GoToPanel): they need seeded data, a route or a floor card `needs-triage`
-- [ ] P13.7 The per-card "Not for" line and the two generated lines (Moves, Phone) come from the resync tool and its table, not from the repo; they wait on P6's motion table `ready-for-human: needs the resync`
-- [ ] P13.8 `tokens.css` motion tokens (P6, second wave) `blocked: P6`
-- [ ] P13.9 Resync and publish the bundle `ready-for-human: needs Chrome and a publish`
+- [ ] P13.6 **Add previews for the nine remaining cards.** Nine cards still have no preview (ReadGate, ArriveList, GlideIndicator, LeavingRow, FormPart, SectionPill, RoleWordsTable, SignInRow, GoToPanel): they need seeded data, a route or a floor card `needs-triage`
+- [ ] P13.7 **Generate the "Not for", Moves and Phone lines.** The per-card "Not for" line and the two generated lines (Moves, Phone) come from the resync tool and its table, not from the repo; they wait on P6's motion table `ready-for-human: needs the resync`
+- [ ] P13.8 **Add motion tokens to `tokens.css`.** `tokens.css` motion tokens (P6, second wave) `blocked: P6`
+- [ ] P13.9 **Resync and publish the design bundle.** Resync and publish the bundle `ready-for-human: needs Chrome and a publish`

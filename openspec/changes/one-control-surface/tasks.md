@@ -57,7 +57,7 @@
       a test, mutation-checked.
 - [x] 5.0b The freshness strip's `Read again` is the strip's only action and was
       `ghost`; now `outline`, per §1.
-- [ ] 5.0c Maintenance buttons are labelled with states (`Draining`) where the
+- [ ] 5.0c **Label maintenance buttons with verbs.** Maintenance buttons are labelled with states (`Draining`) where the
       board labels them with verbs (`Drain`), so the buttons agree with the
       definition list above them instead. A button named for a state is weaker
       than one named for the act. Left as built; worth revisiting with the copy.
@@ -133,14 +133,14 @@ and each had been broken somewhere. Four new source guards now hold them.
 
 ## Open
 
-- [ ] 9.1 The shell's own chrome is exempt by argument, not by inspection. The
+- [ ] 9.1 **Inspect the shell's tab bar and account sheet.** The shell's own chrome is exempt by argument, not by inspection. The
       tab bar and the account sheet were not read closely in this pass.
-- [ ] 9.2 `PersonAccess` drops its "withheld" card when nothing is withheld.
+- [ ] 9.2 **Revisit the hidden withheld card if members ask.** `PersonAccess` drops its "withheld" card when nothing is withheld.
       Left as built, deliberately: the seat rule earns its keep on a page whose
       sections ARE the answer, and a "nothing is withheld from you" card on
       every member's own page is noise about a question they did not ask. Worth
       revisiting if members start asking why access they expected is missing.
-- [ ] 9.3 Nothing guards MOTION by role — that an opener rises, that only
+- [ ] 9.3 **Guard motion by role.** Nothing guards MOTION by role — that an opener rises, that only
       `breathe` loops. The three found here were found by reading. A guard would
       need to know which surfaces are openers, which is not visible in the
       classes alone.

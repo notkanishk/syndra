@@ -69,6 +69,6 @@ Found by review after the change landed. The first two were P0.
 
 ## 9. Follow-ups
 
-- [ ] 6.1 Bulk "catch up every bundle" across the estate — currently per bundle
-- [ ] 6.2 Surface stale-holder counts on Today, next to the other gaps
-- [ ] 6.3 `MoveHolders` on a subset chosen by hand; today it is "everyone not already there"
+- [ ] 6.1 **Catch up every bundle in one action.** Bulk "catch up every bundle" across the estate — currently per bundle
+- [ ] 6.2 **Show stale-holder counts on Today.** Surface stale-holder counts on Today, next to the other gaps
+- [ ] 6.3 **Move a hand-picked set of holders.** `MoveHolders` on a subset chosen by hand; today it is "everyone not already there"

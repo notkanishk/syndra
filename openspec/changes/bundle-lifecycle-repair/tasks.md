@@ -201,6 +201,6 @@ The same four defects the deployment walk found, looked for everywhere else.
 
 ## 6. Follow-ups
 
-- [ ] 6.1 `bundle-versioning` §6.1–6.3 remain open and untouched here (estate-wide catch-up, stale counts on Today, hand-picked `MoveHolders` subsets)
-- [ ] 6.2 `definitionLabel` now covers a definition being saved and a version being cut. Rename when something else touches those four mapping call sites
-- [ ] 6.3 The pre-existing `tsc --noEmit` failures in `ui/src/**/__tests__` (missing `holds_due`, missing `unpublished_changes`, `downlevelIteration`) are unrelated to this change and are not covered by `bun run build`, which typechecks only the app. Worth a pass of its own
+- [ ] 6.1 **Finish the open bundle-versioning follow-ups.** `bundle-versioning` §6.1–6.3 remain open and untouched here (estate-wide catch-up, stale counts on Today, hand-picked `MoveHolders` subsets)
+- [ ] 6.2 **Rename `definitionLabel` when its callers next change.** `definitionLabel` now covers a definition being saved and a version being cut. Rename when something else touches those four mapping call sites
+- [ ] 6.3 **Fix the old type errors in UI tests.** The pre-existing `tsc --noEmit` failures in `ui/src/**/__tests__` (missing `holds_due`, missing `unpublished_changes`, `downlevelIteration`) are unrelated to this change and are not covered by `bun run build`, which typechecks only the app. Worth a pass of its own

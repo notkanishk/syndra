@@ -59,6 +59,6 @@
 
 ## 7. Deferred
 
-- [ ] 7.1 Banner graphic (`docs/assets/banner.png`) — provision left in `README.md`, commented so nothing renders broken until the asset exists
-- [ ] 7.2 Screenshots of the console for the README
-- [ ] 7.3 Decide whether `install.sh` / `update.sh` survive now that the runner is the deploy path — both still assume a human at an SSH prompt
+- [ ] 7.1 **Add the README banner graphic.** Banner graphic (`docs/assets/banner.png`) — provision left in `README.md`, commented so nothing renders broken until the asset exists
+- [ ] 7.2 **Add console screenshots to the README.** Screenshots of the console for the README
+- [ ] 7.3 **Decide whether the install and update scripts stay.** Decide whether `install.sh` / `update.sh` survive now that the runner is the deploy path — both still assume a human at an SSH prompt
