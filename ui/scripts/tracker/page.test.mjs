@@ -193,6 +193,8 @@ test("the chart counts the filtered tickets, and its ends are dates", async () =
   expect(bars()).toHaveLength(1);
   expect(all("#list svg")[0].getAttribute("aria-label")).toStartWith("1 ticket");
   const ends = all(".chart span").map((s) => s.textContent);
+  press(window, "long ago");
+  expect(all(".chart span")[1].textContent).toBe("0 done in 30 days");
   const short = (at) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
   expect([ends[0], ends[2]]).toEqual([short(daysAgo(29)), short(daysAgo(0))]);
 });

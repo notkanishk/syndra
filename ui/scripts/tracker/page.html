@@ -362,8 +362,8 @@ function chart(items) {
       svg("title", {}, `${shortDate(d.date)}: ${d.done} done`));
   });
   return el("figure", { className: "chart", style: "margin: 8px 0" },
-    svg("svg", { viewBox: "0 0 300 60", preserveAspectRatio: "none", role: "img", "aria-label": `${plural(total, "ticket")} done in the last 30 days, at most ${most} in a day` }, ...bars),
-    el("div", {}, el("span", { textContent: shortDate(days[0].date) }), el("span", { textContent: `${total} done in 30 days, best day ${most}` }), el("span", { textContent: shortDate(now) })));
+    svg("svg", { viewBox: "0 0 300 60", preserveAspectRatio: "none", role: "img", "aria-label": `${plural(total, "ticket")} done in the last 30 days${total ? `, at most ${most} in a day` : ""}` }, ...bars),
+    el("div", {}, el("span", { textContent: shortDate(days[0].date) }), el("span", { textContent: `${total} done in 30 days${total ? `, best day ${most}` : ""}` }), el("span", { textContent: shortDate(now) })));
 }
 
 function done(items, selected) {
