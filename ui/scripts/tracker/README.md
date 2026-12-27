@@ -28,8 +28,14 @@ write and comment needs `--title <t>`, the exact `title` from `show <id> --json`
 and is refused when the id no longer has it. The page sends it too. `show --json`
 always prints an array, since an id can repeat.
 
-In the page: `/` searches, `1` `2` `3` switch tabs (Later, Doing, Done), and the view is kept in the
+In the page: `/` searches, `0` to `3` switch tabs (Home, Later, Doing, Done), and the view is kept in the
 address, so it can be bookmarked.
+
+- **Home**: what waits on you, on agents and on a decision, what was done this week, and a card per change with open tickets.
+- **Later**: grouped by who it waits on; inside a group, P0 first, then change and number.
+- **Done**: 30 days of ticks, this week, earlier this month, then everything by change.
+
+A change is named by the first `# ` heading of its `proposal.md`, or else by its slug.
 
 ## Reading a ticket
 
@@ -64,14 +70,23 @@ A pane reads this shape; keep it stable. The page reads it from `/api/data`.
     "status": "done | doing | later",
     "triage": null, "priority": null,
     "blockedBy": ["2.1"],                        // numbers in the same change
+    "doneAt": null, "addedAt": null,             // ISO-8601 UTC, from git
     "comments": [{ "at": "ISO-8601 UTC", "text": "..." }]
   }],
-  "changes": [{ "slug": "slug", "archived": false, "later": 0, "doing": 0, "done": 0 }],
+  "changes": [{ "slug": "slug", "name": "from proposal.md", "proposal": "path or null", "design": "path or null",
+    "archived": false, "later": 0, "doing": 0, "done": 0 }],
+  "activity": [{ "date": "local YYYY-MM-DD", "done": 0 }],   // the last 30 days
   "orphans": [{ "id": "change:9.9", "comments": [] }]   // their ticket is gone
 }
 ```
 
-`/api/data` adds `"branch"`, the checkout's current branch.
+`/api/data` adds `"branch"`, the checkout's current branch, and `"gitPending"`, true while the
+server is still reading git.
+
+`doneAt` is the commit that turned the box from `[ ]` or `[~]` to `[x]` (matched by title, then by
+number), or the file's mtime for an uncommitted tick; a box written already ticked has none.
+`addedAt` is `git blame` on an open ticket's first line, so editing that line (a tag, a priority)
+resets it. The page reads git in the background, cached by HEAD and the files' mtimes.
 
 `list` filters narrow `items` only; `changes` and `orphans` are always whole.
 

@@ -1,6 +1,7 @@
 // The local page: loopback only, its own Host names only, same-origin writes.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { activityCache, decorate } from "./activity.mjs";
 import { addComment, snapshot } from "./store.mjs";
 import { write } from "./write.mjs";
 
@@ -26,6 +27,7 @@ async function body(request, required, optional) {
 const branch = (root) => Bun.spawnSync(["git", "-C", root, "branch", "--show-current"]).stdout.toString().trim();
 
 export function serve({ root, comments, port = 4319 }) {
+  const activity = activityCache(root);
   const routes = {
     "/api/op": async (request) => {
       const { id, op, arg, title } = await body(request, ["id", "op", "title"], ["arg"]);
@@ -50,7 +52,11 @@ export function serve({ root, comments, port = 4319 }) {
           await routes[pathname](request);
           return Response.json({ ok: true });
         }
-        if (pathname === "/api/data") return Response.json({ ...snapshot(root, comments), branch: branch(root) });
+        if (pathname === "/api/data") {
+          const data = snapshot(root, comments);
+          const { git, pending } = activity(data);
+          return Response.json({ ...decorate(data, git), gitPending: pending, branch: branch(root) });
+        }
         if (pathname === "/") {
           const page = readFileSync(PAGE, "utf8").replace("__ROOT__", () => escape(root));
           return new Response(page, { headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": CSP } });

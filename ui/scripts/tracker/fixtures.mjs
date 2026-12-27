@@ -34,3 +34,21 @@ export function makeRepo(files = { "openspec/changes/demo/tasks.md": SAMPLE }) {
   }
   return root;
 }
+
+/** `git` in a fixture repo, with a fixed author and, if given, a fixed date. */
+export function git(root, args, date) {
+  const env = { ...process.env, GIT_AUTHOR_NAME: "Rey", GIT_AUTHOR_EMAIL: "rey@example.test", GIT_COMMITTER_NAME: "Rey", GIT_COMMITTER_EMAIL: "rey@example.test" };
+  if (date) env.GIT_AUTHOR_DATE = env.GIT_COMMITTER_DATE = date;
+  const run = Bun.spawnSync(["git", "-C", root, "-c", "commit.gpgsign=false", ...args], { env });
+  if (!run.success) throw new Error(run.stderr.toString());
+}
+
+/** Write the files and commit them at `date`. */
+export function commit(root, date, files) {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  git(root, ["add", "-A"]);
+  git(root, ["commit", "-qm", date], date);
+}

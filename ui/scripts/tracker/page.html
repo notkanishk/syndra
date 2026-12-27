@@ -6,45 +6,104 @@
 <title>Syndra tracker</title>
 <style>
   :root { color-scheme: light dark;
-    --bg: light-dark(#fbfaf8, #141416); --panel: light-dark(#fff, #1c1c20); --ink: light-dark(#1d1d20, #ececee);
-    --mute: light-dark(#5f5f66, #a4a4ad); --line: light-dark(#e3e1dc, #303036); --pick: light-dark(#ece8ff, #2c2747);
-    --accent: light-dark(#4b32c3, #b3a4ff); }
+    --bg: light-dark(oklch(.975 .006 285), oklch(.175 .012 285)); --panel: light-dark(#fff, oklch(.22 .015 285));
+    --ink: light-dark(oklch(.24 .02 285), oklch(.93 .006 285)); --mute: light-dark(oklch(.47 .02 285), oklch(.74 .018 285));
+    --line: light-dark(oklch(.9 .012 285), oklch(.31 .02 285)); --pick: light-dark(oklch(.94 .035 290), oklch(.29 .055 290));
+    --accent: light-dark(oklch(.47 .19 285), oklch(.78 .12 290)); accent-color: var(--accent); caret-color: var(--accent); }
   * { box-sizing: border-box; }
-  body { margin: 0; display: flex; flex-direction: column; height: 100dvh; font: 14px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  ::selection { background: var(--accent); color: var(--bg); }
+  body { margin: 0; display: flex; flex-direction: column; height: 100dvh; font: 14px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--ink);
+    font-variant-numeric: tabular-nums; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
   button, select, input, textarea { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
   button { cursor: pointer; }
-  button:hover { border-color: var(--accent); }
+  button:hover, select:hover { border-color: var(--accent); }
   h1 { font-size: 15px; margin: 0; }
-  select { max-width: 100%; }
+  select { max-width: 220px; }
+  #tabs { display: flex; gap: 4px; }
   button[aria-pressed="true"] { background: var(--pick); border-color: var(--accent); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   input[type="search"] { flex: 1; min-width: 160px; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); flex: 1; min-height: 0; }
+  .home select { display: none; }
+  main { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); flex: 1; min-height: 0; }
   #list, #detail { overflow: auto; padding: 8px 16px 32px; }
-  #detail { border-left: 1px solid var(--line); }
-  .row { display: grid; grid-template-columns: 2em 5em minmax(0, 2fr) minmax(0, 1fr); gap: 8px; width: 100%; text-align: left;
-    border-color: transparent; background: none; font-variant-numeric: tabular-nums; content-visibility: auto; contain-intrinsic-size: auto 31px; }
-  .row:hover { background: var(--pick); }
-  .row[aria-current="true"] { background: var(--pick); }
-  .row span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #detail { border-left: 1px solid var(--line); background: var(--panel); }
+  .home main { grid-template-columns: minmax(0, 1fr); }
+  .home #detail { display: none; }
   .m { color: var(--mute); }
-  summary { cursor: pointer; padding: 4px 0; }
-  h2 { font-size: 15px; margin: 8px 0; overflow-wrap: anywhere; }
-  h3 { font-size: 13px; margin: 16px 0 4px; }
-  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 8px 0; }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  code { font: .9em ui-monospace, monospace; background: color-mix(in oklch, var(--ink) 8%, transparent); border-radius: 4px; padding: 0 3px; overflow-wrap: anywhere; }
+  summary { cursor: pointer; padding: 6px 0; }
+  h2 { font-size: 16px; line-height: 1.4; margin: 8px 0; overflow-wrap: anywhere; text-wrap: balance; }
+  h2.long { font-size: 14px; font-weight: 400; text-wrap: pretty; }
+  h3 { font-size: 13px; margin: 18px 0 4px; }
+  #status { padding: 0 16px; min-height: 22px; font-size: 13px; color: var(--mute); }
+
+  /* One colour language: a hue per meaning, used by chips, stats and section marks. */
+  .you { --h: 325; } .info { --h: 250; } .agent { --h: 150; } .decide { --h: 200; } .p0 { --h: 25; } .p1 { --h: 52; } .p2 { --h: 88; }
+  .wont, .p3, .none { --h: 285; --k: .15; } .done { --h: 150; --k: .15; } .week { --h: 285; }
+  .chip, .badge { display: inline-block; border-radius: 4px; padding: 0 6px; font-size: 12px; line-height: 18px; white-space: nowrap;
+    background: light-dark(oklch(.935 calc(.05 * var(--k, 1)) var(--h)), oklch(.32 calc(.07 * var(--k, 1)) var(--h)));
+    color: light-dark(oklch(.4 calc(.13 * var(--k, 1)) var(--h)), oklch(.9 calc(.09 * var(--k, 1)) var(--h))); }
+  .badge { font-weight: 700; text-align: center; min-width: 30px; }
+  .badge.p0 { background: light-dark(oklch(.52 .2 27), oklch(.74 .17 27)); color: light-dark(#fff, oklch(.18 .04 27)); }
+  .tone { color: light-dark(oklch(.45 calc(.16 * var(--k, 1)) var(--h)), oklch(.82 calc(.12 * var(--k, 1)) var(--h))); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; flex: none;
+    background: light-dark(oklch(.56 .16 var(--hue)), oklch(.76 .14 var(--hue))); }
+
+  .section { position: sticky; top: -8px; margin: 0 -16px; padding: 14px 16px 6px; background: var(--bg); z-index: 1; font-size: 13px; }
+  .section span { font-weight: 400; }
+  .row { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 0 10px; width: 100%; text-align: left; padding: 4px 8px;
+    border-color: transparent; background: none; content-visibility: auto; contain-intrinsic-size: auto 48px; }
+  .row:hover { background: color-mix(in oklch, var(--pick) 60%, transparent); }
+  .row[aria-current="true"] { background: var(--pick); border-color: var(--accent); }
+  .row .badge { grid-row: span 2; align-self: center; }
+  .row .badge:empty { background: none; }
+  .row .t, .row .meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .row .meta { font-size: 12px; color: var(--mute); }
+  .meta > * { margin-right: 10px; }
+  .meta .dot { margin-right: 5px; }
+  .stale { border-bottom: 1px dashed light-dark(oklch(.55 .13 70), oklch(.8 .12 80)); color: light-dark(oklch(.45 .11 65), oklch(.83 .11 80)); }
+
+  .home #list > * { max-width: 1200px; margin-inline: auto; }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 16px; }
+  .stat { flex: 1 1 180px; display: flex; align-items: baseline; gap: 10px; text-align: left; padding: 10px 14px; border-radius: 10px;
+    border-color: transparent; background: light-dark(oklch(.945 calc(.04 * var(--k, 1)) var(--h)), oklch(.28 calc(.055 * var(--k, 1)) var(--h))); }
+  .stat b { font-size: 30px; line-height: 1.1; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px; }
+  .card { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 10px 12px; border-radius: 10px; }
+  .card strong { display: flex; align-items: baseline; font-weight: 600; line-height: 1.35; }
+  .card .bar { display: block; height: 5px; border-radius: 3px; background: var(--line); margin-top: auto; }
+  .card .bar i { display: block; height: 100%; border-radius: 3px; background: light-dark(oklch(.56 .16 var(--hue)), oklch(.76 .14 var(--hue))); }
+  .card .counts { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; align-items: center; }
+  .card .counts .m { margin-right: auto; }
+  .finished { flex-direction: row; align-items: baseline; }
+  .finished span:last-child { margin-left: auto; }
+
+  .chart svg { display: block; width: 100%; height: 72px; }
+  .chart rect { fill: var(--accent); }
+  .chart rect.zero { fill: var(--line); }
+  .chart div { display: flex; justify-content: space-between; font-size: 12px; color: var(--mute); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+  .links { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; overflow-wrap: anywhere; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+  .prose { max-width: 72ch; overflow-wrap: anywhere; }
+  .prose p, .prose ul, .prose ol { margin: 8px 0; }
+  .prose li p { margin: 4px 0; }
+  .prose ul, .prose ol { padding-left: 20px; }
+  .prose h4 { font-size: 14px; margin: 14px 0 4px; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.55 ui-monospace, monospace; margin: 8px 0; padding: 8px 10px; border-radius: 6px;
+    background: color-mix(in oklch, var(--ink) 6%, transparent); }
+  pre.note { font: inherit; }
   textarea { width: 100%; min-height: 64px; }
-  a { color: var(--accent); }
-  #status { padding: 2px 16px; min-height: 24px; color: var(--mute); }
-  @media (max-width: 760px) { body { height: auto; } main { display: block; } #detail { border-left: 0; border-top: 1px solid var(--line); }
-    .row { grid-template-columns: 2em 4em minmax(0, 1fr); row-gap: 0; contain-intrinsic-size: auto 52px; }
-    .row span:last-child { grid-column: 3; } }
+  @media (max-width: 760px) { body { height: auto; } main, .home main { display: block; } #detail { border-left: 0; border-top: 1px solid var(--line); }
+    .section { position: static; } }
 </style>
 <header>
   <h1>Syndra tracker</h1>
   <span id="branch" class="m"></span>
-  <div id="tabs" role="group" aria-label="Status"></div>
+  <div id="tabs" role="group" aria-label="View"></div>
   <select id="change" aria-label="Change"></select>
   <select id="triage" aria-label="Triage"></select>
   <select id="priority" aria-label="Priority"></select>
@@ -58,11 +117,24 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const ROOT = document.querySelector('meta[name="root"]').content;
-const TABS = ["later", "doing", "done"];
+const TABS = ["home", "later", "doing", "done"];
 const TAGS = ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"];
 const PRIORITIES = ["P0", "P1", "P2", "P3"];
-let data = { items: [], changes: [], orphans: [] };
-const open = new Set(); // Done groups the reader opened
+// Plain words and one colour class per tag, the same everywhere.
+const TRIAGE = {
+  "ready-for-human": ["Needs you", "you"], "needs-info": ["Waiting on info", "info"], "ready-for-agent": ["Agent-ready", "agent"],
+  "needs-triage": ["Needs a decision", "decide"], wontfix: ["Won't do", "wont"],
+};
+// Who a Later ticket waits on, in the order the sections stand.
+const WAITS = [
+  ["Needs you", "you", (i) => i.triage === "ready-for-human" || i.triage === "needs-info"],
+  ["Agents can take", "agent", (i) => i.triage === "ready-for-agent"],
+  ["Needs a decision", "decide", (i) => i.triage === "needs-triage"],
+  ["Unsorted", "none", (i) => !i.triage],
+];
+const DAY = 864e5;
+let data = { items: [], changes: [], orphans: [], activity: [] };
+const open = new Set(); // groups the reader opened
 const drafts = new Map(); // unsent comments, by ticket
 
 // Text is only ever set as text, so nothing in a ticket is markup.
@@ -71,9 +143,115 @@ function el(tag, props, ...kids) {
   node.append(...kids.filter(Boolean));
   return node;
 }
+
+// The little markdown tickets use, built as nodes: code, bold, italic.
+const INLINE = /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)|\*\*(\S(?:[\s\S]*?\S)?)\*\*|(?<![\w*])\*([^\s*](?:[^*]*?[^\s*])?)\*(?![\w*])|(?<![\w])_([^\s_](?:[^_]*?[^\s_])?)_(?!\w)/g;
+function inline(text) {
+  const out = [];
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    out.push(text.slice(at, m.index));
+    out.push(m[2] !== undefined ? el("code", { textContent: m[2] }) : m[3] !== undefined ? el("strong", {}, ...inline(m[3])) : el("em", {}, ...inline(m[4] ?? m[5])));
+    at = m.index + m[0].length;
+  }
+  out.push(text.slice(at));
+  return out.filter((n) => n !== "");
+}
+
+// Paragraphs, lists, fences, headings; a table stays as it was typed.
+function markdown(source) {
+  const root = el("div");
+  const lists = []; // open lists: { indent, list, item }
+  let block = null; // the node still taking wrapped lines, and its text
+  const flush = () => { if (block) block.node.prepend(...inline(block.text)); block = null; };
+  const within = (indent) => {
+    while (lists.length && lists.at(-1).indent >= indent) lists.pop();
+    return lists.at(-1)?.item ?? root;
+  };
+  const lines = source.split("\n");
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n];
+    const indent = line.search(/\S/);
+    const bullet = /^\s*([-*+]|\d+\.)\s+(.*)$/.exec(line);
+    if (indent < 0) flush();
+    else if (/^\s*```/.test(line)) {
+      flush();
+      const code = [];
+      while (++n < lines.length && !/^\s*```/.test(lines[n])) code.push(lines[n].slice(Math.min(indent, Math.max(0, lines[n].search(/\S/)))));
+      within(indent).append(el("pre", { textContent: code.join("\n") }));
+    } else if (/^\s*\|/.test(line)) {
+      flush();
+      const rows = [line.trim()];
+      while (/^\s*\|/.test(lines[n + 1] ?? "")) rows.push(lines[++n].trim());
+      within(indent).append(el("pre", { textContent: rows.join("\n") }));
+    } else if (bullet) {
+      flush();
+      const tag = /\d/.test(bullet[1]) ? "ol" : "ul";
+      while (lists.length && lists.at(-1).indent > indent) lists.pop();
+      if (lists.at(-1)?.indent === indent && lists.at(-1).list.localName !== tag) lists.pop();
+      if (lists.at(-1)?.indent !== indent) {
+        const list = el(tag);
+        (lists.at(-1)?.item ?? root).append(list);
+        lists.push({ indent, list });
+      }
+      const item = el("li");
+      lists.at(-1).list.append(item);
+      lists.at(-1).item = item;
+      block = { node: item, text: bullet[2] };
+    } else if (/^\s*#{1,6}\s/.test(line)) {
+      flush();
+      within(indent).append(el("h4", {}, ...inline(line.replace(/^\s*#+\s+/, ""))));
+    } else if (block) block.text += `\n${line.trim()}`;
+    else {
+      const node = el("p");
+      within(indent).append(node);
+      block = { node, text: line.trim() };
+    }
+  }
+  flush();
+  return [...root.childNodes];
+}
+
+/** A leading "(found by …)" is about the ticket, not its title. Display only. */
+function splitAside(title) {
+  let depth = 0;
+  for (let n = 0; title[0] === "(" && n < title.length; n++) {
+    depth += title[n] === "(" ? 1 : title[n] === ")" ? -1 : 0;
+    if (depth) continue;
+    const rest = title.slice(n + 1).replace(/^[\s.:;,–—-]+/, "");
+    return rest ? { aside: title.slice(1, n), title: rest } : { aside: "", title };
+  }
+  return { aside: "", title };
+}
+
+// The same slug is always the same colour.
+const hue = (slug) => [...slug].reduce((h, c) => (Math.imul(h ^ c.charCodeAt(0), 16777619)) >>> 0, 2166136261) % 360;
+function dot(slug) {
+  const d = el("span", { className: "dot", ariaHidden: "true" });
+  d.style.setProperty("--hue", hue(slug));
+  return d;
+}
+const nameOf = (slug) => data.changes.find((c) => c.slug === slug)?.name ?? slug;
+const plain = (text) => text.replace(/[`*]/g, "");
+const changeTag = (slug) => el("span", {}, dot(slug), ...inline(nameOf(slug)));
+const triageChip = (tag) => tag && el("span", { className: `chip ${TRIAGE[tag][1]}`, textContent: TRIAGE[tag][0] });
+const badge = (p) => el("span", { className: `badge ${(p ?? "").toLowerCase()}`, textContent: p ?? "" });
+
+const daysSince = (at) => Math.floor((Date.now() - Date.parse(at)) / DAY);
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const age = (days) => days < 1 ? "added today" : `open ${days < 14 ? plural(days, "day") : days < 60 ? plural(Math.floor(days / 7), "week") : plural(Math.floor(days / 30), "month")}`;
+const shortDate = (at) => new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+function when(i) {
+  if (i.status === "done") return i.doneAt && el("span", { textContent: `done ${shortDate(i.doneAt)}` });
+  if (!i.addedAt) return null;
+  const days = daysSince(i.addedAt);
+  return el("span", days > 30 ? { className: "stale", title: "Stale: open for more than 30 days", textContent: age(days) } : { textContent: age(days) });
+}
+
 const view = () => {
   const p = new URLSearchParams(location.hash.slice(1));
-  return { tab: TABS.includes(p.get("tab")) ? p.get("tab") : "later", change: p.get("change") ?? "", triage: p.get("triage") ?? "",
+  // A link to one ticket, from before Home, still lands on the list beside it.
+  return { tab: TABS.includes(p.get("tab")) ? p.get("tab") : p.get("id") ? "later" : "home", change: p.get("change") ?? "", triage: p.get("triage") ?? "",
     priority: p.get("priority") ?? "", q: p.get("q") ?? "", id: p.get("id") ?? "", line: p.get("line") ?? "" };
 };
 function go(patch) {
@@ -81,61 +259,172 @@ function go(patch) {
   history.replaceState(null, "", "#" + p);
   render();
 }
-function options(select, any, values, value) {
-  select.replaceChildren(new Option(any, ""), ...values.map((v) => new Option(v, v)));
+const CLEAR = { change: "", triage: "", priority: "", q: "" };
+// Home shows no filters, so going there drops them: the tab counts stay true.
+const toTab = (tab) => go(tab === "home" ? { tab, ...CLEAR } : { tab });
+function options(select, any, pairs, value) {
+  select.replaceChildren(new Option(any, ""), ...pairs.map(([v, label]) => new Option(label, v)));
   select.value = value;
 }
+const same = (values) => values.map((v) => [v, v]);
+// "you" is both tags that wait on the reader.
+const tagged = (i, tag) => (tag === "you" ? WAITS[0][2](i) : i.triage === tag);
 const matches = (v) => {
   const q = v.q.toLowerCase();
-  return data.items.filter((i) => (!v.change || i.change === v.change) && (!v.triage || i.triage === v.triage) &&
+  return data.items.filter((i) => (!v.change || i.change === v.change) && (!v.triage || tagged(i, v.triage)) &&
     (!v.priority || i.priority === v.priority) && (!q || `${i.id}\n${i.body}`.toLowerCase().includes(q)));
 };
 // An id can repeat, so the line says which; after an edit moves it, the id alone.
 const picked = (v) => data.items.find((i) => i.id === v.id && String(i.line) === v.line) ?? data.items.find((i) => i.id === v.id);
 const byNumber = new Intl.Collator("en", { numeric: true }).compare;
 const order = (a, b) => (a.priority ?? "P9").localeCompare(b.priority ?? "P9") || a.change.localeCompare(b.change) || byNumber(a.number ?? "~", b.number ?? "~");
+const newest = (a, b) => b.doneAt.localeCompare(a.doneAt);
+const doneWithin = (i, days) => i.status === "done" && i.doneAt && Date.now() - Date.parse(i.doneAt) < days * DAY;
 
 function row(i, selected) {
+  const { aside, title } = splitAside(i.title);
   const b = el("button", { className: "row", onclick: () => {
     go({ id: i.id, line: String(i.line) });
     if (matchMedia("(max-width: 760px)").matches) $("detail").scrollIntoView();
   } },
-    el("span", { className: "m", textContent: i.priority ?? "" }),
-    el("span", { className: "m", textContent: i.number ?? "" }),
-    el("span", { className: "t", textContent: i.title, title: i.title }),
-    el("span", { className: "m", textContent: [view().tab !== "done" && i.change, i.triage,
-      i.comments.length && `${i.comments.length} ${i.comments.length === 1 ? "comment" : "comments"}`].filter(Boolean).join(" · ") }));
+    badge(i.priority),
+    el("span", { className: "t", title: plain(title) }, ...inline(title)),
+    el("span", { className: "meta" }, ...[
+      changeTag(i.change),
+      i.number && el("span", { textContent: i.number }),
+      triageChip(i.triage),
+      when(i),
+      i.comments.length && el("span", { textContent: plural(i.comments.length, "comment") }),
+      aside && el("span", { title: plain(aside) }, ...inline(aside)),
+    ].filter(Boolean)));
   b.dataset.id = `${i.id}:${i.line}`;
   if (i === selected) b.ariaCurrent = "true";
   return b;
 }
 
-function group(slug, items, selected) {
-  const head = el("summary", { textContent: `${slug} (${items.length})` });
-  head.dataset.id = `group:${slug}`;
-  const d = el("details", { open: open.has(slug) }, head);
-  const fill = () => d.children.length === 1 && d.append(...items.map((i) => row(i, selected)));
-  if (d.open) fill();
-  d.ontoggle = () => { d.open ? (open.add(slug), fill()) : open.delete(slug); };
+// A folded group; its rows are built only once it is opened.
+function fold(key, label, fill) {
+  const head = el("summary", {}, ...label);
+  head.dataset.id = `group:${key}`;
+  const d = el("details", { open: open.has(key) }, head);
+  const fillOnce = () => d.children.length === 1 && d.append(...fill());
+  if (d.open) fillOnce();
+  d.ontoggle = () => { d.open ? (open.add(key), fillOnce()) : open.delete(key); };
   return d;
+}
+const section = (title, count, tone) => el("h3", { className: "section" }, el("span", { className: `tone ${tone}`, textContent: title }), " ", el("span", { className: "m", textContent: count }));
+
+function later(items, selected) {
+  const nodes = WAITS.flatMap(([title, tone, test]) => {
+    const list = items.filter(test).sort(order);
+    return list.length ? [section(title, list.length, tone), ...list.map((i) => row(i, selected))] : [];
+  });
+  const wont = items.filter((i) => i.triage === "wontfix").sort(order);
+  if (wont.length) nodes.push(fold("wontfix", [`Won't do ${wont.length}`], () => wont.map((i) => row(i, selected))));
+  return nodes;
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+function svg(tag, attrs, ...kids) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  node.append(...kids);
+  return node;
+}
+function chart() {
+  const days = data.activity ?? [];
+  if (!days.length) return null;
+  const most = Math.max(1, ...days.map((d) => d.done));
+  const total = days.reduce((n, d) => n + d.done, 0);
+  const bars = days.map((d, n) => {
+    const h = d.done ? Math.max(3, (d.done / most) * 60) : 1;
+    return svg("rect", { x: n * 10 + 1, y: 60 - h, width: 8, height: h, class: d.done ? "" : "zero" },
+      svg("title", {}, `${d.date}: ${d.done} done`));
+  });
+  return el("figure", { className: "chart", style: "margin: 8px 0" },
+    svg("svg", { viewBox: "0 0 300 60", preserveAspectRatio: "none", role: "img", "aria-label": `${total} tickets done in the last 30 days, at most ${most} in a day` }, ...bars),
+    el("div", {}, el("span", { textContent: days[0].date }), el("span", { textContent: `${total} done in 30 days, best day ${most}` }), el("span", { textContent: "today" })));
+}
+
+function done(items, selected) {
+  const week = items.filter((i) => doneWithin(i, 7)).sort(newest);
+  const month = items.filter((i) => doneWithin(i, 30) && !doneWithin(i, 7)).sort(newest);
+  const list = (title, rows) => (rows.length ? [section(title, rows.length, "done"), ...rows.map((i) => row(i, selected))] : []);
+  return [
+    chart(),
+    data.gitPending && el("p", { className: "m", textContent: "Reading dates from git…" }),
+    ...list("Done this week", week),
+    ...list("Earlier this month", month),
+    section("All done, by change", items.length, "done"),
+    ...[...Map.groupBy(items, (i) => i.change)].map(([slug, rows]) =>
+      fold(slug, [dot(slug), ...inline(nameOf(slug)), ` (${rows.length})`], () => rows.map((i) => row(i, selected)))),
+  ].filter(Boolean);
+}
+
+function home() {
+  const waiting = data.items.filter((i) => i.status === "later");
+  const stat = (key, value, label, tone, patch) => {
+    const b = el("button", { className: `stat ${tone}`, onclick: () => go({ ...CLEAR, id: "", line: "", ...patch }) },
+      el("b", { className: "tone", textContent: value }), el("span", { textContent: label }));
+    b.dataset.id = `stat:${key}`;
+    return b;
+  };
+  const week = data.items.filter((i) => doneWithin(i, 7)).length;
+  const stats = el("div", { className: "stats" },
+    stat("you", waiting.filter(WAITS[0][2]).length, "Needs you", "you", { tab: "later", triage: "you" }),
+    stat("agent", waiting.filter(WAITS[1][2]).length, "Agent-ready", "agent", { tab: "later", triage: "ready-for-agent" }),
+    stat("decide", waiting.filter(WAITS[2][2]).length, "Needs a decision", "decide", { tab: "later", triage: "needs-triage" }),
+    stat("week", data.gitPending && !week ? "…" : week, "Done this week", "week", { tab: "done" }));
+
+  const changes = data.changes.filter((c) => !c.archived);
+  const openCount = (c) => c.later + c.doing;
+  const busy = changes.filter(openCount).sort((a, b) => openCount(b) - openCount(a) || a.name.localeCompare(b.name));
+  const cards = busy.map((c) => {
+    const mine = waiting.filter((i) => i.change === c.slug && !i.archived);
+    const total = openCount(c) + c.done;
+    const count = (test, words, tone) => { const n = mine.filter(test).length; return n > 0 && el("span", { className: `chip ${tone}`, textContent: `${n} ${words(n)}` }); };
+    const bar = el("i");
+    bar.style.width = `${(100 * c.done) / total}%`;
+    const card = el("button", { className: "card", onclick: () => go({ ...CLEAR, id: "", line: "", tab: c.later ? "later" : "doing", change: c.slug }) },
+      el("strong", {}, dot(c.slug), el("span", {}, ...inline(c.name))),
+      el("span", { className: "bar", ariaHidden: "true" }, bar),
+      el("span", { className: "counts" },
+        el("span", { className: "m", textContent: `${c.done} of ${total} done` }),
+        count(WAITS[0][2], (n) => (n === 1 ? "needs you" : "need you"), "you"),
+        count(WAITS[1][2], () => "agent-ready", "agent")));
+    card.style.setProperty("--hue", hue(c.slug));
+    card.dataset.id = `card:${c.slug}`;
+    return card;
+  });
+
+  const shut = (list, key, label) => fold(key, [label], () => [el("div", { className: "cards" }, ...list.sort((a, b) => a.name.localeCompare(b.name)).map((c) => {
+    const card = el("button", { className: "card finished", onclick: () => { open.add(c.slug); go({ ...CLEAR, id: "", line: "", tab: openCount(c) ? "later" : "done", change: c.slug }); } },
+      dot(c.slug), el("span", {}, ...inline(c.name)), el("span", { className: "m", textContent: `${c.done} done` }));
+    card.dataset.id = `card:${c.slug}`;
+    return card;
+  }))]);
+  const finished = changes.filter((c) => !openCount(c));
+  const archived = data.changes.filter((c) => c.archived);
+  return [
+    stats,
+    busy.length ? el("div", { className: "cards" }, ...cards) : el("p", { className: "m", textContent: "Nothing is open." }),
+    finished.length > 0 && shut(finished, "finished", `Finished changes (${finished.length})`),
+    archived.length > 0 && shut(archived, "archived", `Archived changes (${archived.length})`),
+  ].filter(Boolean);
 }
 
 function renderList(v, found) {
   const items = found.filter((i) => i.status === v.tab);
   const selected = picked(v);
   let nodes;
-  if (v.tab === "done") {
-    const groups = Map.groupBy(items, (i) => i.change);
-    nodes = [...groups].map(([slug, list]) => group(slug, list, selected));
-  } else if (v.tab === "later") {
-    nodes = items.sort(order).map((i) => row(i, selected));
-  } else {
-    nodes = items.map((i) => row(i, selected));
-  }
-  if (!items.length) nodes = [el("p", { className: "m", textContent: "No tickets here." })];
-  if (data.orphans.length) {
+  if (v.tab === "home") nodes = home();
+  else if (!items.length) nodes = [el("p", { className: "m", textContent: "No tickets here." })];
+  else if (v.tab === "later") nodes = later(items, selected);
+  else if (v.tab === "done") nodes = done(items, selected);
+  else nodes = items.sort(order).map((i) => row(i, selected));
+  if (v.tab !== "home" && data.orphans.length) {
     nodes.push(el("h3", { textContent: "Orphaned comments" }), ...data.orphans.map((o) =>
-      el("div", {}, el("strong", { textContent: o.id }), ...o.comments.map((c) => el("pre", { textContent: `${new Date(c.at).toLocaleString()}  ${c.text}` })))));
+      el("div", {}, el("strong", { textContent: o.id }), ...o.comments.map((c) => el("pre", { className: "note", textContent: `${new Date(c.at).toLocaleString()}  ${c.text}` })))));
   }
   $("list").replaceChildren(...nodes);
 }
@@ -171,7 +460,7 @@ function renderDetail(v) {
   const actions = i.archived ? []
     : i.status === "done" ? [button("act-main", "Reopen", "reopen")]
     : [i.status === "doing" ? button("act-claim", "Unclaim", "unclaim") : button("act-claim", "Start", "claim"), button("act-main", "Done", "done"),
-      pick("set-priority", "Priority", "No priority", PRIORITIES, i.priority), pick("set-triage", "Triage", "No triage", TAGS, i.triage)];
+      pick("set-priority", "Priority", "No priority", same(PRIORITIES), i.priority), pick("set-triage", "Triage", "No triage", TAGS.map((t) => [t, TRIAGE[t][0]]), i.triage)];
   const draft = el("textarea", { id: "draft", ariaLabel: "New comment", placeholder: "Private comment", value: drafts.get(i.id) ?? "" });
   draft.oninput = () => drafts.set(i.id, draft.value);
   const add = el("button", { id: "add", textContent: "Add comment", onclick: async () => {
@@ -182,15 +471,34 @@ function renderDetail(v) {
     const hit = data.items.find((x) => x.change === i.change && x.number === n);
     return hit ? el("button", { textContent: `${n} (${hit.status})`, onclick: () => go({ id: hit.id, line: String(hit.line) }) }) : el("span", { textContent: n });
   });
+  const { aside, title } = splitAside(i.title);
+  const change = data.changes.find((c) => c.slug === i.change && c.archived === i.archived);
+  const link = (path, label, line) => path && el("a", { href: `vscode://file${encodeURI(`${ROOT}/${path}`)}${line ? `:${line}` : ""}`, textContent: label });
+  // The lead paragraph is the heading, so the prose starts after it.
+  const lines = i.body.split("\n");
+  let lead = 1;
+  while (lead < lines.length && lines[lead].trim() && !/^\s*(```|([-*+]|\d+\.)\s)/.test(lines[lead])) lead++;
+  const rest = lines.slice(lead).map((s) => s.replace(/^ {1,2}/, "")).join("\n");
   box.replaceChildren(...[
-    el("h2", { textContent: i.title }),
-    el("div", { className: "m", textContent: `${i.id}${i.archived ? " (archived)" : ""} · ${i.section}` }),
-    el("a", { href: `vscode://file${encodeURI(`${ROOT}/${i.file}`)}:${i.line}`, textContent: `${i.file}:${i.line}` }),
+    el("div", { className: "chips" }, ...[
+      i.priority && badge(i.priority),
+      triageChip(i.triage),
+      el("span", { className: "chip none", textContent: `${i.status[0].toUpperCase()}${i.status.slice(1)}` }),
+      when(i),
+    ].filter(Boolean)),
+    el("div", { className: "m" }, changeTag(i.change), ` · ${i.id}${i.archived ? " (archived)" : ""} · `, ...inline(i.section)),
+    el("div", { className: "links" }, ...[
+      link(i.file, `${i.file}:${i.line}`, i.line),
+      link(change?.proposal, "proposal.md"),
+      link(change?.design, "design.md"),
+    ].filter(Boolean)),
     actions.length > 0 && el("div", { className: "actions" }, ...actions),
     blockers.length > 0 && el("div", { className: "actions" }, el("strong", { textContent: "Blocked by" }), ...blockers),
-    el("pre", { textContent: i.body }),
+    el("h2", { className: title.length > 140 ? "long" : "" }, ...inline(title)),
+    aside && el("div", { className: "m" }, "Note: ", ...inline(aside)),
+    rest.trim() && el("div", { className: "prose" }, ...markdown(rest)),
     el("h3", { textContent: "Comments" }),
-    ...i.comments.map((c) => el("pre", { textContent: `${new Date(c.at).toLocaleString()}  ${c.text}` })),
+    ...i.comments.map((c) => el("pre", { className: "note", textContent: `${new Date(c.at).toLocaleString()}  ${c.text}` })),
     draft,
     add].filter(Boolean));
 }
@@ -200,11 +508,12 @@ function render() {
   const found = matches(v);
   const focused = document.activeElement;
   const keep = focused?.id || focused?.dataset?.id;
-  $("tabs").replaceChildren(...TABS.map((t, n) => el("button", { id: `tab-${t}`, ariaPressed: String(v.tab === t), title: `Key ${n + 1}`,
-    textContent: `${t[0].toUpperCase()}${t.slice(1)} ${found.filter((i) => i.status === t).length}`, onclick: () => go({ tab: t }) })));
-  options($("change"), "All changes", data.changes.map((c) => c.slug).sort(), v.change);
-  options($("triage"), "Any triage", TAGS, v.triage);
-  options($("priority"), "Any priority", PRIORITIES, v.priority);
+  document.body.classList.toggle("home", v.tab === "home");
+  $("tabs").replaceChildren(...TABS.map((t, n) => el("button", { id: `tab-${t}`, ariaPressed: String(v.tab === t), title: `Key ${n}`,
+    textContent: `${t[0].toUpperCase()}${t.slice(1)}${t === "home" ? "" : ` ${found.filter((i) => i.status === t).length}`}`, onclick: () => toTab(t) })));
+  options($("change"), "All changes", data.changes.map((c) => [c.slug, plain(c.name)]).sort((a, b) => a[1].localeCompare(b[1])), v.change);
+  options($("triage"), "Any triage", [["you", "Needs you or info"], ...TAGS.map((t) => [t, TRIAGE[t][0]])], v.triage);
+  options($("priority"), "Any priority", same(PRIORITIES), v.priority);
   if ($("q").value !== v.q) $("q").value = v.q;
   const scroll = $("list").scrollTop;
   $("branch").textContent = data.branch ? `on ${data.branch}` : "";
@@ -216,24 +525,28 @@ function render() {
   }
 }
 
+let again;
 async function load() {
   const res = await fetch("/api/data");
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `The server said ${res.status}.`);
   const next = await res.json();
   // Redraw only when something changed: a redraw between a press and its release loses the click.
-  const same = (d) => JSON.stringify({ ...d, generatedAt: "" });
-  if (same(next) === same(data)) return;
+  const shape = (d) => JSON.stringify({ ...d, generatedAt: "" });
+  clearTimeout(again);
+  // The server reads git in the background; ask again until its dates are in.
+  if (next.gitPending) again = setTimeout(() => load().catch(() => {}), 500);
+  if (shape(next) === shape(data)) return;
   data = next;
   render();
 }
 
 for (const key of ["change", "triage", "priority"]) $(key).onchange = (e) => go({ [key]: e.target.value });
-$("q").oninput = (e) => go({ q: e.target.value });
+$("q").oninput = (e) => go(view().tab === "home" ? { q: e.target.value, tab: "later" } : { q: e.target.value });
 addEventListener("hashchange", render);
 addEventListener("keydown", (e) => {
   if (e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.("input, textarea, select")) return;
   if (e.key === "/") { e.preventDefault(); $("q").focus(); }
-  else if (TABS[e.key - 1]) go({ tab: TABS[e.key - 1] });
+  else if (/^[0-3]$/.test(e.key)) toTab(TABS[e.key]);
 });
 // Files change under the page (agents, git), so read again when it is looked at.
 addEventListener("focus", () => load().catch((e) => { $("status").textContent = `Could not read. ${e.message}`; }));

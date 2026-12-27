@@ -68,7 +68,21 @@ test("the snapshot has the documented shape and counts per change", () => {
     ["archived", "blockedBy", "body", "change", "comments", "file", "id", "line", "number", "priority", "section", "status", "title", "triage"],
   );
   expect(data.changes).toEqual([
-    { slug: "demo", archived: false, later: 1, doing: 1, done: 1 },
-    { slug: "old", archived: true, later: 0, doing: 0, done: 1 },
+    { slug: "demo", name: "Demo", proposal: null, design: null, archived: false, later: 1, doing: 1, done: 1 },
+    { slug: "old", name: "Old", proposal: null, design: null, archived: true, later: 0, doing: 0, done: 1 },
   ]);
+});
+
+test("a change is named by its proposal's first heading, or its slug", () => {
+  const root = makeRepo({
+    "openspec/changes/named/tasks.md": "- [ ] 1 x\n",
+    "openspec/changes/named/proposal.md": "intro\n## not this\n# The `real` name\n# Not the second\n",
+    "openspec/changes/named/design.md": "# d\n",
+    "openspec/changes/no-proposal-here/tasks.md": "- [ ] 1 x\n",
+    "openspec/changes/archive/2026-07-29-old-work/tasks.md": "- [x] 1 x\n",
+  });
+  const by = Object.fromEntries(snapshot(root, join(root, "c.json")).changes.map((c) => [c.slug, c]));
+  expect(by.named).toMatchObject({ name: "The `real` name", proposal: "openspec/changes/named/proposal.md", design: "openspec/changes/named/design.md" });
+  expect(by["no-proposal-here"]).toMatchObject({ name: "No Proposal Here", proposal: null, design: null });
+  expect(by["2026-07-29-old-work"].name).toBe("Old Work");
 });

@@ -1,6 +1,7 @@
 // Private comments, and the one snapshot the CLI and the page both read.
 // Comments are never committed: the repo is public.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { loadFiles } from "./parse.mjs";
 import { expect, find, writeAtomic } from "./write.mjs";
 
@@ -27,6 +28,15 @@ export function addComment(root, path, id, text, expectTitle) {
   writeAtomic(path, `${JSON.stringify(all, null, 2)}\n`, 0o600);
 }
 
+// A change is called what its proposal calls it.
+function describe(root, { change, file }) {
+  const doc = (name) => (existsSync(join(root, dirname(file), name)) ? `${dirname(file)}/${name}` : null);
+  const proposal = doc("proposal.md");
+  const heading = proposal && /^# +(.+?)\s*$/m.exec(readFileSync(join(root, proposal), "utf8"))?.[1];
+  const words = change.replace(/^\d{4}-\d\d-\d\d-/, "").split("-");
+  return { name: heading ?? words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" "), proposal, design: doc("design.md") };
+}
+
 export function snapshot(root, path) {
   const files = loadFiles(root);
   const comments = readComments(path);
@@ -37,7 +47,7 @@ export function snapshot(root, path) {
     items,
     changes: files.map((f) => {
       const count = (status) => f.doc.items.filter((i) => i.status === status).length;
-      return { slug: f.change, archived: f.archived, later: count("later"), doing: count("doing"), done: count("done") };
+      return { slug: f.change, ...describe(root, f), archived: f.archived, later: count("later"), doing: count("doing"), done: count("done") };
     }),
     orphans: Object.entries(comments)
       .filter(([id]) => !known.has(id))

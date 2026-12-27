@@ -1,5 +1,6 @@
 // The tracker's command line. See README.md.
 import { parseArgs } from "node:util";
+import { decorate, readGit } from "./activity.mjs";
 import { repoRoot } from "./parse.mjs";
 import { serve } from "./server.mjs";
 import { addComment, commentsPath, snapshot } from "./store.mjs";
@@ -32,6 +33,8 @@ export function run(argv, { root, comments, out = console.log }) {
   switch (command) {
     case "list": {
       const data = snapshot(root, comments);
+      // The dates cost a git read, so only the shape that carries them pays for it.
+      if (flags.json) decorate(data, readGit(root, data));
       const q = flags.q?.toLowerCase();
       data.items = data.items.filter(
         (i) =>
