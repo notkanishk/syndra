@@ -130,3 +130,51 @@ excludes. `activity.get` reports the shares that were not recording the account
 it is answering about; target health answers the separate question of whether
 auditing is switched on at all. These are not the same list, and merging them
 would send an operator to change a setting they would find already correct.
+
+## Deleting an account by hand
+
+Syndra does not delete TrueNAS accounts yet. "Delete and start over" is
+designed (A-27 §6, §7.1) but not built. Until then, an account is deleted on
+TrueNAS by whoever holds its admin login, with these steps (TrueNAS 25.10). Do
+them for each account.
+
+1. **Check whether Syndra treats the account as its own.** Open the account on
+   Syndra's TrueNAS page. If it is listed as one of Syndra's accounts, release
+   it there first. Otherwise Syndra reports it as "deleted on TrueNAS" after
+   step 3.
+2. **Write down two values.** In Credentials › Users, expand the user and note
+   its **UID** and **Home Directory**.
+3. **Delete the user.** Press Delete, tick **Delete user primary group**, and
+   confirm.
+4. **Move the home folder aside.** TrueNAS keeps it after the delete, and no
+   API moves or removes a folder. Syndra will not make a new home on a folder
+   that belongs to someone else. In System › Shell:
+
+   ```sh
+   ls -ldn <home path>          # the owner now shows as the old UID
+   mkdir -p /mnt/<pool>/_removed
+   mv <home path> /mnt/<pool>/_removed/<username>-<yyyy-mm-dd>
+   ```
+
+   Put `_removed` outside every share, so members never see it. Delete it once
+   you are sure nothing in it is needed. Daily snapshots keep a deleted folder
+   recoverable for their retention period.
+5. **Remove the old quota (optional).** The quota row stays under the old UID.
+   A new account never inherits it, so this is only tidying: Datasets › the
+   dataset that holds the homes › User Quotas, then delete the row with the old
+   UID.
+6. **Check that everything is gone.**
+   - The user is gone from Credentials › Users.
+   - Its personal group is gone from Credentials › Groups. If it is still there
+     and empty, delete it.
+   - No share permission names the user. A leftover one shows as a bare number;
+     remove it.
+7. **Let Syndra make the account again, if it should.** Syndra only creates an
+   account for a person in Zitadel whose role reaches TrueNAS. It then queues
+   "Gets an account" in Pending changes. Press **Send**: Syndra creates the
+   account with a fresh UID from its range, a new home folder, its quota and
+   its groups. Read the result back on Syndra's TrueNAS page.
+
+Steps 2 and 6 only read. Steps 3 to 5 change the NAS, and there are no
+off-box backups: take them slowly, one account at a time. Syndra never deletes
+an account on a timer; deleting is always a staff action.
