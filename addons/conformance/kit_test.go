@@ -277,7 +277,9 @@ func TestASettingNotWritableIsNotedEverywhere(t *testing.T) {
 func TestASettingFromAnInvalidReplyIsNotWritten(t *testing.T) {
 	var writing atomic.Bool // the reads' /settings stays valid, or no write runs at all
 	url, seen := serveRewriting(t, testSecret, nil, func(r *http.Request, reply []byte) []byte {
-		writing.CompareAndSwap(false, r.URL.Path == "/apply")
+		if r.URL.Path == "/apply" {
+			writing.Store(true)
+		}
 		if r.URL.Path != "/settings" || !writing.Load() {
 			return reply
 		}
@@ -326,7 +328,9 @@ func TestAStopDuringTheSettingsStepCutsItsChecksShort(t *testing.T) {
 	}
 	puts, last = 0, stepPuts
 	mutateOnce()
-	for _, id := range []string{"settings", "strict-requests", "requests.exact-names"} {
+	// strict-requests is cut short by the later steps that judge it too; only
+	// requests.exact-names depends on the settings step naming it.
+	for _, id := range []string{"settings", "requests.exact-names"} {
 		if got := k.at(id).notJudged; !strings.HasPrefix(got, "not judged: the run stopped before") {
 			t.Errorf("%s: %q", id, got)
 		}
@@ -1922,7 +1926,7 @@ func TestTheStorageProfilesReadsAreHeldToCurrent(t *testing.T) {
 	if r.Status("current") != "pass" {
 		t.Errorf("a live /reach failed current: %+v", failures(r))
 	}
-	if r.Status("transport.refusals") != "pass" {
+	if r.Status("transport.refusals") != "pass" || r.Status("transport.query") != "pass" {
 		t.Errorf("the storage wrapper spoils the add-on's refusals: %+v", failures(r))
 	}
 }
