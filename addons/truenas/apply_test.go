@@ -339,8 +339,9 @@ func applyServer(t *testing.T, users string) (*server, *mutatingRPC) {
 	m := &mutatingRPC{fakeRPC: fakeRPC{users: users, groups: fixtureGroups}}
 	s := testServer(t, &m.fakeRPC)
 	// The NAS must route through the recording wrapper, not the bare fake.
-	s.nas = newNAS(func() (rpc, error) { return m, nil }, []string{"25.04"})
-	s.nas.version, s.nas.probed = "25.04.2", true
+	s.nas = newNAS(func() (rpc, error) { return m, nil })
+	s.nas.version = "25.04.2"
+	checked(s.nas)
 	s.nas.selfName, s.nas.selfUID = "syndra", 3001 // as testServer
 	return s, m
 }
@@ -1066,13 +1067,12 @@ func TestAnUnnamedFieldIsLeftAloneRatherThanZeroed(t *testing.T) {
 	}
 }
 
-// A mutation against an untested major is refused, not attempted. Reads
-// continue — this is the half that could break something.
-func TestAnUntestedMajorRefusesTheApplyWithoutWriting(t *testing.T) {
+// A create through a function the NAS changed is refused, not attempted,
+// probed for real on the fake NAS serving the edited capture.
+func TestAChangedCreateFunctionRefusesTheApplyWithoutWriting(t *testing.T) {
 	s, m := applyServer(t, `[]`)
-	// On the NAS as well as in the cache: every connection re-probes, so a
-	// version set only here would be read back over on the first call.
-	m.fakeRPC.version, s.nas.version = "27.10.0", "27.10.0"
+	m.fakeRPC.version, m.fakeRPC.methods = "TrueNAS-27.10.0", edited(t, "user.create", false)
+	s.nas.drop()
 
 	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"group":["lab_makers"]}}`)
 	// 503 with Retry-After: held, nothing sent, asked again (design-version-check §7).
@@ -1083,7 +1083,7 @@ func TestAnUntestedMajorRefusesTheApplyWithoutWriting(t *testing.T) {
 		t.Errorf("the refusal must name the version it saw: %s", rr.Body.String())
 	}
 	if len(m.creates) != 0 || len(m.updates) != 0 {
-		t.Fatal("nothing may be written against an untested major")
+		t.Fatal("nothing may be written through a changed function")
 	}
 }
 
@@ -1599,8 +1599,9 @@ func TestAnApplyThatReachedNothingIsTargetUnreachable(t *testing.T) {
 	s, m := applyServer(t, `[]`)
 	s.nas = newNAS(func() (rpc, error) {
 		return nil, errors.New("dial tcp 192.0.2.10:443: connect: connection refused")
-	}, []string{"25.04"})
-	s.nas.version, s.nas.probed = "25.04.2", true
+	})
+	s.nas.version = "25.04.2"
+	checked(s.nas)
 
 	// A fingerprint of its own, so the dial this asserts on is the first one
 	// (withFingerprint would otherwise dial first, and the cooldown answer).

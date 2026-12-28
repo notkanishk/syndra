@@ -132,8 +132,9 @@ func TestACallStillRunningIsInProgress(t *testing.T) {
 		release:     make(chan struct{}),
 	}
 	s := testServer(t, &b.fakeRPC)
-	s.nas = newNAS(func() (rpc, error) { return b, nil }, []string{"25.04"})
-	s.nas.version, s.nas.probed = "25.04.2", true
+	s.nas = newNAS(func() (rpc, error) { return b, nil })
+	s.nas.version = "25.04.2"
+	checked(s.nas)
 	if err := s.store.PutBinding(Binding{SubjectID: "sub-1", Username: "charlotte", UID: 3001, UIDKind: uidKindAccount}); err != nil {
 		t.Fatal(err)
 	}

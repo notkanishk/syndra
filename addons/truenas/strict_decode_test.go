@@ -249,8 +249,9 @@ func (n nullCreate) Call(method string, timeout int64, params any) (json.RawMess
 // decode is then after a write, never "nothing was sent".
 func TestACreateWhoseGroupAnswerIsUnusableNeverAnswersNothingSent(t *testing.T) {
 	s, m := createWithHome(t)
-	s.nas = newNAS(func() (rpc, error) { return nullCreate{m}, nil }, []string{"25.04"})
-	s.nas.version, s.nas.probed = "25.04.2", true
+	s.nas = newNAS(func() (rpc, error) { return nullCreate{m}, nil })
+	s.nas.version = "25.04.2"
+	checked(s.nas)
 	s.nas.selfName, s.nas.selfUID = "syndra", 3001
 	rr := postApply(t, s, createHomeBody)
 	if m.groupCreates != 1 || !slices.Contains(m.fakeRPC.calls, "filesystem.stat") {
@@ -279,8 +280,9 @@ func TestACreateWhoseGroupWasNeverSentAnswersTheCode(t *testing.T) {
 			return nil, errors.New("dial tcp: connection refused")
 		}
 		return m, nil
-	}, []string{"25.04"})
-	s.nas.version, s.nas.probed = "25.04.2", true
+	})
+	s.nas.version = "25.04.2"
+	checked(s.nas)
 	s.nas.selfName, s.nas.selfUID = "syndra", 3001
 	s.nas.floor = 0
 	// After the read of the highest gid, the session goes, and the dial the
@@ -373,8 +375,9 @@ func TestAUserCreateAnsweredWithANonIDMayHaveLanded(t *testing.T) {
 	s, m := applyServer(t, `[]`)
 	m.refuseGroupCreate = true
 	m.fakeRPC.groups = `[{"id":93,"gid":250000,"group":"charlotte","builtin":false,"users":[]}]`
-	s.nas = newNAS(func() (rpc, error) { return badUserCreate{m}, nil }, []string{"25.04"})
-	s.nas.version, s.nas.probed = "25.04.2", true
+	s.nas = newNAS(func() (rpc, error) { return badUserCreate{m}, nil })
+	s.nas.version = "25.04.2"
+	checked(s.nas)
 	s.nas.selfName, s.nas.selfUID = "syndra", 3001
 	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.org","desired":{"enabled":true}}`)
 	if len(m.creates) != 1 {

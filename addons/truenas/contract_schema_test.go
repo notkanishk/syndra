@@ -233,7 +233,7 @@ func TestRealRefusalsMatchTheRegistryAndTheErrorSchema(t *testing.T) {
 		{CodeLifecycleRefusal, func(rr *httptest.ResponseRecorder) { writeLifecycleRefusal(rr, LifecycleReadOnly) }},
 		{CodeTargetVersionUnsupported, func(rr *httptest.ResponseRecorder) {
 			s, _ := opServer(t)
-			s.nas.version = "27.10.0"
+			changing(t, s, "user.update")
 			req := httptest.NewRequest(http.MethodPost, "/operations/password.set", nil)
 			req.SetPathValue("name", "password.set")
 			s.handleOperation(rr, req, []byte(`{"contract_version":2,"call_id":"c","operation":"password.set","subject":"sub-1","params":{"password":"x"}}`))

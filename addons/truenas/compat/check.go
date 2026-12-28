@@ -16,27 +16,23 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"testing"
 )
 
 //go:embed baseline/*.methods.json
 var shipped embed.FS
 
 // Baseline is one tested version's capture: `{version, methods: {name:
-// {accepts, returns, job}}}`, as the NAS answered. Synthetic marks a stand-in
-// written before the real capture; only tests may load one.
+// {accepts, returns, job}}}`, as the NAS answered.
 type Baseline struct {
-	Synthetic bool                       `json:"_synthetic"`
-	Version   string                     `json:"version"`
-	Methods   map[string]json.RawMessage `json:"methods"`
+	Version string                     `json:"version"`
+	Methods map[string]json.RawMessage `json:"methods"`
 }
 
 // Baselines are the captures shipped in the binary. An error is a build fault:
-// the add-on refuses to start (design §8), so a synthetic capture cannot ship.
-// testing.Testing is the standard library's own "is this a test binary".
-func Baselines() ([]Baseline, error) { return load(shipped, testing.Testing()) }
+// the add-on refuses to start (design §8).
+func Baselines() ([]Baseline, error) { return load(shipped) }
 
-func load(fsys fs.FS, synthetic bool) ([]Baseline, error) {
+func load(fsys fs.FS) ([]Baseline, error) {
 	names, err := fs.Glob(fsys, "baseline/*.methods.json")
 	if err != nil {
 		return nil, err
@@ -53,8 +49,6 @@ func load(fsys fs.FS, synthetic bool) ([]Baseline, error) {
 			return nil, fmt.Errorf("%s is not a capture: %w", name, err)
 		case b.Version == "" || len(b.Methods) == 0:
 			return nil, fmt.Errorf("%s is not a capture: no version or no methods", name)
-		case b.Synthetic && !synthetic:
-			return nil, fmt.Errorf("%s is synthetic: only tests may load it; ship the real capture (slice 9a)", name)
 		}
 		out = append(out, b)
 	}
@@ -232,13 +226,36 @@ func replies(p map[string]any, path string, nodes []any, t reflect.Type) {
 }
 
 // fields descends a struct's fields (jsonFields) through the object branches
-// that declare each.
+// that declare each. A free-form object (TrueNAS's `dict`: no properties)
+// holds what its additionalProperties allows (JSON Schema 2020-12 Core;
+// absent is true, any key): its fields are the reply's to carry, and Require
+// alone holds them (§5). An object that names its keys, even as none,
+// declares only those, so a field it does not name is a typo or an extra.
+// An object shaped by a keyword this check does not evaluate (closedBy) is
+// not free-form: its fields are not declared, failing closed.
 func fields(p map[string]any, path string, branches []map[string]any, t reflect.Type) {
 	for name, f := range jsonFields(t) {
 		var next []any
 		for _, b := range branches {
-			if props, ok := b["properties"].(map[string]any); ok && props[name] != nil {
-				next = append(next, props[name])
+			props, named := b["properties"].(map[string]any)
+			if named {
+				if props[name] != nil {
+					next = append(next, props[name])
+				}
+				continue
+			}
+			if !hasType(b, "object") || slices.ContainsFunc(closedBy, func(k string) bool { return b[k] != nil }) {
+				continue
+			}
+			switch extra := b["additionalProperties"].(type) {
+			case nil:
+				next = append(next, map[string]any{}) // absent is true: any value
+			case bool:
+				if extra {
+					next = append(next, map[string]any{})
+				} // false is no schema, so none
+			case map[string]any:
+				next = append(next, extra)
 			}
 		}
 		replies(p, path+"/"+name, next, f.Type)
@@ -279,6 +296,11 @@ func jsonFields(t reflect.Type) iter.Seq2[string, reflect.StructField] {
 		}
 	}
 }
+
+// closedBy are the keywords that limit an object's keys beyond properties and
+// additionalProperties. The check does not evaluate them, so an object that
+// carries one is never read as open.
+var closedBy = []string{"patternProperties", "unevaluatedProperties", "allOf", "$ref", "propertyNames"}
 
 func deref(t reflect.Type) reflect.Type {
 	for t.Kind() == reflect.Pointer {

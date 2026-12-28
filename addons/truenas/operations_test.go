@@ -8,10 +8,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"syndra/addons/truenas/compat"
 )
 
 // 6.13–6.24 — the one-shot operations.
@@ -253,8 +256,8 @@ func TestPurgeUsesTheInjectedCredentialAndKeepsItNowhere(t *testing.T) {
 	if usedKey != elevated {
 		t.Fatalf("the injected key must be the one used, got %q", usedKey)
 	}
-	if len(elevatedCalls) != 1 || elevatedCalls[0] != "user.delete" {
-		t.Fatalf("the elevated session must be used for the delete and nothing else: %v", elevatedCalls)
+	if !slices.Equal(elevatedCalls, []string{"core.get_methods", "user.delete"}) {
+		t.Fatalf("the elevated session must be used for its own check and the delete, nothing else: %v", elevatedCalls)
 	}
 	if !closed {
 		t.Fatal("the elevated session must be closed: it must not outlive the call it was injected for")
@@ -477,8 +480,11 @@ type recordingRPC struct {
 	onClose func()
 }
 
-func (r *recordingRPC) Call(method string, _ int64, _ any) (json.RawMessage, error) {
+func (r *recordingRPC) Call(method string, _ int64, params any) (json.RawMessage, error) {
 	r.onCall(method)
+	if method == "core.get_methods" {
+		return envelope(listing(elevatedListing(), params)), nil
+	}
 	return envelope(`null`), nil
 }
 func (r *recordingRPC) Close() error { r.onClose(); return nil }
@@ -521,7 +527,7 @@ func scanTreeForSecret(t *testing.T, dir, secret string) {
 // Classifying rather than wrapping is what stops that reaching a log line.
 func TestTheClientWrapperNeverSurfacesTheTargetsOwnText(t *testing.T) {
 	m := &mutatingRPC{fakeRPC: fakeRPC{err: errors.New("update failed for password=" + theSecret)}}
-	n := newNAS(func() (rpc, error) { return m, nil }, []string{"25.04"})
+	n := newNAS(func() (rpc, error) { return m, nil })
 
 	err := n.sendWrite(t.Context(), "user.update", []any{1, map[string]any{"password": theSecret}}, nil)
 	if err == nil {
@@ -961,14 +967,16 @@ func TestReadOperationsAreTheRegistrysReads(t *testing.T) {
 }
 
 // The manifest and the route answer from one source (unavailable): release
-// touches nothing on the NAS, so the manifest offers it on a version never
-// read or untested, and the route must then do it, not refuse it for the
-// version. password.set touches the NAS and is refused for it, as offered.
+// touches nothing on the NAS, so the manifest offers it whatever the check
+// says, and the route must then do it, not refuse it for the version.
+// password.set writes through user.update, changed, and is refused for it,
+// as offered.
 func TestTheRouteRefusesExactlyWhatTheManifestWithdraws(t *testing.T) {
-	for _, version := range []string{"", "27.10.0"} {
+	for _, version := range []string{"TrueNAS-25.10.7", "TrueNAS-27.10.0"} {
 		t.Run("version "+version, func(t *testing.T) {
 			s, _ := opServer(t)
 			s.nas.version = version
+			changing(t, s, "user.update")
 			offered := map[string]bool{}
 			for _, op := range operationSet(s) {
 				offered[op.ID] = op.Available
@@ -1007,19 +1015,21 @@ func TestAnUnknownOperationIsNotFoundBeforeAnyGate(t *testing.T) {
 	}
 }
 
-// A tested release that lacks the method an operation needs: the manifest says
-// "it cannot", and the route refuses it the same way, with the same reason.
+// A NAS that no longer lists the function an operation writes through: the
+// manifest withdraws it, and the route refuses it the same way, with the same
+// reason, 503 TARGET_VERSION_UNSUPPORTED naming the function, nothing sent.
 func TestAMissingMethodRefusesWhatTheManifestWithdraws(t *testing.T) {
 	s, _ := opServer(t)
-	s.nas.methods = map[string]bool{"user.query": true}
+	s.nas.report = compat.Check(baselines, deps, edited(t, "user.update", true))
 	ok, reason := s.availability("password.set")
 	if ok {
 		t.Fatal("password.set is offered on a NAS without user.update")
 	}
 	rr := postOperation(t, s, "password.set", `{"call_id":"p1","operation":"password.set","subject":"sub-1","params":{"password":"`+theSecret+`"}}`)
-	if rr.Code != http.StatusUnprocessableEntity || problemCode(t, rr) != CodeOperationFailed || !strings.Contains(rr.Body.String(), reason) {
-		t.Fatalf("want 422 OPERATION_FAILED %q, got %d %s", reason, rr.Code, rr.Body.String())
+	if rr.Code != http.StatusServiceUnavailable || problemCode(t, rr) != CodeTargetVersionUnsupported || !strings.Contains(rr.Body.String(), reason) {
+		t.Fatalf("want 503 %s %q, got %d %s", CodeTargetVersionUnsupported, reason, rr.Code, rr.Body.String())
 	}
+	assertSchema(t, "error.json", rr.Body.Bytes(), "the refusal")
 }
 
 // An operator adopting the same account twice (two screens, two call_ids) is
@@ -1071,7 +1081,7 @@ func TestAdoptingTheSameAccountTwiceAnswersItsIDBothTimes(t *testing.T) {
 
 // A write operation with no subject is 400 BAD_REQUEST before once, for every
 // declared write: a subject is what once gates a write by (lifecycle, subject
-// lock), so none can reach it ungated.
+// lock), so none can reach it unjudged.
 func TestAWriteOperationWithoutASubjectIsABadRequest(t *testing.T) {
 	s, m := opServer(t)
 	for _, op := range operationSet(nil) {

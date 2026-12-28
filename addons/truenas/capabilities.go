@@ -281,7 +281,13 @@ func (s *server) handleValues(w http.ResponseWriter, r *http.Request, _ []byte) 
 	field := r.PathValue("field")
 	switch field {
 	case FieldGroup:
-		groups, err := s.readGroups(r.Context())
+		// Its own note: a value list read through a changed function is
+		// refused, never offered to a mapping (heldUnchecked).
+		ctx := withUnchecked(r.Context())
+		groups, err := s.readGroups(ctx)
+		if err == nil {
+			err = s.heldUnchecked(ctx)
+		}
 		if err != nil {
 			// Unreadable, which is not the same as empty. 503 rather than an
 			// empty enumerable list: the backend fails open on a read it could

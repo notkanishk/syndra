@@ -58,7 +58,13 @@ func (s *server) homeRootView(ctx context.Context) (SettingView, error) {
 		at := v.SetAt
 		view.SetAt = &at
 	}
+	// Its own note: places read through a changed function are refused,
+	// never offered (heldUnchecked).
+	ctx = withUnchecked(ctx)
 	if places, labels, err := s.homePlaces(ctx); err == nil {
+		if err := s.heldUnchecked(ctx); err != nil {
+			return view, err // the view without its places, for a write's read-back
+		}
 		view.Values, view.Labels, view.ValuesRead = places, labels, true
 	}
 	return view, nil
@@ -66,6 +72,9 @@ func (s *server) homeRootView(ctx context.Context) (SettingView, error) {
 
 func (s *server) handleSettings(w http.ResponseWriter, r *http.Request, _ []byte) {
 	view, err := s.homeRootView(r.Context())
+	if writeUnsupported(w, err, false) {
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, CodeSettingsUnreadable, "The settings could not be read.", nil)
 		return
@@ -109,7 +118,14 @@ func (s *server) putHomeRoot(ctx context.Context, w http.ResponseWriter, req put
 		// A read of the NAS now, never the copy and never the last read: a
 		// place deleted a minute ago must not pass. Not kept: the write that
 		// follows forgets every copy anyway (server.mutate).
+		ctx := withUnchecked(ctx)
 		read, err := s.readSharesACLs(ctx)
+		if err == nil {
+			err = s.heldUnchecked(ctx)
+		}
+		if writeUnsupported(w, err, false) {
+			return
+		}
 		if errors.Is(err, ErrNotSent) {
 			// Nothing was sent, and nothing is stored until the place is
 			// checked: the one code Syndra reads as "nothing happened".
@@ -143,7 +159,7 @@ func (s *server) putHomeRoot(ctx context.Context, w http.ResponseWriter, req put
 		return
 	}
 	view, err := s.homeRootView(ctx)
-	if err != nil {
+	if err != nil && !errors.As(err, new(*versionHeld)) { // stored: answered without its places
 		writeError(w, http.StatusInternalServerError, CodeSettingsUnreadable, "The settings could not be read back.", nil)
 		return
 	}

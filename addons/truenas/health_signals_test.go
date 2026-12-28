@@ -5,9 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"syndra/addons/truenas/compat"
 )
 
 // The three states of a credential's expiry, and why an absent date is not one
@@ -67,8 +70,7 @@ func TestHealthSaysWhetherTheShareListCouldBeRead(t *testing.T) {
 		s := healthServer(t)
 		// A NAS that cannot connect at all: the read fails rather than
 		// returning an empty list, and the two must not look the same.
-		s.nas = newNAS(func() (rpc, error) { return nil, errors.New("dial: no route to host") },
-			[]string{"25.04"})
+		s.nas = newNAS(func() (rpc, error) { return nil, errors.New("dial: no route to host") })
 
 		var h Health
 		decodeHealth(t, s, &h)
@@ -149,7 +151,7 @@ func TestHealthAnswersInTimeWhenTheNASHangs(t *testing.T) {
 					return nil, errors.New("dial tcp: i/o timeout")
 				}
 				return hung, nil
-			}, []string{"25.04"})
+			})
 			s.nas.now = func() time.Time { return time.Now().Add(-time.Minute) }
 			for i := range 2 {
 				h := healthInTime(t, s)
@@ -176,8 +178,9 @@ func TestHealthCountsARecentAnswerWhileTheSessionIsBusy(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := healthServer(t)
 			hung := hungRPC{make(chan struct{})}
-			s.nas = newNAS(func() (rpc, error) { return hung, nil }, []string{"25.04"})
-			s.nas.client, s.nas.probed, s.nas.lastRead = hung, true, time.Now().Add(-tc.age)
+			s.nas = newNAS(func() (rpc, error) { return hung, nil })
+			s.nas.client, s.nas.lastRead = hung, time.Now().Add(-tc.age)
+			checked(s.nas)
 			s.nas.line <- struct{}{} // a long call in flight
 			t.Cleanup(func() { s.nas.leave(); close(hung.release) })
 			if h := healthInTime(t, s); h.Reachable != tc.want {
@@ -187,21 +190,35 @@ func TestHealthCountsARecentAnswerWhileTheSessionIsBusy(t *testing.T) {
 	}
 }
 
-// Until the add-on checks its functions (slice 9d), /health's version_check
-// says what the release gate says: a tested major is unchanged, an untested
-// one changed with the gate's sentence, a version not yet read unread. It
-// names no function, so it holds nothing by name (design-version-check §7).
-func TestHealthSaysTheVersionCheckFromTheReleaseGate(t *testing.T) {
-	for _, tc := range []struct{ version, state string }{
-		{"TrueNAS-25.04.2", "unchanged"}, {"27.10.0", "changed"}, {"", "unread"},
-	} {
+// /health serves the report (design-version-check §7): unread with no
+// function before the check answers; every function the check judges, each
+// with its effect and verdict, once it has; changed, naming the functions and
+// what they hold, when any is not unchanged. Never apply in holds (§14).
+func TestHealthServesTheVersionCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name, state, changed string
+	}{{"unread", "unread", ""}, {"unchanged", "unchanged", ""}, {"changed", "changed", "user.update"}} {
 		s := healthServer(t)
-		s.nas.version = tc.version
+		switch tc.name {
+		case "unread":
+			s.nas.report = nil
+		case "changed":
+			s.nas.report = compat.Check(baselines, deps, edited(t, "user.update", false))
+		}
 		var h Health
 		decodeHealth(t, s, &h)
 		v := h.VersionCheck
-		if v.State != tc.state || v.Functions == nil || len(v.Functions) != 0 || (tc.state == "changed") != strings.Contains(v.Note, "27.10") {
-			t.Errorf("version %q: version_check %+v, want %s, no functions, the gate's sentence when changed", tc.version, v, tc.state)
+		if v.State != tc.state || (tc.state == "unread") != (len(v.Functions) == 0) || (tc.state == "unread") != (v.CheckedAt == nil) {
+			t.Fatalf("%s: version_check %+v", tc.name, v)
+		}
+		for _, f := range v.Functions {
+			if f.Effect != map[bool]string{true: "read", false: "write"}[readMethods[f.Name]] || (f.Name == tc.changed) != (f.Verdict == "changed") ||
+				slices.Contains(f.Holds, "apply") || (f.Name == tc.changed) != (len(f.Holds) > 0) {
+				t.Errorf("%s: function %+v", tc.name, f)
+			}
+		}
+		if (tc.changed != "") != strings.Contains(v.Note, tc.changed+" (changed)") {
+			t.Errorf("%s: note %q", tc.name, v.Note)
 		}
 	}
 }

@@ -238,13 +238,18 @@ func handleTargetHealth(w http.ResponseWriter, r *http.Request) {
 		// said out loud rather than rendered as "no finding".
 		log.Printf("[TARGETS] could not read %s's log anchor: %v (non-fatal)", target, err)
 	}
-	// Syndra's own record, outside `read` like the anchor: someone who left
-	// still has access while the version hold stands (design-version-check
-	// §6, §9), whether or not the add-on answered this read. From the
-	// monitor's state above, read once.
-	waiting, err := propagationWaitingRemovals(r.Context(), state, target)
+	// Syndra's own record, outside `read` like the anchor: what the add-on's
+	// version hold keeps waiting (design-version-check §9, §14), whether or
+	// not it answered this read. Counted against this answer's report, or
+	// the last answered one when it did not answer, so a fresh read (Check
+	// now, Read again) recounts against the report it just read.
+	report := state.VersionCheck
+	if health.Outcome == addons.OutcomeSucceeded {
+		report = health.VersionCheck
+	}
+	waiting, byFunction, err := propagationWaiting(r.Context(), target, report)
 	if err != nil {
-		log.Printf("[TARGETS] could not count %s's waiting removals: %v (non-fatal)", target, err)
+		log.Printf("[TARGETS] could not count what %s's version hold keeps waiting: %v (non-fatal)", target, err)
 	}
 
 	if health.Outcome != addons.OutcomeSucceeded {
@@ -267,6 +272,9 @@ func handleTargetHealth(w http.ResponseWriter, r *http.Request) {
 		if waiting > 0 {
 			body["waiting_removals"] = waiting
 		}
+		if len(byFunction) > 0 {
+			body["waiting_by_function"] = byFunction
+		}
 		jsonResponse(w, http.StatusOK, body)
 		return
 	}
@@ -274,7 +282,7 @@ func handleTargetHealth(w http.ResponseWriter, r *http.Request) {
 	// Merged rather than nested under a second request, because the operator's
 	// question is one question: is this target all right.
 	merged := targetHealthWithAnchor{TargetHealth: health, Read: addons.ReadOf(&addons.Observation{TakenAt: takenAt, Current: true}, addons.Why{}),
-		Health: state, Status: string(state.State), Live: live, WaitingRemovals: waiting}
+		Health: state, Status: string(state.State), Live: live, WaitingRemovals: waiting, WaitingByFunction: byFunction}
 	if anchored {
 		merged.LogAnchor = &anchor
 	}
@@ -298,10 +306,12 @@ type targetHealthWithAnchor struct {
 	// Live is a "Check now" answer: the reading above is a live read of the
 	// add-on, and Health and Status are still the monitor's.
 	Live bool `json:"live,omitempty"`
-	// WaitingRemovals is how many people's removals wait while the send
-	// halts for the version hold (propagation.WaitingRemovals); absent
-	// otherwise.
-	WaitingRemovals int `json:"waiting_removals,omitempty"`
+	// WaitingRemovals is how many people's removals the add-on's version
+	// check holds, and WaitingByFunction per function the report says is not
+	// unchanged, how many changes it holds naming it (propagation.Waiting);
+	// each absent when none.
+	WaitingRemovals   int            `json:"waiting_removals,omitempty"`
+	WaitingByFunction map[string]int `json:"waiting_by_function,omitempty"`
 }
 
 func describeTarget(ctx context.Context, reg addons.Registration, transport addons.TransportCredential) targetSummary {

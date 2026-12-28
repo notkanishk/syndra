@@ -1935,7 +1935,11 @@ func TestEveryReadIsHeldToItsResult(t *testing.T) {
 				w.Header().Set("Retry-After", "30")
 			}
 			w.WriteHeader(tc.status)
-			_, _ = fmt.Fprintf(w, `{"type":"urn:syndra:addon:error:%s","title":"Refused","status":%d,"detail":"Refused.","code":%q,"retry":%q}`, tc.code, tc.status, tc.code, tc.retry)
+			details := ""
+			if tc.code == "TARGET_VERSION_UNSUPPORTED" { // valid, so the code is what fails it
+				details = `,"details":{"functions":["user.query"],"verdict":"changed"}`
+			}
+			_, _ = fmt.Fprintf(w, `{"type":"urn:syndra:addon:error:%s","title":"Refused","status":%d,"detail":"Refused.","code":%q,"retry":%q%s}`, tc.code, tc.status, tc.code, tc.retry, details)
 			return true
 		})
 		r, err := Run(context.Background(), config(url, false))

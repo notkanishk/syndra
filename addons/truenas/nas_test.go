@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"syndra/addons/truenas/compat"
 )
 
 // The contract with the client library, pinned against recorded traffic.
@@ -43,17 +45,17 @@ func (r *recordedRPC) Call(string, int64, any) (json.RawMessage, error) {
 func (r *recordedRPC) Close() error { return nil }
 
 func recordedNAS(response string) *NAS {
-	n := newNAS(func() (rpc, error) { return &recordedRPC{response: response}, nil }, []string{"25.04"})
-	// Probing is what the fixture is FOR in the version test; the others want
-	// the one call they make and nothing else.
-	n.probed = true
+	n := newNAS(func() (rpc, error) { return &recordedRPC{response: response}, nil })
+	// Connected and checked already: each test wants the one call it makes
+	// and nothing else.
+	n.client, n.lastRead = &recordedRPC{response: response}, time.Now()
+	checked(n)
 	return n
 }
 
 // The result is inside the envelope, not the envelope itself.
 func TestAResultIsReadFromInsideTheEnvelope(t *testing.T) {
 	n := recordedNAS(recordedVersionResponse)
-	n.probed = false
 
 	v, err := n.SystemVersion(t.Context())
 	if err != nil {
@@ -61,11 +63,6 @@ func TestAResultIsReadFromInsideTheEnvelope(t *testing.T) {
 	}
 	if v != "25.04.2.1" {
 		t.Fatalf("want the result, got %q", v)
-	}
-	// And the version gate that every mutation passes through is satisfied by
-	// it, which is the half that made the failure total rather than cosmetic.
-	if ok, why := n.MajorSupported(); !ok {
-		t.Fatalf("a supported major must pass the gate: %s", why)
 	}
 }
 
@@ -109,123 +106,38 @@ func TestTheTargetsOwnErrorTextNeverLeavesTheClient(t *testing.T) {
 // the least optional thing to notice.
 func TestTheElevatedCallReadsItsRefusalToo(t *testing.T) {
 	c := &recordedRPC{response: recordedRefusalResponse}
-	if err := callOnce(t.Context(), c, "user.delete", []any{1}); !errors.Is(err, ErrTargetRefused) {
+	if err := callOnce(t.Context(), c, "user.delete", []any{1}, nil); !errors.Is(err, ErrTargetRefused) {
 		t.Fatalf("want a refusal, got %v", err)
 	}
 }
 
-// A version read that never happened must not leave the gate open. The probe
-// runs per connection, so an add-on that started before its NAS recovers on
-// its own rather than refusing every mutation until it is restarted.
-func TestTheVersionIsReProbedOnANewConnection(t *testing.T) {
+// A check that never happened must not leave the gate open. The probe runs
+// per connection, so an add-on that started before its NAS recovers on its
+// own rather than refusing every mutation until it is restarted.
+func TestTheCheckRunsOnANewConnection(t *testing.T) {
 	answering := false
-	dials := 0
+	fake := &fakeRPC{}
 	n := newNAS(func() (rpc, error) {
-		dials++
 		if !answering {
 			return nil, errors.New("connection refused")
 		}
-		return &recordedRPC{response: recordedVersionResponse}, nil
-	}, []string{"25.04"})
+		return fake, nil
+	})
 	at := time.Unix(1_700_000_000, 0)
 	n.now = func() time.Time { return at }
 
-	if ok, _ := n.MajorSupported(); ok {
-		t.Fatal("an unread version must not pass the gate")
+	if v := n.verdictOf("user.update"); v != compat.Unread {
+		t.Fatalf("before any connection: want unread, got %s", v)
 	}
 	answering = true
 	at = at.Add(reconnectCooldown + time.Second)
 
-	if err := n.call(t.Context(), "user.query", []any{}, nil); err != nil {
+	var rows []nasUser
+	if err := n.call(t.Context(), "user.query", []any{}, &rows); err != nil {
 		t.Fatalf("the call must succeed once the target answers: %v", err)
 	}
-	if ok, why := n.MajorSupported(); !ok {
-		t.Fatalf("the connection that worked must have re-probed: %s", why)
-	}
-}
-
-// A failed probe must be retried, and not on every call. It runs on the one
-// rate-limited session every operation shares, so a target that answers
-// everything except `system.version` would otherwise carry double the traffic
-// for as long as it stayed that way.
-func TestAFailedProbeIsRetriedOnACooldownRatherThanEveryCall(t *testing.T) {
-	c := &recordedRPC{response: `{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown method"}}`}
-	n := newNAS(func() (rpc, error) { return c, nil }, []string{"25.04"})
-	at := time.Unix(1_700_000_000, 0)
-	n.now = func() time.Time { return at }
-
-	for range 5 {
-		_ = n.call(t.Context(), "user.query", []any{}, nil)
-	}
-	// Five calls, one probe attempt: the probe and the calls themselves.
-	if c.calls != 6 {
-		t.Fatalf("want one probe across five calls, got %d wire calls", c.calls)
-	}
-	if ok, _ := n.MajorSupported(); ok {
-		t.Fatal("an unread version must not pass the gate")
-	}
-
-	// And past the cooldown it tries again, so a target that starts answering
-	// becomes usable without a reconnect.
-	at = at.Add(probeCooldown + time.Second)
-	before := c.calls
-	_ = n.call(t.Context(), "user.query", []any{}, nil)
-	// Three: the idle-liveness probe, the retried version probe, and the call.
-	// The clock moved past `idleProbeAfter` to get here, so the session is by
-	// definition one that has been sitting unused — which is exactly when it
-	// has to be proven before anything is sent on it.
-	if c.calls != before+3 {
-		t.Fatalf("want the probe retried after the cooldown, got %d new calls", c.calls-before)
-	}
-}
-
-// The version strings real TrueNAS releases actually answer with.
-//
-// `TrueNAS-25.10.5` is not a guess: it is what `nas.example.org`
-// returned on the first connection to a real NAS, 2026-08-13. Splitting on "."
-// from the left made that `TrueNAS-25.10`, which matches no entry in
-// TRUENAS_SUPPORTED_MAJORS — so the add-on refused every mutation against a
-// release listed as supported, and said "outside the tested range" while naming
-// a major nobody had written down.
-//
-// The recorded fixture in this file carries a bare `25.04.2.1`, which is why no
-// test could see it: the parser and the fake agreed with each other, and the
-// target was the only thing that disagreed.
-func TestMajorOfHandlesTheVersionStringsTrueNASActuallyReturns(t *testing.T) {
-	for version, want := range map[string]string{
-		"TrueNAS-25.10.5":       "25.10", // observed, nas.example.org
-		"TrueNAS-SCALE-24.04.0": "24.04", // the older SCALE prefix
-		"25.04.2.1":             "25.04", // the bare form this suite recorded
-		"TrueNAS-13.0-U6":       "13.0",  // CORE, for the shape rather than support
-	} {
-		if got := majorOf(version); got != want {
-			t.Errorf("majorOf(%q) = %q, want %q", version, got, want)
-		}
-	}
-}
-
-// A string with no release number in it hands back what was read, so the
-// refusal quotes the target's own answer instead of an empty string an operator
-// cannot search for.
-func TestMajorOfKeepsAnUnparseableVersionVisible(t *testing.T) {
-	if got := majorOf("  nightly  "); got != "nightly" {
-		t.Errorf("majorOf = %q, want the trimmed input back", got)
-	}
-}
-
-// The gate itself, against the real string: this is the assertion that would
-// have caught it, and the one that keeps it caught.
-func TestARealVersionStringPassesTheSupportedGate(t *testing.T) {
-	n := newNAS(func() (rpc, error) {
-		return &recordedRPC{response: `{"jsonrpc":"2.0","id":1,"result":"TrueNAS-25.10.5"}`}, nil
-	}, []string{"25.04", "25.10", "26.04"})
-	n.probed = false
-	if _, err := n.SystemVersion(t.Context()); err != nil {
-		t.Fatalf("version read: %v", err)
-	}
-	ok, note := n.MajorSupported()
-	if !ok {
-		t.Fatalf("a supported release was refused: %s", note)
+	if v := n.verdictOf("user.update"); v != compat.Unchanged {
+		t.Fatalf("the connection that worked must have been checked: %s", v)
 	}
 }
 
@@ -274,7 +186,7 @@ func TestAnIdleSessionIsProvenBeforeItIsUsed(t *testing.T) {
 	n := newNAS(func() (rpc, error) {
 		dials++
 		return &idleDyingRPC{now: func() time.Time { return clock }, lastUsed: clock}, nil
-	}, []string{"25.10"})
+	})
 	n.now = func() time.Time { return clock }
 
 	var v string
@@ -306,9 +218,8 @@ func TestALiveSessionIsNotProbed(t *testing.T) {
 	n := newNAS(func() (rpc, error) {
 		live = &idleDyingRPC{now: func() time.Time { return clock }, lastUsed: clock}
 		return live, nil
-	}, []string{"25.10"})
+	})
 	n.now = func() time.Time { return clock }
-	n.probed = true
 
 	var v string
 	for i := 0; i < 3; i++ {
@@ -346,14 +257,14 @@ func TestAProvenSessionDroppedMeanwhileIsNotReturned(t *testing.T) {
 	first.onPing = func() { n.drop() }
 	second := &proofDroppedRPC{}
 	dials := []rpc{first, second}
-	n = newNAS(func() (rpc, error) { c := dials[0]; dials = dials[1:]; return c, nil }, []string{"25.10"})
+	n = newNAS(func() (rpc, error) { c := dials[0]; dials = dials[1:]; return c, nil })
 	n.now = func() time.Time { return clock }
 
-	if _, err := n.session(t.Context()); err != nil {
+	if _, _, err := n.session(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	clock = clock.Add(5 * time.Minute) // idle: the next session() proves it
-	got, err := n.session(t.Context())
+	got, _, err := n.session(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
