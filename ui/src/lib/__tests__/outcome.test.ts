@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { refusal } from "@/components/actions/copy";
 import { ApiError } from "@/lib/api-client";
 import {
   NOTHING_TO_DO,
+  failureMessage,
   OUTCOME_LABEL,
   OUTCOME_TONE,
   PLAN_EFFECT_LABEL,
@@ -137,5 +139,17 @@ describe("outcomeFromExtend", () => {
     expect(o).toEqual({ kind: "applied", message: "Extended by 90 days" });
     expect(waitsForSend(o)).toBe(false);
     expect(nextStepOf(o)).toBe(NOTHING_TO_DO);
+  });
+});
+
+describe("an operation the system declares but cannot perform now", () => {
+  it("is said in the member refusal ACTION_UNAVAILABLE's words and step, never the add-on's raw error", () => {
+    const error = new ApiError(409, { error: "OPERATION_UNAVAILABLE", message: 'addon truenas: operation "function.retry" is unavailable: not declared' }, "POST");
+    const outcome = outcomeFromError(error);
+    const member = refusal("ACTION_UNAVAILABLE")!;
+    expect(outcome).toMatchObject({ kind: "refused", message: sentence(member.message), next: member.next });
+    expect(failureMessage(error)).not.toContain("addon truenas");
+    // The member's 404 for an operation the system does not list keeps its own words.
+    expect(refusal("NO_SUCH_ACTION")).toEqual({ message: "This system does not offer that", next: "Reload the page to see what it offers now." });
   });
 });

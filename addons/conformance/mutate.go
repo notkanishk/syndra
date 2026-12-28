@@ -80,7 +80,7 @@ func (k *kit) mutate() error {
 				return k.applyBody(k.callID(), "conformance-wrong-fingerprint", map[string]any{k.m.account: false})
 			}, nil)
 		}},
-		{"settings", []string{"settings"}, func() { k.settingsWrite(k.at("settings")) }},
+		{"settings", []string{"settings", "strict-requests", "requests.exact-names"}, func() { k.settingsWrite(k.at("settings")) }},
 		{"create", []string{"plan-equals-apply", "create-is-new", "health"}, func() {
 			k.at("replay.29d").skip("needs a clock the kit can move; an add-on's clock cannot be moved from outside")
 			logBefore, logOK := k.logRecords(k.at("health"))
@@ -885,7 +885,7 @@ func (k *kit) firstSetting(c *check) (target string, body func() map[string]any,
 	doc := k.ok(c, k.send(request{method: http.MethodGet, target: "/settings"}), "settings.json")
 	list := objects(doc["settings"])
 	if len(c.fails) > failed || len(list) == 0 {
-		return "", nil, "no setting was read"
+		return "", nil, "no setting was read from a reply that validated"
 	}
 	i := slices.IndexFunc(list, func(s map[string]any) bool {
 		value, isString := s["value"].(string)

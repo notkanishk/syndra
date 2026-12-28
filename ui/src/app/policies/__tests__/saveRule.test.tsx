@@ -227,7 +227,7 @@ describe("the rule check's result", () => {
     await check({ would_cycle: true, reason: "It would give a role to itself." });
     const notice = screen.getByRole("alert");
     expect(notice).toHaveTextContent("This rule can't be saved");
-    expect(notice).toHaveClass("bg-danger-soft");
+    expect(notice.closest("[data-notice]")).toHaveClass("bg-danger-soft");
     expect(notice).toHaveTextContent("It would give a role to itself.");
   });
 

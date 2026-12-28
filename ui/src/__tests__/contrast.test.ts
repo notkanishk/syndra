@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { SRC, block, colour, css, over, ratio } from "./cssTokens";
+import { SRC, block, colour, css, over, ratio, themes } from "./cssTokens";
 
 /**
  * Quiet text clears AA on every ground it can sit on (A-09 §1–2).
@@ -108,5 +108,22 @@ describe("text under a light", () => {
       expect(k).toBeGreaterThan(0);
       expect(failures).toEqual([]);
     });
+  }
+});
+
+describe("a button at work", () => {
+  // Button.tsx's PENDING: a filled label keeps 0.9 of its ink on its own fill (9j.5 review: the faded
+  // disabled look was unreadable in light). Read from the class itself, so a lower alpha fails here.
+  const button = readFileSync(join(SRC, "components/ui/Button.tsx"), "utf8");
+  const pending = button.slice(button.indexOf("const PENDING"), button.indexOf("};", button.indexOf("const PENDING")));
+  for (const [variant, fill, ink] of [["accent", "--accent-dense", "--accent-ink"], ["dangerConfirm", "--danger", "--danger-ink"]] as const) {
+    const alpha = Number(new RegExp(`${variant}: "[^"]*text-${ink.slice(2)}/(\\d+)`).exec(pending)?.[1] ?? 100) / 100;
+    for (const [theme, vars] of Object.entries(themes())) {
+      it(`keeps ${variant}'s label at 4.5:1 or more while it runs, ${theme}`, () => {
+        const ground = colour(vars, fill);
+        const [r, g, b, a] = colour(vars, ink);
+        expect(ratio(over([r, g, b, a * alpha], ground), ground)).toBeGreaterThanOrEqual(4.5);
+      });
+    }
   }
 });

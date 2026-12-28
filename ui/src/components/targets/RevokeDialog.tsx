@@ -54,11 +54,17 @@ function rotationNext(rotation: RevocationResult["rotation"]): string {
   return said ? sentence(said) : "The credential was not replaced. Replace it from this person's page.";
 }
 
-/** The step once the credential is replaced: the revocation itself may still wait for the reader. */
-function appliedNext(changed: boolean, auto: boolean | null, name: string): string {
+/**
+ * The step once the credential is replaced: the revocation itself may still wait for the reader. While a
+ * function this removal may need is stopped (9j), the reply's own sentence carries the step (Try again, after
+ * the update when a function also changed), so none is added here (owner, 28 Dec 2026): "" is no step. Else,
+ * the update comes first when the check is held (9h).
+ */
+function appliedNext({ held, stopped }: { held: boolean; stopped: boolean }, auto: boolean | null, name: string): string {
+  if (stopped) return "";
   // Not known yet whether the background drain is on: no promise.
-  if (auto === null) return changed ? UPDATE : drainUnknownNext(name);
-  if (changed) return auto ? "Update the add-on; Syndra then applies it by itself." : UPDATE_THEN_SEND;
+  if (auto === null) return held ? UPDATE : drainUnknownNext(name);
+  if (held) return auto ? "Update the add-on; Syndra then applies it by itself." : UPDATE_THEN_SEND;
   return auto ? NOTHING_TO_DO : SEND_IT;
 }
 
@@ -83,7 +89,10 @@ export function RevokeDialog({
   const revoke = useRevokeTargetAccess(target, subjectId);
   const auto = useAutoRetry();
   const health = useTargetHealth(target);
-  const changed = checkOf((health.data && dataOf(health.data.addon))?.version_check).held;
+  const check = checkOf((health.data && dataOf(health.data.addon))?.version_check);
+  // What this removal may wait on, read as the backend's reply reads it (`propagation.RemovalNeeds`): a function
+  // stopped for everyone, or a record narrowed to this person. One narrowed to someone else holds nothing of it.
+  const stopped = check.stopped.length > 0 || check.records.some((r) => r.narrowed && r.subject === subjectId);
   const touch = useIsTouch();
   const [reason, setReason] = useState("");
   const [reviewDate, setReviewDate] = useState("");
@@ -115,7 +124,7 @@ export function RevokeDialog({
               kind: "queued",
               sendsItself: auto !== false,
               message: result.detail,
-              next: result.rotated ? appliedNext(changed, auto, name) : rotationNext(result.rotation),
+              next: result.rotated ? appliedNext({ held: check.held, stopped }, auto, name) : rotationNext(result.rotation),
             }}
           />
         </div>

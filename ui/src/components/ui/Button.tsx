@@ -95,6 +95,17 @@ const DISABLED: Record<Variant, string> = {
   dangerConfirm: "bg-danger/[.14] text-danger-text/40",
 };
 
+/** A control at work under the hand that pressed it: its own colours at rest, no hover, the label still
+ *  readable (at least 4.5:1 on its own fill in both themes; `contrast.test.ts`, "a button at work", holds
+ *  it). Not the faded disabled look, which reads as "you can't". */
+const PENDING: Record<Variant, string> = {
+  accent: "bg-accent-dense text-accent-ink/90",
+  outline: "border border-line-strong text-muted",
+  ghost: "text-muted",
+  danger: "border border-danger-line text-danger-text",
+  dangerConfirm: "bg-danger text-danger-ink",
+};
+
 export function Button({
   variant = "outline",
   size = "md",
@@ -124,21 +135,15 @@ export function Button({
       aria-busy={isPending || undefined}
       // A destructive confirm never takes a dialog's first focus, wherever the footer places Cancel (Q1).
       data-skip-initial-focus={variant === "dangerConfirm" || undefined}
-      className={buttonClasses({ variant, size, disabled: isDisabled, className })}
+      className={buttonClasses({ variant, size, disabled: isDisabled, pending: isPending, className })}
       {...props}
       aria-describedby={describedBy}
     >
-      {/* A dot on the product's one licensed loop, not a spinner. `breathe`
-          already means "this is still happening" everywhere else in the
-          system, and a second idiom for the same statement is one the
-          operator has to learn twice. */}
-      {/* Seated in the button's own left padding, out of the flow: the label
-          sits where it sat before the dot came, and nothing shifts. */}
+      {/* A dot on the product's one licensed loop, not a spinner: `breathe` already means "this is still
+          happening" everywhere else (A-08). Seated in the button's own left padding, out of the flow, so
+          the label sits where it sat before the dot came. */}
       {isPending && (
-        <span
-          aria-hidden
-          className="breathe absolute left-1 top-1/2 -mt-1 h-2 w-2 flex-none rounded-pill bg-current"
-        />
+        <span aria-hidden className="breathe absolute left-1 top-1/2 -mt-1 h-2 w-2 flex-none rounded-pill bg-current" />
       )}
       {children}
     </button>
@@ -200,11 +205,13 @@ export function buttonClasses({
   variant,
   size,
   disabled = false,
+  pending = false,
   className = "",
 }: {
   variant: Variant;
   size: Size;
   disabled?: boolean;
+  pending?: boolean;
   className?: string;
 }): string {
   // Every button in the product clears 44px until the desktop breakpoint, and
@@ -221,6 +228,6 @@ export function buttonClasses({
   // under the finger. Destructive buttons behave identically — muscle memory
   // must never depend on what a button does.
   return `inline-flex items-center justify-center gap-2 relative rounded-pill font-semibold control press-scale disabled:cursor-not-allowed aria-disabled:cursor-not-allowed ${sizeClass} ${
-    disabled ? DISABLED[variant] : `${VARIANTS[variant]} ${RIM[variant]}`
+    pending ? PENDING[variant] : disabled ? DISABLED[variant] : `${VARIANTS[variant]} ${RIM[variant]}`
   } ${className}`;
 }
