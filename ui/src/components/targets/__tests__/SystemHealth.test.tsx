@@ -175,7 +175,7 @@ describe("what the target reports", () => {
     state.health = { target: "truenas", read: { state: "none", reason: "addon_unreachable", cause: "timeout" } };
     renderTarget();
 
-    expect(screen.getByText(/TrueNAS's add-on started answering and stopped\. Syndra keeps trying\./)).toBeInTheDocument();
+    expect(screen.getByText(/TrueNAS's add-on started answering and stopped\. Syndra keeps trying to reach it\./)).toBeInTheDocument();
     expect(screen.queryByText(/Nothing raised/)).toBeNull();
     expect(screen.queryByText(/Last known|All read|Partly read/)).toBeNull();
   });

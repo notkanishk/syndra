@@ -1,4 +1,4 @@
-import { DRAIN_UNKNOWN_NEXT, UPDATE_THEN_WAITED, type ActionOutcome, type AutoRetry, type OutcomeKind } from "@/lib/outcome";
+import { drainUnknownNext, UPDATE_THEN_WAITED, type ActionOutcome, type AutoRetry, type OutcomeKind } from "@/lib/outcome";
 import { formatWhen } from "@/lib/format";
 import type { DrainResult } from "@/lib/queries/usePropagation";
 
@@ -200,7 +200,7 @@ export function describeDrain(
         detail: errored
           ? ["Syndra could not record how a change went. It stays in Pending changes until it is settled.", waitsSaid].filter(Boolean).join(" ")
           : waitsSaid,
-        next: DRAIN_UNKNOWN_NEXT,
+        next: drainUnknownNext(passes.filter((pass) => pass.requeued || pass.errored).map((pass) => nameOf(pass.target)).join(" and ") || "the connected system"),
       };
     }
     // A held change still needs the update: never "Nothing for you to do." (drain off says it in the detail).
