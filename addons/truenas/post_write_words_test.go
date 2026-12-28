@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"syndra/addons/truenas/compat"
 )
@@ -67,7 +68,7 @@ func TestALimitNotSetSaysWhy(t *testing.T) {
 		{"not logged", fmt.Errorf("set the home folder limit: %w", errNotLogged),
 			"Home folder limit not set: the add-on could not write it to its mutation log, so it was not sent. The account change above was made. Check the add-on's log volume, then apply again."},
 		{"rate limited", fmt.Errorf("set the home folder limit: %w", ErrRateLimited),
-			"Home folder limit not set: TrueNAS refused it. The account change above was made. Check the home folders' dataset on TrueNAS, then apply again."},
+			fmt.Sprintf("Home folder limit not set: TrueNAS turned it away because it was asked too often. The account change above was made. Apply again in %d minutes.", int(breakerCooldown/time.Minute))},
 		{"sent, dropped", fmt.Errorf("set the home folder limit: %w", ErrTargetUnreachable), notKnown},
 		{"sent, answered busy", fmt.Errorf("%w: %w", ErrTargetUnreachable, ErrBusy), notKnown},
 		{"sent, answer unreadable", fmt.Errorf("%w: bad", errAnswerUnusable), notKnown},
@@ -159,6 +160,17 @@ func TestAHeldCallBeforeAnyWriteSaysItInTheContractsWords(t *testing.T) {
 		var got struct{ Detail string }
 		if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || rr.Code != http.StatusServiceUnavailable || got.Detail != tc.want {
 			t.Fatalf("%s: got %d %q, want 503 %q", tc.verdict, rr.Code, got.Detail, tc.want)
+		}
+	}
+}
+
+// The rate-limited wait is said in whole minutes, rounded up, plural-correct.
+func TestWholeMinutes(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		time.Minute: "1 minute", 30 * time.Second: "1 minute", 61 * time.Second: "2 minutes", breakerCooldown: "11 minutes",
+	} {
+		if got := wholeMinutes(d); got != want {
+			t.Fatalf("wholeMinutes(%v) = %q, want %q", d, got, want)
 		}
 	}
 }

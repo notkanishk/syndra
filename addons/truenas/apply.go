@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The entitlement plane (design §4).
@@ -1707,13 +1708,24 @@ func limitNotSet(err error) string {
 		return "Home folder limit not set: its current value could not be read from TrueNAS, so the limit was not sent." + made + " The next apply tries again."
 	case errors.Is(err, errNotLogged):
 		return "Home folder limit not set: the add-on could not write it to its mutation log, so it was not sent." + made + " Check the add-on's log volume, then apply again."
-	case errors.Is(err, ErrTargetRefused), errors.Is(err, ErrRateLimited):
-		// Rate limiting is TrueNAS answering no (classifyNASError).
+	case errors.Is(err, ErrRateLimited):
+		// A rate-limit answer opens the breaker for breakerCooldown: every call is refused until then.
+		return "Home folder limit not set: TrueNAS turned it away because it was asked too often." + made + " Apply again in " + wholeMinutes(breakerCooldown) + "."
+	case errors.Is(err, ErrTargetRefused):
 		return "Home folder limit not set: TrueNAS refused it." + made + " Check the home folders' dataset on TrueNAS, then apply again."
 	default:
 		// Sent, and no answer it could read: dropped, answered late, or unreadable.
 		return "Home folder limit may not be set: it was sent and no answer this add-on could read came back, so whether TrueNAS set it is not known." + made + " The next apply reads the limit and sets it if it is still not set."
 	}
+}
+
+// wholeMinutes says d in whole minutes, rounded up: "1 minute", "11 minutes".
+func wholeMinutes(d time.Duration) string {
+	n := int((d + time.Minute - 1) / time.Minute)
+	if n == 1 {
+		return "1 minute"
+	}
+	return fmt.Sprintf("%d minutes", n)
 }
 
 func statusFor(err error) int {
