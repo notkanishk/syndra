@@ -39,10 +39,10 @@ export const AUDIT_ACTIONS: Record<
   // an expiry or a review set off.
   "direct_grant.removed": { verb: "Revoked direct access by hand", template: "Revoked {}'s direct access by hand", passive: "Their direct access was revoked by hand", destructive: true },
   "direct_grant.revoked_by_expiry": { verb: "Ended access on its end date", template: "Ended {}'s access on its end date", passive: "Their access ended on its end date", destructive: true },
-  // A system's add-on stopped a function after the system accepted a change twice and didn't
-  // make it, and later used it again (design-version-check §12.2; copy guide §19: "stopped").
-  "addon.function_held": { verb: "A system's add-on stopped a function after a change didn't take", passive: "A change to their account didn't take, so the add-on stopped it" },
-  "addon.function_cleared": { verb: "A system's add-on uses a stopped function again", passive: "The add-on sends their changes again" },
+  // A stopped function's events, for a row that names no system; one that does is worded by
+  // holdWords below (design-version-check §12.2).
+  "addon.function_held": { verb: "A system's add-on stopped a function after a change didn't take" },
+  "addon.function_cleared": { verb: "A system's add-on uses a stopped function again" },
   "bundle.created": { verb: "Created a bundle", template: "Created the {} bundle" },
   "bundle.assigned": { verb: "Gave somebody a bundle", template: "Gave {} a bundle", passive: "Given a bundle" },
   "bundle.unassigned": { verb: "Removed somebody from a bundle", template: "Removed {} from a bundle", passive: "Removed from a bundle", destructive: true },
@@ -231,7 +231,10 @@ export function describeAction(
   nameOf: (target: string) => string,
   /** The row's details, for the actions whose words depend on them (`revocation.landed`, `propagation.retried`). */
   details?: Record<string, unknown>,
+  /** The row's resource, for the actions whose system it names (`addon.function_held`, `addon.function_cleared`). */
+  resource?: string,
 ): { verb: string; template?: string; passive?: string; destructive: boolean } {
+  if ((action === FUNCTION_HELD || action === FUNCTION_CLEARED) && resource) return holdWords(action === FUNCTION_HELD, nameOf(resource), details);
   if (action === REVOCATION_LANDED && typeof details?.target === "string" && details.target) return landedWords(details.target, nameOf);
   if (action === "propagation.retried" && details?.outcome === "not_sent") return notSentWords(typeof details.target === "string" && details.target ? nameOf(details.target) : "the system");
   const known = AUDIT_ACTIONS[action];
@@ -308,6 +311,22 @@ function notSentWords(system: string) {
     passive: `A change to their access on ${system} was kept for later: nothing went out, and no try was spent. Syndra sends it by itself`,
     destructive: false,
   };
+}
+
+/**
+ * A system's add-on stopped a function after a change didn't take, and later used it again
+ * (design-version-check §12.2; owner, 28 Dec 2026). The system is the row's resource, the function
+ * its details' as the add-on names it. A narrowed hold names its account, the row's person, in the
+ * slot; a function-wide one names none, so its template has no slot. The person's own page says the
+ * line without them.
+ */
+const FUNCTION_HELD = "addon.function_held";
+const FUNCTION_CLEARED = "addon.function_cleared";
+
+function holdWords(held: boolean, system: string, details?: Record<string, unknown>) {
+  const fn = typeof details?.function === "string" && details.function ? details.function : "a function";
+  const verb = held ? `${system}'s add-on stopped ${fn} after a change didn't take` : `${system}'s add-on uses ${fn} again`;
+  return { verb, template: details?.narrowed === true ? `${verb} for {}` : verb, passive: verb, destructive: false };
 }
 
 function landedWords(target: string, nameOf: (target: string) => string) {

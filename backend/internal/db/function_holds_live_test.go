@@ -100,6 +100,40 @@ func TestLiveAFunctionHoldIsToldOncePerHold(t *testing.T) {
 	}
 }
 
+// A function-wide stop later narrowed to its account is logged (owner, 28 Dec
+// 2026): cleared for the function, held for the account, though the subject
+// and seen_at are the same.
+func TestLiveANarrowedHoldIsLogged(t *testing.T) {
+	ctx := liveDB(t)
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	target := "truenas-holds-" + hex.EncodeToString(b)
+	wide := FunctionHold{Function: "user.update", Subject: "the-miz", SeenAt: "2026-12-28T08:35:12Z", Detail: "d"}
+	t.Cleanup(func() {
+		_, _ = PG.Exec(context.Background(), `DELETE FROM audit_logs WHERE resource_id = $1`, target)
+	})
+	narrowed := wide
+	narrowed.Narrowed = true
+	for _, holds := range [][]FunctionHold{{wide}, {narrowed}, {narrowed}} {
+		if err := RecordFunctionHolds(ctx, target, "25.10.7", holds); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func(action string, narrowed bool) (n int) {
+		if err := PG.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE action = $1 AND resource_id = $2
+			AND (details->>'narrowed')::boolean = $3`, action, target, narrowed).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if h, c := count(AuditFunctionHeld, false), count(AuditFunctionCleared, false); h != 1 || c != 1 {
+		t.Fatalf("the function-wide hold: held %d, cleared %d, want 1 and 1", h, c)
+	}
+	if h, c := count(AuditFunctionHeld, true), count(AuditFunctionCleared, true); h != 1 || c != 0 {
+		t.Fatalf("the narrowed hold: held %d, cleared %d, want 1 and 0", h, c)
+	}
+}
+
 // Two writers at once (a probe and a Recheck) tell a hold once, and clear it
 // once: once is the database's (000105), not a check before the insert.
 func TestLiveTwoWritersTellAHoldOnce(t *testing.T) {

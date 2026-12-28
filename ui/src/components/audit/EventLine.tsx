@@ -255,7 +255,7 @@ export function EventSentence({ entry }: { entry: AuditEntry }) {
 }
 
 function Sentence({ entry }: { entry: AuditEntry }) {
-  const { verb, template, destructive } = describeAction(entry.action, useSystemNames(), entry.details as Record<string, unknown> | undefined);
+  const { verb, template, destructive } = describeAction(entry.action, useSystemNames(), entry.details as Record<string, unknown> | undefined, entry.resource_id);
   const tone = destructive ? "font-semibold text-danger-text" : undefined;
 
   if (isPasswordSend(entry)) return <SendSentence entry={entry} />;
@@ -297,7 +297,9 @@ function Sentence({ entry }: { entry: AuditEntry }) {
     );
   }
 
+  // A template with no slot is a sentence that names nobody on purpose (a function-wide hold).
   const [before, after] = template.split("{}");
+  if (after === undefined) return <span className={tone}>{before}</span>;
   return (
     <span className={tone}>
       {before}

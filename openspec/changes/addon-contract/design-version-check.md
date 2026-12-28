@@ -889,8 +889,10 @@ the held row's, whole.
   decided on 28 Dec 2026 to leave the row out of `addon.function_held` and
   `addon.function_cleared`. `observed[]` carries no `call_id`, and carrying
   one would be a later contract change.
-- **Once per hold.** A hold is (target, function, subject, `seen_at`) from
-  `observed[]`; a rewritten record has a new `seen_at`, so it is a new hold.
+- **Once per hold.** A hold is (target, function, subject, narrowed,
+  `seen_at`) from `observed[]`; a rewritten record has a new `seen_at`, so it
+  is a new hold, and a function-wide stop later narrowed to its account logs
+  cleared for the function and held for the account (owner, 28 Dec 2026).
   The emitter is `addons.releaseIfChanged` (after probe's and Recheck's
   reads), handed the report `observe` just stored, and only when it changed;
   a failed read, or a report not read (`VersionCheck.Read`: unread, absent
