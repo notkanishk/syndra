@@ -266,7 +266,9 @@ func TestTheCollectorsCallsGetTheirOwnLimit(t *testing.T) {
 	if err := slow.call(t.Context(), "audit.query", []any{}, nil); err == nil {
 		t.Fatal("a 1.5 s answer beat a 1 s request bound")
 	}
+	slow.mu.Lock() // a timed-out call's reconnect may still be running
 	slow.client, slow.lastTry = lateRPC{1500 * time.Millisecond}, time.Time{}
+	slow.mu.Unlock()
 	if err := slow.call(withCallLimit(t.Context(), 3*time.Second), "audit.query", []any{}, nil); err != nil {
 		t.Fatalf("a 1.5 s answer within the collector's 3 s limit failed: %v", err)
 	}

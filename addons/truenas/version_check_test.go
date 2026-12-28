@@ -19,12 +19,16 @@ import (
 
 // checked marks n's connection probed with every function the check judges
 // unchanged, as a probe of the unedited capture leaves it: for a test that
-// says nothing about the check. A version is set if none is.
+// says nothing about the check. A version and the add-on's own account are
+// set if none is, so no probe runs behind the test.
 func checked(n *NAS) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.version == "" {
 		n.version = "TrueNAS-25.10.7"
+	}
+	if n.selfName == "" {
+		n.selfName = "syndra" // else a probe reads auth.me behind the test
 	}
 	n.report = compat.Check(baselines, deps, captured())
 	n.probeDue = n.now()
@@ -344,6 +348,88 @@ func TestASecondWriterDuringTheCheckSendsNothing(t *testing.T) {
 	}
 }
 
+// heldService withholds core.get_methods for one service until released.
+type heldService struct {
+	*fakeRPC
+	service          string
+	entered, release chan struct{}
+}
+
+func (r heldService) Call(method string, timeout int64, params any) (json.RawMessage, error) {
+	if args, _ := params.([]any); method == "core.get_methods" && len(args) > 0 && args[0] == r.service {
+		close(r.entered)
+		<-r.release
+	}
+	return r.fakeRPC.Call(method, timeout, params)
+}
+
+// A report read on a connection that was replaced before it landed is not
+// kept (probe): the add-on reconnects onto an upgraded NAS while the old
+// connection's last core.get_methods is held, and the new connection stays
+// unread, so no write is judged by the old NAS's answers and none goes out.
+func TestAReportFromAReplacedConnectionIsNotKept(t *testing.T) {
+	old := &fakeRPC{users: fixtureUsers, groups: fixtureGroups}
+	r := heldService{old, checkServices[len(checkServices)-1], make(chan struct{}), make(chan struct{})}
+	s := testServer(t, old)
+	s.nas.dial = func() (rpc, error) { return r, nil }
+	s.nas.drop()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = s.nas.call(t.Context(), "user.query", []any{}, nil)
+	}()
+	<-r.entered
+
+	upgraded := &fakeRPC{users: fixtureUsers, groups: fixtureGroups, methods: edited(t, "user.update", false)}
+	s.nas.dial = func() (rpc, error) { return upgraded, nil }
+	s.nas.drop()
+	if _, err := s.nas.session(t.Context()); err != nil { // reconnected, not probed
+		t.Fatal(err)
+	}
+	write := func() error {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+		return s.nas.sendWrite(ctx, "user.update", []any{11, map[string]any{"locked": true}}, nil)
+	}
+	if err := write(); !errors.Is(err, ErrBusy) || !errors.Is(err, ErrNotSent) {
+		t.Fatalf("while the old connection's check runs: want busy, nothing sent, got %v", err)
+	}
+	close(r.release)
+	<-done
+	if v := s.nas.verdictOf("user.update"); v != compat.Unread {
+		t.Fatalf("the old connection's report was kept on the new one: %s", v)
+	}
+	if err := write(); !errors.Is(err, ErrNotSent) {
+		t.Fatalf("after the old check landed: want nothing sent, got %v", err)
+	}
+	if count(old, "user.update") != 0 || count(upgraded, "user.update") != 0 {
+		t.Fatalf("user.update was sent: %v %v", old.calls, upgraded.calls)
+	}
+}
+
+// A session lost while the check runs is an outage, not a busy NAS (ready):
+// the call waiting on the check is not sent and is not busy, which the
+// add-on answers TARGET_UNREACHABLE (classifyNASError).
+func TestASessionLostDuringTheCheckIsUnreachable(t *testing.T) {
+	f := &fakeRPC{users: fixtureUsers, groups: fixtureGroups}
+	r := heldVersion{f, make(chan struct{}), make(chan struct{})}
+	s := testServer(t, f)
+	s.nas.dial = func() (rpc, error) { return r, nil }
+	s.nas.drop()
+	got := make(chan error)
+	go func() { got <- s.nas.call(t.Context(), "user.query", []any{}, nil) }()
+	<-r.entered
+	sessionGone(s.nas)()
+	close(r.release)
+	err := <-got
+	if !errors.Is(err, ErrNotSent) || errors.Is(err, ErrBusy) || classifyNASError(err) != ErrTargetUnreachable {
+		t.Fatalf("want unreachable, nothing sent, not busy; got %v", err)
+	}
+	if count(f, "user.query") != 0 {
+		t.Fatalf("user.query was sent: %v", f.calls)
+	}
+}
+
 // The purge checks user.delete on its own elevated session: changed there,
 // nothing is deleted; unchanged, it is sent, though the add-on's own key
 // does not list it.
@@ -379,6 +465,25 @@ func TestThePurgeChecksUserDeleteOnItsElevatedSession(t *testing.T) {
 				versionUnsupportedNamingVerdict(t, rr, "user.delete", map[string]string{"changed": "changed", "missing": "missing"}[tc.name])
 			}
 		})
+	}
+}
+
+// Q12, the purge: the account it would delete, read through a changed
+// function, is held naming it before any elevated session opens: the hold is
+// the read's own note (heldUnchecked), not the operation's verdicts asked
+// again. Called past the route's gate, which holds it first on any one
+// connection, to pin the purge's own.
+func TestAPurgeOfAnAccountReadThroughAChangedFunctionIsHeld(t *testing.T) {
+	s, _ := opServer(t)
+	changing(t, s, "user.query")
+	opened := false
+	s.elevated = func(string) (rpc, error) { opened = true; return nil, errors.New("must not open") }
+	req := OperationRequest{CallID: "c1", Operation: "account.purge", Subject: "sub-1", Actor: "op_1",
+		Params: map[string]any{"elevated_key": "k"}}
+	_, status, err := s.purgeAccount(t.Context(), req)
+	held := new(*versionHeld)
+	if status != 503 || !errors.As(err, held) || !slices.Equal((*held).functions, []string{"user.query"}) || opened {
+		t.Fatalf("want held naming user.query, no elevated session: %d %v opened=%v", status, err, opened)
 	}
 }
 

@@ -10,7 +10,6 @@ import (
 	"os"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -318,17 +317,16 @@ func TestALockIsNotHeldByItsLimit(t *testing.T) {
 	}
 }
 
-// A home folder wanted is read from where homes may go (decideHome), so those
-// reads are needs: one changed holds the apply, named, nothing sent, rather
-// than failing on an unjudged read. A lock is never held by them (owner, Q14:
-// a revocation still lands): it is sent, and no home is written; a later
-// apply converges the home.
-func TestAWantedHomeNeedsWhereHomesMayGo(t *testing.T) {
-	s, m := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],"home":"/var/empty"}]`, nil, nil)
+// A home folder wanted reads only whether its folder is free (decideHome:
+// filesystem.stat), never where homes may go: those reads are a limit's
+// (limitFunctions), so with one of them changed an apply that makes a home and
+// sets no limit is sent, and makes the home.
+func TestAWantedHomeIsNotHeldByWhereHomesMayGo(t *testing.T) {
+	s, m := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],"home":"/var/empty"}]`, nil, noSuchPath)
 	changing(t, s, "sharing.smb.query")
 	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"group":["lab_makers"],"home":["true"]}}`)
-	if rr.Code != 503 || !strings.Contains(rr.Body.String(), `"functions":["sharing.smb.query"]`) || len(m.updates) != 0 {
-		t.Fatalf("want held naming sharing.smb.query, nothing sent: %d %s %v", rr.Code, rr.Body.String(), m.updates)
+	if out := decodeOutcome(t, rr); rr.Code != 200 || out.Effect != EffectApplied || len(m.updates) != 1 || m.updates[0]["home_create"] != true {
+		t.Fatalf("want sent with the home made: %d %s %v", rr.Code, rr.Body.String(), m.updates)
 	}
 }
 
@@ -343,5 +341,18 @@ func TestALockIsNotHeldByWhereHomesMayGo(t *testing.T) {
 	}
 	if _, home := m.updates[0]["home"]; home {
 		t.Fatalf("a lock wrote a home: %v", m.updates[0])
+	}
+}
+
+// A gate that finds the check unread, which only a reconnect since locate's
+// reads leaves, answers busy, nothing sent: never held, which would read an
+// unread NAS as one that changed.
+func TestAGateOnAnUnreadCheckIsBusy(t *testing.T) {
+	s, _ := homeServer(t, homeUser, nil, nil)
+	connect(t, s.nas)
+	s.nas.report, s.nas.probeDue = nil, s.nas.now().Add(time.Minute)
+	_, err := s.gate(t.Context(), nil, desiredState{})
+	if !errors.Is(err, ErrBusy) || !errors.Is(err, ErrNotSent) || errors.As(err, new(*versionHeld)) {
+		t.Fatalf("want busy, nothing sent, never held; got %v", err)
 	}
 }

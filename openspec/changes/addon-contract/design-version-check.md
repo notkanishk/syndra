@@ -1243,10 +1243,11 @@ only after it has been asked once.
   reads as unknown without it (the limit read back into `observed`,
   `homeLimits`) is skipped when not `unchanged`, never holds: a leaver's
   lock still lands (Q14).
-- *A lock and its home (9d, owner's Q14 rule).* A lock (a withdrawal is
-  one) is never held by functions only its home folder needs, the reads of
-  where homes may go: it makes no home, the lock is sent, and a later apply
-  converges the home. Writes the lock itself needs still hold.
+- *A home folder (9d).* Making one reads only whether its folder is free
+  (`filesystem.stat`); the reads of where homes may go are its limit's
+  (`limitFunctions`), so a home with no limit is never held by them. A lock
+  makes no home (`decideHome`) and is never held by its limit (Q14); a
+  later apply converges both. Writes the lock itself needs still hold.
 - *Until 9d* the verdicts are the old whole-version gate's (`verdictOf`): on
   an untested major every function is `changed` together, so every apply is
   still held. 9d swaps the per-function report into `NAS.report`, which

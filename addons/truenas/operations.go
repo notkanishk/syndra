@@ -575,9 +575,16 @@ func (s *server) purgeAccount(ctx context.Context, req OperationRequest) (Operat
 		return OperationResult{}, http.StatusBadRequest, err
 	}
 	who := opCaller("account.purge", req)
-	r, status, err := s.operatedAccount(ctx, req.Subject, &who)
+	// Q12: the account to delete, read on the shared session, is held when any
+	// function it was served through is changed: judged on the read itself,
+	// the connection it was made on, not on the verdicts asked again later.
+	read := withUnchecked(ctx)
+	r, status, err := s.operatedAccount(read, req.Subject, &who)
 	if err != nil {
 		return OperationResult{}, status, err
+	}
+	if held := s.heldUnchecked(read); held != nil {
+		return OperationResult{}, http.StatusServiceUnavailable, held
 	}
 	who = who.on(r.Account.UID)
 	// Checked again here and not only at adoption. A binding can predate this
@@ -592,13 +599,6 @@ func (s *server) purgeAccount(ctx context.Context, req OperationRequest) (Operat
 	if err := s.refuseSelfAccount(r.Account.Username); err != nil {
 		return OperationResult{}, http.StatusUnprocessableEntity, err
 	}
-	// Resolved on the shared session (operatedAccount), which can read but
-	// not delete. Its read's verdict is asked again now it has been made: the
-	// session may have reconnected since the route's gate.
-	if held := s.unavailable("account.purge"); held != nil {
-		return OperationResult{}, http.StatusServiceUnavailable, held
-	}
-
 	// A session of its own, closed immediately. Not the long-lived one: an
 	// elevated credential must not outlive the single call it was injected for,
 	// and reusing the shared session would leave a delete-capable connection
