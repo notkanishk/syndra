@@ -217,8 +217,8 @@ func notYetLanded(ctx context.Context, target, system string, rotated bool) stri
 		until, sends = " Until it is applied, the account there still works.", ""
 		switch {
 		case stopped && update:
-			// Owner-pending words (copy guide §19, 9j fix round 4, 28 Dec 2026).
-			out = "Recorded. Not yet applied on " + system + ": " + system + " changed functions Syndra uses, and its add-on stopped a function this needs, so this waits until its add-on is updated and then Try again on " + system + "'s page works."
+			out = "Recorded. Not yet applied on " + system + ": its add-on stopped a function this needs. Update the add-on, then press Try again on " + system + "'s page."
+			until = " Until then, the account there still works."
 		case stopped:
 			out = "Recorded. Not yet applied on " + system + ": its add-on stopped a function this needs, so this waits until Try again on " + system + "'s page works."
 		default:

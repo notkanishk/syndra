@@ -486,11 +486,11 @@ func TestARevocationDuringAChangedReportMayWaitForTheAddOn(t *testing.T) {
 		want   string
 	}{
 		"stopped": {addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged", Observed: own}}},
-			`Not yet applied on \S+: its add-on stopped a function this needs, so this waits until Try again on \S+'s page works\. Until it is applied, the account there still works\.`},
+			`Not yet applied on \S+: its add-on stopped a function this needs, so this waits until Try again on \S+'s page works\. Until it is applied, the account there still works\.( The credential|")`},
 		"both": {addons.VersionCheck{State: addons.CheckChanged, Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "changed", Observed: own}}},
-			`Not yet applied on \S+: \S+ changed functions Syndra uses, and its add-on stopped a function this needs, so this waits until its add-on is updated and then Try again on \S+'s page works\. Until it is applied, the account there still works\.`},
+			`Not yet applied on \S+: its add-on stopped a function this needs\. Update the add-on, then press Try again on \S+'s page\. Until then, the account there still works\.( The credential|")`},
 		"narrowed": {addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged", Observed: []addons.ObservedRecord{{Subject: "edge", Narrowed: true}}}}},
-			`Not yet applied on \S+\. Until it is, the account there still works\. Syndra applies it by itself when \S+ answers\.`},
+			`Not yet applied on \S+\. Until it is, the account there still works\. Syndra applies it by itself when \S+ answers\.( The credential|")`},
 	} {
 		addonsHealthOf = func(string) addons.HealthState { return addons.HealthState{VersionCheck: tc.report} }
 		body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
