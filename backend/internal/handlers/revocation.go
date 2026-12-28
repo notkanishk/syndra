@@ -210,6 +210,7 @@ func notYetLanded(ctx context.Context, target, system string, rotated bool) stri
 	if why, held := addonsHeld(target); held {
 		_, product := systemAndProduct(ctx, target)
 		out = "Recorded. Not yet applied on " + system + ": " + whySentence(system, product, why, false)
+		until = " Until it is applied, the account there still works."
 	} else if addonsHealthOf(target).VersionCheck.State == addons.CheckChanged {
 		out = "Recorded. Not yet applied on " + system + ". " + system + " changed functions Syndra uses, so this may wait until its add-on is updated."
 		until = " Until it is applied, the account there still works."

@@ -297,8 +297,8 @@ Add under §19 as a new block, **"When a system changed under its add-on (addon-
 | The same: the step, the drain on (`sendsNext`) | Once the add-on is updated, revocations go on their own; send the rest again. |
 | The same: the step, the drain off, or a change held for you | Once the add-on is updated, press Send on Pending changes to try again. |
 | Pending changes, a row waiting for the hold | Waits for {system}'s add-on to be updated. |
-| Home, a system not checked because of the hold | {product} changed functions Syndra uses, so Syndra stopped checking it. Update the add-on. |
-| Check now, when the pass stops for the hold | The check stopped before it concluded anything. {product} changed how it answers, so Syndra won't use what it read. Update the add-on. Then check again. |
+| Home, a system not checked because of the hold | It changed functions Syndra uses, so Syndra can't check it. Update the add-on. |
+| Check now, when the pass stops for the hold | The check stopped before it concluded anything. It changed functions Syndra uses, so Syndra can't check it. Update the add-on. Then check again. |
 
 **Changed rows already in the guide:**
 

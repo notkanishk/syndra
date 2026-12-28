@@ -16,6 +16,7 @@ import { groupPlan, resultOutcome } from "@/lib/plan-groups";
 import { describeDrain } from "@/lib/drain-outcome";
 import {
   DRAIN_UNKNOWN_NEXT,
+  drainUnknownNext,
   nextStepOf,
   revokeQueued,
   sendsItselfWord,
@@ -191,6 +192,11 @@ describe("N3: no promise either way before the drain switch is read", () => {
     expect(waitsBeforeLine("give", null)).not.toMatch(promise);
     expect(offlineNext("TrueNAS", null)).not.toMatch(promise);
     expect(describeDrain({ applied: 0, failed: 0, requeued: 2, errored: 0 } as never, targetLabel, null).detail).not.toMatch(promise);
+  });
+
+  it("the word names the connected system a change has not reached", () => {
+    expect(sendsItselfWord({ kind: "queued", message: "", next: drainUnknownNext("TrueNAS") })).toBe("Not in TrueNAS yet");
+    expect(sendsItselfWord({ kind: "queued", message: "", next: "Nothing for you to do." })).toBe("On its way");
   });
 
   it("a bulk revoke before the switch is read is neither on its way nor waiting for Send", () => {

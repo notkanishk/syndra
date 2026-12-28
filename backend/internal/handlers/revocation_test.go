@@ -497,7 +497,7 @@ func TestARevocationDuringAChangedReportMayWaitForTheAddOn(t *testing.T) {
 		return addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseNoAnswer}, true
 	}
 	body = revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
-	if strings.Contains(body, "by itself") || !strings.Contains(body, "Syndra keeps trying to reach it. Until it is, the account there still works. It waits in Pending changes until you press Send.") {
+	if strings.Contains(body, "by itself") || !strings.Contains(body, "Syndra keeps trying to reach it. Until it is applied, the account there still works. It waits in Pending changes until you press Send.") {
 		t.Errorf("drain off, add-on held down: %s", body)
 	}
 }
