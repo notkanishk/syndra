@@ -321,7 +321,7 @@ describe("a requeue's next step", () => {
   });
 
   it("points only at the systems whose changes are still waiting (switch unknown)", () => {
-    const passes = [{ ...pass, target: "zitadel", applied: 1 }, { ...pass, target: "truenas", requeued: 1 }];
+    const passes = [{ ...pass, target: "zitadel", applied: 1, requeued: 0 }, { ...pass, target: "truenas", requeued: 1 }];
     expect(named(result({ applied: 1, requeued: 1, passes }), null).next).toBe("Open Pending changes to see what has not reached TrueNAS yet.");
   });
 });
