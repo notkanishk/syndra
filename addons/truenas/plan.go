@@ -326,7 +326,8 @@ func (s *server) planOne(ctx context.Context, req PlanSubject, ix accountIndex, 
 	after := c.applyTo(*current)
 	// A limit that can't be read is not planned: the apply would fail to read
 	// it too, and planning it would queue a row every pass.
-	_, quota, quotaOwed, _ := s.quotaOwed(ctx, desired, after.Home, current.UID)
+	_, quota, quotaOwed, quotaErr := s.quotaOwed(ctx, desired, after.Home, current.UID)
+	limitNote := ownDatasetWords(quotaErr) // as the apply says it (limitNotSet)
 
 	changes := c.writes()
 	if !changes && !quotaOwed {
@@ -338,6 +339,9 @@ func (s *server) planOne(ctx context.Context, req PlanSubject, ix accountIndex, 
 		}
 		if home.note != "" {
 			detail += " " + home.note
+		}
+		if limitNote != "" {
+			detail += " " + limitNote
 		}
 		out := ApplyOutcome{
 			Subject: req.Subject, Effect: EffectNoChange,
@@ -358,6 +362,7 @@ func (s *server) planOne(ctx context.Context, req PlanSubject, ix accountIndex, 
 	if quotaOwed {
 		detail = strings.TrimSpace(detail + " " + quotaWords(quota))
 	}
+	detail = strings.TrimSpace(detail + " " + limitNote)
 	out := ApplyOutcome{
 		Subject: req.Subject, Effect: EffectApply,
 		Detail:      detail,

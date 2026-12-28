@@ -1104,10 +1104,14 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		return strings.TrimSpace(base)
 	}
 
+	limitNote := "" // as the plan says it (planOne)
 	if !c.writes() {
 		// Nothing for user.update. The limit is its own call, and may still be
 		// owed.
 		quota, err := s.convergeQuota(ctx, who, desired, homeAfter, current.UID)
+		if note := ownDatasetWords(err); note != "" {
+			limitNote, err = note, nil // nothing sent: said last, as the plan says it
+		}
 		if err != nil {
 			return ApplyOutcome{}, statusFor(err), err
 		}
@@ -1135,7 +1139,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		// same outcome (the plan and the apply never disagree, design §7).
 		return ApplyOutcome{
 			Subject: req.Subject, Effect: EffectNoChange,
-			Detail:      notes(smbWait),
+			Detail:      notes(smbWait, limitNote),
 			Consequence: describeHolding(*current),
 			Username:    current.Username,
 			AccountID:   accountID(current.UID),
@@ -1150,7 +1154,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		// log with events that changed nothing.
 		return ApplyOutcome{
 			Subject: req.Subject, Effect: EffectNoChange,
-			Detail:      notes("Already in the requested state."),
+			Detail:      notes("Already in the requested state.", limitNote),
 			Consequence: describeHolding(*current),
 			Username:    current.Username,
 			AccountID:   accountID(current.UID),
@@ -1694,6 +1698,9 @@ func (e limitUnread) Unwrap() error { return e.error }
 // failed after the account's write, the first that matches. The cause, with
 // any error code, is logged.
 func limitNotSet(err error) string {
+	if note := ownDatasetWords(err); note != "" {
+		return note // a decision, not a failure: nothing to log
+	}
 	log.Printf("[NAS] home folder limit not set: %v", err)
 	const made = " The account change above was made."
 	var held *versionHeld

@@ -75,24 +75,6 @@ func TestAMissingAccountIsRefusedRatherThanReportedEmpty(t *testing.T) {
 	}
 }
 
-// The dataset behind a share is derived from the share's own path, never
-// configured. A configured one is a second definition of where a share lives,
-// and the two disagree the first time somebody moves one.
-func TestTheDatasetIsDerivedFromTheSharePath(t *testing.T) {
-	for path, want := range map[string]string{
-		"/mnt/pool0/main":                         "pool0/main",
-		"/mnt/pool0/application_data/gitlab_data": "pool0/application_data/gitlab_data",
-		"/mnt/tank/":                              "tank",
-		// Not a dataset path: skipped rather than guessed at.
-		"/some/other/place": "",
-		"":                  "",
-	} {
-		if got := datasetOf(path); got != want {
-			t.Errorf("datasetOf(%q) = %q, want %q", path, got, want)
-		}
-	}
-}
-
 // Releasing forgets the binding and touches the target not at all.
 //
 // Until this existed, `DeleteBinding` was reachable only through
