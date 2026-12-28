@@ -185,12 +185,114 @@
             }
           },
           "description": "The operations held or withdrawn because of this function, by id. An operation named here is not available in the manifest. Never apply: an apply is judged on the functions that apply will call, and one that needs a changed or missing function answers TARGET_VERSION_UNSUPPORTED naming them."
+        },
+        "observed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObservedRecord"
+          },
+          "minItems": 1,
+          "description": "The add-on's stored records of this function seen misbehaving in use: a write it accepted twice and did not make (design-version-check §12). Absent when there is none. At most one record is the function's own (narrowed false); any number are one account's each (narrowed true). The order carries no meaning. Only a write function has records."
         }
       },
       "required": [
         "name",
         "effect",
         "verdict"
+      ],
+      "allOf": [
+        {
+          "description": "A function holding its own record (narrowed false) is stopped, so its verdict is never unchanged.",
+          "if": {
+            "required": [
+              "observed"
+            ],
+            "properties": {
+              "observed": {
+                "contains": {
+                  "properties": {
+                    "narrowed": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "enum": [
+                  "changed",
+                  "missing"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "description": "At most one record is the function's own: it is keyed by the function.",
+          "properties": {
+            "observed": {
+              "contains": {
+                "properties": {
+                  "narrowed": {
+                    "const": false
+                  }
+                }
+              },
+              "minContains": 0,
+              "maxContains": 1
+            }
+          }
+        },
+        {
+          "description": "Only a write is compared after it is made, so only a write function has records.",
+          "if": {
+            "required": [
+              "observed"
+            ]
+          },
+          "then": {
+            "properties": {
+              "effect": {
+                "const": "write"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ObservedRecord": {
+      "type": "object",
+      "description": "One stored record of a function seen misbehaving (design-version-check §12.3): keyed by the function, or by the function and subject once narrowed.",
+      "properties": {
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The subject whose apply made the record, as every subject travels; Syndra shows the person's name, never this id."
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The add-on's reason, shown as written: what was asked and what was read, closed fields only (\"user.update: asked locked: true, read locked: false\"). Never a secret or free text."
+        },
+        "narrowed": {
+          "type": "boolean",
+          "description": "true: the record is this account's alone; it does not change the function's verdict, and only this subject's writes through the function are stopped. false: the function's own record; the function is stopped."
+        },
+        "seen_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "Z$",
+          "description": "When the add-on saw the second mismatch this record holds, RFC 3339 in UTC. A trial that mismatches twice rewrites the record and sets it anew; narrowing keeps it; arming or spending a trial does not change it."
+        }
+      },
+      "required": [
+        "subject",
+        "detail",
+        "narrowed",
+        "seen_at"
       ]
     }
   }

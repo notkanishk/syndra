@@ -950,7 +950,8 @@ fallback for "no row waiting": step 1 always has a row.
        carry falsely. Both existing callers keep that sentence: the role-change caller and
        `ConvergeSubjectOn`'s (holds made or lifted, directory deactivations,
        project changes; `grant_convergence.go:15`, `:216-221`). Try
-       again passes "Sent to see if {function} works now (Try again)."
+       again passes "Sent to see if it works now (Try again)." (§12.5: Syndra's
+       own sentences name no function.)
      - **No row.** With no accepted manifest, `convergeOn` logs, queues
        nothing and returns no error (`lifecycle_trigger.go:156-163`), so
        that a role change is not rolled back. It now returns an empty id
@@ -1051,28 +1052,157 @@ it blind.
 
 ### 12.5 Contract and copy
 
-`version_check.functions[]` gains optional `observed`: one
-`{subject, detail, narrowed}` per stored record. It is a list because two
-accounts can each hold a narrowed record on one function (§12.3). The
-function's `verdict` is `changed` only while a record that is not narrowed
-stands. `registry/operations.json` gains `function.retry`. Three audit
-events. No new error code, reason or read state.
+Settled 28 Dec 2026, by the owner, from the 9j board
+(`design_handoff_syndra/version-check-9j/design/version-check-9j-prototype.html`;
+its `?lay=copy` view prints the words): **option A, the notice acts.** The
+reason, the step and **Try again** sit in the one Notice. The question opens
+on its own line under the button, and the answer lands beside it. Once no
+record stands, the seat shows the outcome as 9h's does after Read again
+(a word, a sentence and a step, healthy dot). And yes to the board's six
+questions:
+
+1. Build A.
+2. People read that a function is **stopped**, never "held" or "on hold":
+   "On hold" is a person's access with a review date (`Withheld.tsx`). "Still
+   held" is "still stopped". This design and the code keep "hold" for the
+   mechanism; only the words people read change.
+3. Syndra's own sentences name no function. A function's name shows only in
+   the add-on's reason, shown as written, and in Advanced's list.
+4. The one-account line says only what was seen. It never says the function
+   works for anyone else.
+5. The list shows when each record was seen: `observed[].seen_at` below. The
+   store already keeps the time (§12.3).
+6. Any other ending of the trial (refused, a stale plan, in doubt, applied
+   but not confirmed) gets the "Not confirmed" row.
+
+The words are copy guide §19's rows for 9j (`plain-language-copy/design.md`,
+"When a function stopped after it misbehaved"). They replace this section's
+earlier table, which named the function in Syndra's sentences. Two rows stay
+here, because the board does not draw them:
 
 | Reader, where | Says |
 |---|---|
 | Operator, Home | {product} didn't do what Syndra asked on {system}. {k} people who left still have access. |
-| Operator, system page | {product} accepted a change and didn't make it: {reason}. Syndra has stopped using {function} so it can't repeat this. Other changes that need it wait. **Try again** sends one change to see if it works now. |
-| the same, narrowed | {function} works, but not for {account}: {reason}. Check that account in {product}, then **Try again**. |
-| Operator, the confirmation | Send one change to see if {function} works now? Syndra sends one waiting change and nothing else. · narrowed: Syndra sends {account}'s change and nothing else. |
-| Operator, after Try again, it took | {function} works again. Syndra is sending what waited. Nothing for you to do. |
-| the same, narrowed by it | as "the same, narrowed" above. |
-| Operator, after Try again, it didn't | Still the same: {reason}. Nothing else was sent. Check {product}, or update the add-on. |
-| Operator, after Try again, nothing was tested | That change didn't need {function}, so nothing was tested. Press **Try again** to send the next one. |
-| the same, narrowed, nothing to change | Still held; nothing was tested. {account} is already as Syndra wants it, so nothing was sent. When their access next changes, that change stops here as held: press **Try again** then and it is sent. |
-| Operator, after Try again, no row could be made (no accepted manifest, §12.4 step 1) | Still held, and nothing was sent: copy guide §19's `WhyNoManifest` sentence for why. Press **Try again** once {system} answers. |
-| Operator, after Try again, nothing was sent | copy guide §19's sentence for why, then: Nothing was tested. Press **Try again** when {system} answers. |
-| Operator, a change that took on the second try, and the held row | §12.1's table. |
 | Member | as §9's "a write held". |
+
+The trial row's reason (§12.4 step 1) names no function either: "Sent to see
+if it works now (Try again)."
+
+#### On the wire: `observed` (add-on to backend to page)
+
+`version_check.functions[].observed` is optional: one record per stored
+record (§12.3). Schema `health.json#/$defs/ObservedRecord`; fixture
+`health_held.json`. The backend carries the list through to the page field
+for field: `VersionFunction` in `addons/read.go` gains `observed` (9j.4), so
+the page's `TargetHealth.version_check` holds these same fields.
+
+| Field | Type | Says |
+|---|---|---|
+| `subject` | string, required | The subject whose apply made the record. The page shows the person's name, never the id. |
+| `detail` | string, required | The add-on's reason, shown as written: "user.update: asked locked: true, read locked: false". Closed fields only. |
+| `narrowed` | boolean, required | `true`: the record is that account's alone (§12.4). `false`: the function's own record. |
+| `seen_at` | string, required | When the add-on saw the second mismatch, RFC 3339 in UTC (`…Z`). A trial that mismatches twice rewrites the record and sets it anew. Narrowing keeps it. Arming or spending a trial leaves it. |
+
+The schema holds four rules. `observed` is absent when there is no record,
+never empty. At most one record is the function's own. A function with its
+own record is never `unchanged`. Only a `write` function has records. The
+order carries no meaning; the page lists them A to Z by name.
+
+#### On the wire: `function.retry` (backend to add-on)
+
+An operation like any other, `POST /operations/function.retry`. It is
+declared in the same three places as `account.release`: the add-on's
+manifest, the backend's policy and `registry/operations.json`. The registry
+entry, word for word:
+
+```json
+"function.retry": {
+  "meaning": "Arm one trial of a function the add-on stopped after it misbehaved in use (design-version-check §12.4): the record keyed by the function and the subject, else the function's own, takes trial {call_id, subject}. call_id is the waiting change's, which its apply will carry; only that apply may write through the function, and its read-back alone clears the record. Local: nothing is sent to the target. Refused (OPERATION_FAILED, 409) when neither record stands, a function whose shape changed included, and nothing is armed.",
+  "scope": "admin",
+  "subject": true,
+  "confirm": true,
+  "params": [
+    {"name": "function", "type": "string", "required": true, "secret": false},
+    {"name": "call_id", "type": "string", "required": true, "secret": false}
+  ],
+  "secret_params": [],
+  "effect": "account",
+  "secret_result": false
+}
+```
+
+It lands together with the policy entry (`addons/policy.go`, beside
+`account.release`) and the page's label for it in What it can do
+(`OPERATION_LABEL`), because two tests tie the three to the registry. The
+label is not on the board, so it waits for the owner (tasks 9j.4).
+
+- **Request** (`operation_request.json`; fixture
+  `operation_request_function_retry.json`). `subject` is the trial row's
+  subject. `call_id` is this operation call's own id, fresh, like every
+  operation's. `params.function` is the function's name as the add-on lists
+  it. `params.call_id` is the trial row's id, which that row's apply carries
+  as its own `call_id`.
+- **Answer, 200** (`operation_response.json`; fixture
+  `operation_response_function_retry.json`).
+  `{operation: "function.retry", subject, outcome: "succeeded", detail}`.
+  Never `no_change`: a second Try again overwrites the arm (§12.4). No
+  `account_id`, no `result`.
+- **Refused, 409 `OPERATION_FAILED`** (fixture
+  `error_function_retry_refused.json`), with the add-on's sentence, when
+  neither the record keyed by the function and the subject nor the
+  function's own stands. That covers no record, another account's narrowed
+  record only, and a function whose shape changed. Nothing is armed. Every
+  other refusal is the one every operation can get, as for
+  `account.release`.
+
+#### On the wire: Try again (page to backend)
+
+`POST /api/v1/targets/{target}/functions/{function}/retry`, operator only,
+beside `…/bindings/{subject}/release`. Body, strictly decoded:
+`{"subject": "<the pressed record's subject>", "confirmed": true}`. One call
+does §12.4's steps 1 to 3 under the drain lock. Then it reads `/health` once
+and answers which of seven endings the trial had:
+
+```json
+{"ending": "took", "narrowed": false, "subject": "289471021834760197"}
+```
+
+- `ending` is one of `took`, `other`, `same`, `untested`, `unsent`,
+  `no_row`, `unproved`.
+- `narrowed` is whether the pressed record was narrowed. It picks the row's
+  account variant.
+- `subject` is the account the sentence names. For `same` that is the
+  rewritten record's subject (the trial's account). For every other ending
+  it is the pressed record's subject.
+- `why` (`{reason, cause?, detail?, retry_after?}`, the `addons.Why` every
+  503 carries) is present for `unsent` and `no_row` only. The page words it
+  with `whyLine`, section 13.1's table.
+
+Refusals carry no ending. 422 `CONFIRMATION_REQUIRED` comes without
+`confirmed`. 409 `RETRY_REFUSED` comes when the record named is not in the
+read, or the add-on refused `function.retry`. Its message is the add-on's
+sentence when it gave one, else Syndra's. The board draws no sentence for
+409: an open question for the owner (tasks 9j.5).
+
+How the backend picks the ending. In this table, R is the pressed record
+(the function, `subject` S, `narrowed`, `seen_at`). "After" is the
+function's `observed` in the read made after the trial row was dispatched.
+The first row that fits wins.
+
+| # | What happened | `ending` | Copy guide §19 row (9j) |
+|---|---|---|---|
+| 1 | Step 1 found no row and `convergeOn` made none (no accepted manifest) | `no_row`, `why` = `WhyNoManifest` | After Try again, no change could be made |
+| 2 | Nothing went out: `function.retry` unreached, or the row's apply answered "nothing was sent" (busy, unreachable, `TARGET_CHANGED`, `ErrNotSent`; the row stays queued and the arm stands) | `unsent`, `why` = that call's | After Try again, nothing was sent |
+| 3 | After, R's key is gone. R was the function's own, and a narrowed record for S stands with R's `seen_at` | `other` | After Try again, it took for another account |
+| 4 | After, R's key is gone | `took` | After Try again, it took (narrowed: the same, an account's own) |
+| 5 | After, R's key stands with a new `seen_at` | `same` | After Try again, it didn't |
+| 6 | After, R's key stands as it was, and the apply answered 200 `applied` or `no_change` without `unverified` | `untested` | After Try again, nothing was tested (narrowed: the same, an account already as Syndra wants it) |
+| 7 | Anything else: refused, `PLAN_STALE`, in doubt, `applied` and `unverified`, the read after failed | `unproved` | After Try again, any other ending (narrowed: the same, an account's own) |
+
+Rows 3 to 7 follow §12.4's table one to one. `seen_at` is what tells a
+rewritten record (row 5) from a kept one (rows 6 and 7), so no other field is
+needed on the wire. "Nothing was sent" and "no change could be made" carry
+§19's sentence for why and nothing else of Syndra's.
 
 ### 12.6 Slice 9j
 

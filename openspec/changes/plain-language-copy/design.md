@@ -1130,3 +1130,39 @@ The busy step names the system or says nothing of it: with no name it is the ste
 | The same: the outcome's next step when rows were held, the drain on | Update the add-on. What waited is then sent, or waits for you in Pending changes. |
 | The same: the step, the drain off, or a change held for you | Once the add-on is updated, press Send on Pending changes to try again. |
 | Pending changes, a row the add-on held (`held_by`), beside its own wait reason, never over it | Waits for {system}'s add-on to be updated |
+
+### When a function stopped after it misbehaved (addon-contract slice 9j, design-version-check §12)
+
+Settled 28 Dec 2026, by the owner, from the 9j board (`design_handoff_syndra/version-check-9j/design/version-check-9j-prototype.html`, its `?lay=copy` view): option A, the notice acts. The reason, the step and **Try again** sit in the one Notice. The question opens on its own line under the button, and the answer lands beside it. Once no record stands, the seat shows the outcome as 9h's block above does after Read again. People read that a function is **stopped**, never "held" or "on hold": "On hold" is a person's access with a review date. Syndra's own sentences name no function. A function's name shows only in the add-on's reason, shown as written in mono, and in Advanced's list. The one-account lines say only what was seen, never that the function works for anyone else. `{account}` is a person's name, never an id. `{when}` is `observed[].seen_at` in the configured zone, as the dialog's note says a time. `{n}` is a count of accounts, `{m}` of functions stopped, `{t}` of functions checked. Each "after Try again" row is a word, then a sentence, then a step, separated by ·, and its row is chosen by the backend's `ending` (design-version-check §12.5's table). The board's "Withdrawn access" in the second body is "Unfinished revocations" here, the page's name in `nav.ts` and the name 9h's body already uses.
+
+| Where | Says |
+|---|---|
+| The notice, a function stopped: title | {product} accepted a change twice and didn't make it. |
+| The same: body | Syndra has stopped using that function, so it can't repeat this. Changes that need it wait unsent. |
+| The same: next | Check {account}'s account in {product}, then press Try again. |
+| The notice, a function stopped and revocations waiting: title (9h's line, unchanged) | {k} people whose access was revoked still have it on {system}. |
+| The same: body | {product} accepted a change twice and didn't make it. Syndra has stopped using that function so it can't repeat this, and their revocations wait unsent. They are listed under Unfinished revocations. |
+| The notice, one account only: title | {product} isn't making a change for {account}. |
+| The same: body | It accepted the change twice and didn't make it. Syndra has stopped sending that change for {account} only. Everyone else's changes go out. |
+| The same: next | Check that account in {product}, then press Try again. |
+| The notice, several accounts: title | {product} isn't making a change for {n} accounts. |
+| The same: body | It accepted each change twice and didn't make it. Syndra has stopped sending those changes for these accounts only. Everyone else's changes go out. |
+| The same: next | Check each account in {product}, then press its Try again. |
+| Under it, one line per record, A to Z | {account}, then the add-on's reason as written, in mono. Never an id. |
+| Each record's control | **Try again** |
+| The question, a function stopped | Send one change to see if it works now? Syndra sends one waiting change and nothing else. |
+| The question, one account | Send {account}'s change to see if it takes now? Syndra sends that one change and nothing else. |
+| Its two buttons; the second while it runs | Not now · **Send one change** · Sending |
+| After Try again, it took: word, sentence, step | **Works again** · {product} made the change this time. Syndra uses that function again and is sending what waited. · Nothing for you to do. |
+| The same, an account's own | **Works again** · {product} made {account}'s change this time. Syndra sends their changes as usual again. · Nothing for you to do. |
+| After Try again, it took for another account | **It took for another account** · Syndra is sending what waited. {account}'s account is the one that still doesn't take the change. · Check that account in {product}, then press Try again. |
+| After Try again, it didn't | **Still the same** · {product} accepted {account}'s change twice and didn't make it. Nothing else was sent. · Check {product}, or update the add-on. |
+| After Try again, nothing was tested | **Nothing was tested** · The change Syndra sent didn't need that function, so it is still stopped. · Press Try again to send the next one. |
+| The same, an account already as Syndra wants it | **Nothing was tested** · {account} is already as Syndra wants it, so nothing was sent and their changes stay stopped. · When their access next changes, that change stops here. Press Try again then and it is sent. |
+| After Try again, nothing was sent (busy, unreachable, changed under the read) | **Nothing was sent** · §19's sentence for why, then: so nothing was tested. · Press Try again when {system} answers. |
+| After Try again, no change could be made (no accepted manifest) | **Nothing was sent** · §19's sentence for why, then: Nothing was tested. · Press Try again once {system} answers. |
+| After Try again, any other ending (refused, a stale plan, in doubt, not confirmed) | **Not confirmed** · Syndra sent one change and couldn't confirm it took, so nothing was proved and that function is still stopped. · Press Try again. |
+| The same, an account's own | **Not confirmed** · Syndra sent {account}'s change and couldn't confirm it took, so nothing was proved and their changes stay stopped. · Press Try again. |
+| The list, a stopped function: verdict, then each record | Stopped · {account}'s account, {when}, then the add-on's reason as written, in mono |
+| The list, a function stopped for an account only | Checked fine · Not for {account}, since {when}, then the add-on's reason as written, in mono |
+| The functions row: seat | {m} of {t} stopped · with a changed function too: {m} of {t} off · accounts only: Not for {n} accounts (one: Not for 1 account) |
