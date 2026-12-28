@@ -283,15 +283,15 @@ func TestEveryReasonSaysItsSection13Sentence(t *testing.T) {
 		member   string
 	}{
 		{"no_answer", addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseNoAnswer},
-			"Syndra can't reach Ringside NAS's add-on. Check that its container is running. Syndra keeps trying.", "Ringside NAS isn't answering right now."},
+			"Syndra can't reach Ringside NAS's add-on. Check that its container is running. Syndra keeps trying to reach it.", "Ringside NAS isn't answering right now."},
 		{"wrong_host", addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseWrongHost},
 			"Something answered at Ringside NAS's add-on address, but it isn't the add-on registered here. Check the address and the shared secret, then restart the add-on.", "Ringside NAS isn't answering right now."},
 		{"timeout", addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseTimeout},
-			"Ringside NAS's add-on started answering and stopped. Syndra keeps trying. If it lasts, read the add-on's log.", "Ringside NAS isn't answering right now."},
+			"Ringside NAS's add-on started answering and stopped. Syndra keeps trying to reach it. If it lasts, read the add-on's log.", "Ringside NAS isn't answering right now."},
 		{"fault", addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseFault},
 			"Ringside NAS's add-on answered with an error it didn't explain. Read the add-on's log.", "Ringside NAS isn't answering right now."},
 		{"breaker", addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseNoAnswer, RetryAfter: 9},
-			"Syndra can't reach Ringside NAS's add-on. Check that its container is running. Syndra keeps trying. Syndra tries again in 9 s.", "Ringside NAS isn't answering right now."},
+			"Syndra can't reach Ringside NAS's add-on. Check that its container is running. Syndra keeps trying to reach it. Syndra tries again in 9 s.", "Ringside NAS isn't answering right now."},
 		{"no_key", addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseNoKey},
 			"Syndra can't load Ringside NAS's shared secret. Check Syndra's secret file.", "Ringside NAS isn't answering right now."},
 		{"app", addons.Why{Reason: addons.ReasonAppUnreachable},
