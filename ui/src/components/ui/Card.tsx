@@ -126,7 +126,7 @@ export function CardRow({
 
   if (!disclosure) {
     return (
-      <div className={`${line} ${first ? "" : "row-divider"}`} {...props}>
+      <div data-card-row className={`${line} ${first ? "" : "row-divider"}`} {...props}>
         {children}
       </div>
     );
@@ -147,7 +147,7 @@ export function CardRow({
   if (!onToggle) {
     return (
       <div className={first ? "" : "row-divider"}>
-        <div className={line} {...props}>
+        <div data-card-row className={line} {...props}>
           {children}
         </div>
         {panel}
@@ -163,7 +163,7 @@ export function CardRow({
         aria-expanded={expanded}
         className="w-full text-left hover-tint"
       >
-        <div className={line}>{children}</div>
+        <div data-card-row className={line}>{children}</div>
       </button>
       {panel}
     </div>

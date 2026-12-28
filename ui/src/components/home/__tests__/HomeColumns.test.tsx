@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Home } from "@/components/home/Home";
@@ -14,6 +17,7 @@ import type { SessionUser } from "@/lib/session";
 const state = vi.hoisted(() => ({
   advanced: true,
   requests: [] as unknown[],
+  accounts: [] as unknown[],
   indicators: { unconfirmed_revocations: 0, holds_due: 0 },
   indicatorsReal: true,
   governance: {} as Record<string, unknown>,
@@ -32,7 +36,7 @@ const quiet = () => ({
 });
 
 vi.mock("@/lib/queries/useServiceAccounts", () => ({
-  useServiceAccounts: () => ({ data: [], isLoading: false, error: null, refetch: vi.fn() }),
+  useServiceAccounts: () => ({ data: state.accounts, isLoading: false, error: null, refetch: vi.fn() }),
   serviceAccountHref: (id: string) => `/system/service-accounts/${id}`,
 }));
 vi.mock("@/lib/queries/useGovernance", () => ({
@@ -49,6 +53,8 @@ vi.mock("@/lib/queries/useRequests", () => ({
 }));
 vi.mock("@/lib/queries/usePropagation", () => ({
   useDrainPropagations: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useMarkGaveUpSeen: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useGaveUpPropagations: () => ({ data: [] }),
 }));
 vi.mock("@/lib/queries/useUsers", () => ({
   useCreateGrant: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -114,6 +120,7 @@ function everyBlock() {
 beforeEach(() => {
   state.advanced = true;
   state.requests = [];
+  state.accounts = [];
   state.onboarding = { welcome_bundle_configured: true, missed: [] };
   state.indicators = { unconfirmed_revocations: 0, holds_due: 0 };
   state.indicatorsReal = true;
@@ -329,4 +336,31 @@ describe("the calm line when nothing needs you", () => {
     expect(screen.queryByRole("region", { name: "Time-sensitive" })).toBeNull();
     expect(screen.queryByRole("region", { name: "When you're ready" })).toBeNull();
   });
+});
+
+// Every card on one render, so each one's rows meet starvedShares (test-setup.ts): a card no test draws escapes it.
+it("draws every card", () => {
+  everyBlock();
+  state.accounts = [{ id: "sa1", name: "Laser kiosk", owner_id: "" }];
+  state.onboarding.welcome_bundle_configured = false;
+  state.indicators = { ...state.indicators, retrying: 1, gave_up: 1, unconfirmed_operations: { truenas: 2 } } as typeof state.indicators;
+  renderHome();
+
+  for (const title of [
+    "Drift",
+    "Direct access ending soon",
+    "Systems Syndra could not check",
+    "Sent, and not seen back yet",
+    "Not taken when sent",
+    "Open requests",
+    "New people without a bundle",
+    "Service accounts to look at",
+    "Pending changes",
+    "Waiting on a decision",
+    "Not confirmed",
+  ])
+    expect(screen.getAllByText(title).length).toBeGreaterThan(0);
+  // A card added to Home.tsx must be drawn here; cards defined in other files aren't counted.
+  const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../Home.tsx"), "utf8");
+  expect(screen.getAllByTestId("card-count")).toHaveLength(source.match(/<CardHeader\b/g)!.length);
 });
