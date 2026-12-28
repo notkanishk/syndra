@@ -1,0 +1,11 @@
+{
+  "contract_version": 2,
+  "call_id": "8c41f6d2-0e7b-4a59-b3d1-2f9a6e5c7d18",
+  "operation": "function.retry",
+  "subject": "289471021834760197",
+  "actor": "operator-289471021834760199",
+  "params": {
+    "function": "user.update",
+    "trial_call_id": "e3b7a1c4-5d29-4f80-9a6e-1c2d3b4a5f60"
+  }
+}
