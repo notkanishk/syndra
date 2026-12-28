@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -313,6 +314,18 @@ func TestALockIsNotHeldByItsLimit(t *testing.T) {
 		}
 		if sent := lastCallParams(m, "pool.dataset.set_quota") != nil; sent && f != "" {
 			t.Fatalf("%q changed: limit sent %v, want it sent only on an unchanged version: %s %v", f, sent, rr.Body.String(), m.fakeRPC.calls)
+		}
+	}
+	// Already locked, smb off: nothing for user.update, so only the limit is
+	// owed, and a changed limit read skips it; the lock still answers no
+	// change, never a failure.
+	locked := strings.Replace(strings.Replace(homeUser, `"locked":false`, `"locked":true`, 1), `"smb":true`, `"smb":false`, 1)
+	for _, f := range []string{"sharing.smb.query", "pool.dataset.get_quota"} {
+		s, m := homeServer(t, locked, map[string]string{"pool.dataset.get_quota": `[]`}, nil)
+		changing(t, s, f)
+		rr := postApply(t, s, body)
+		if out := decodeOutcome(t, rr); rr.Code != 200 || out.Effect != EffectNoChange || lastCallParams(m, "pool.dataset.set_quota") != nil {
+			t.Fatalf("already locked, %q changed: want 200 no_change, no limit sent: %d %s", f, rr.Code, rr.Body.String())
 		}
 	}
 }
