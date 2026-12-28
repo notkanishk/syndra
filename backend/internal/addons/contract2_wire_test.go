@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -237,13 +238,14 @@ func TestACohortLargerThanAPlanIsPlannedInChunks(t *testing.T) {
 		for _, s := range req.Subjects {
 			outcomes = append(outcomes, map[string]any{"subject": s.Subject, "effect": "no_change", "detail": "Already."})
 		}
-		// A current chunk sends no stale (common/stale.json: present exactly
-		// when current is false). The unchecked chunk comes before an
-		// unreachable one, which must not overwrite it.
-		reply := map[string]any{"outcomes": outcomes, "current": len(sizes) == 1, "taken_at": "2026-11-10T09:30:00Z", "truncated": false}
+		// Two unchecked chunks, each naming its functions, come before an
+		// unreachable one, which must not overwrite them.
+		reply := map[string]any{"outcomes": outcomes, "current": false, "taken_at": "2026-11-10T09:30:00Z", "truncated": false}
 		switch len(sizes) {
+		case 1:
+			reply["stale"] = map[string]any{"reason": ReasonUnchecked, "functions": []string{"group.query", "user.query"}}
 		case 2:
-			reply["taken_at"], reply["stale"] = "2026-11-10T09:29:00Z", map[string]any{"reason": ReasonUnchecked}
+			reply["taken_at"], reply["stale"] = "2026-11-10T09:29:00Z", map[string]any{"reason": ReasonUnchecked, "functions": []string{"sharing.smb.query", "user.query"}}
 		case 3:
 			reply["stale"] = map[string]any{"reason": "unreachable"}
 		}
@@ -274,6 +276,10 @@ func TestACohortLargerThanAPlanIsPlannedInChunks(t *testing.T) {
 	// whichever chunk said it (task 9g).
 	if r.Stale == nil || r.Stale.Reason != ReasonUnchecked {
 		t.Errorf("a plan with an unchecked chunk is unchecked: %+v", r.Stale)
+	}
+	// It names every unchecked chunk's functions, each once (stale.functions).
+	if want := []string{"group.query", "user.query", "sharing.smb.query"}; r.Stale == nil || !slices.Equal(r.Stale.Functions, want) {
+		t.Errorf("functions %v, want %v", r.Stale.Functions, want)
 	}
 }
 

@@ -123,7 +123,7 @@ func noteUnchecked(ctx context.Context, method string) {
 
 // uncheckedRead is a read served through changed functions: shown, never
 // concluded from. Its text is the stale note, design-version-check §9's
-// operator row; the functions are health's version_check to list.
+// operator row; its functions are stale.functions (marked).
 type uncheckedRead []string
 
 func (u uncheckedRead) Error() string {
@@ -170,7 +170,8 @@ func (s *server) heldUnchecked(ctx context.Context) error {
 
 // marked is o, for a value read through changed functions (why, from
 // unchecked): never current, stale `unchecked`, whatever else it is a copy
-// for, keeping a cooldown's wait. A value read through none is o.
+// for, keeping a cooldown's wait, naming the functions. A value read through
+// none is o.
 func (o Observed) marked(why error) Observed {
 	if why == nil {
 		return o
@@ -179,7 +180,8 @@ func (o Observed) marked(why error) Observed {
 	if o.Stale != nil {
 		retry = o.Stale.RetryAfter
 	}
-	o.Current, o.Stale = false, &Stale{Reason: "unchecked", RetryAfter: retry, Note: why.Error()}
+	fns, _ := why.(uncheckedRead) // unchecked's list: sorted, each once
+	o.Current, o.Stale = false, &Stale{Reason: "unchecked", RetryAfter: retry, Note: why.Error(), Functions: fns}
 	return o
 }
 

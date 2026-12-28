@@ -41,3 +41,24 @@ func TestHeldFunctionsAreBounded(t *testing.T) {
 		t.Fatalf("got %d names starting %v", len(got), got[:min(3, len(got))])
 	}
 }
+
+// An unchecked plan's stale.functions reach the drain bounded, as a held
+// apply's do; decoded strictly: a name twice in one object is no plan, and a
+// case variant of "functions" is skipped, never read as it.
+func TestAnUncheckedPlanNamesItsFunctions(t *testing.T) {
+	plan := func(stale string) PlanResult {
+		addonServing(t, []byte(`{"outcomes":[],"current":false,"taken_at":"2026-11-10T09:30:00Z","truncated":false,"stale":`+stale+`}`))
+		return Plan(context.Background(), "truenas", []PlanSubject{{Subject: "s"}})
+	}
+	long := strings.Repeat("x", maxFunctionName+1)
+	r := plan(`{"reason":"unchecked","functions":["user.query"," user.query ","","` + long + `","group.query"]}`)
+	if r.Outcome != OutcomeSucceeded || r.Stale == nil || !slices.Equal(r.Stale.Functions, []string{"user.query", "group.query"}) {
+		t.Fatalf("got %s, stale %+v; want the names, bounded", r.Outcome, r.Stale)
+	}
+	if r := plan(`{"reason":"unchecked","functions":["user.query"],"functions":["group.query"]}`); r.Outcome != OutcomeIndeterminate {
+		t.Fatalf("a name twice is no plan, got %s %+v", r.Outcome, r.Stale)
+	}
+	if r := plan(`{"reason":"unchecked","Functions":["user.query"]}`); r.Stale == nil || r.Stale.Functions != nil {
+		t.Fatalf("a case variant is not functions, got %+v", r.Stale)
+	}
+}

@@ -250,6 +250,9 @@ type Stale struct {
 	Reason     string `json:"reason"`
 	RetryAfter *int   `json:"retry_after,omitempty"`
 	Note       string `json:"note,omitempty"`
+	// Functions are an unchecked read's changed functions (common/stale.json),
+	// the add-on's text: read only through boundFunctions (planChunk).
+	Functions []string `json:"functions,omitempty"`
 }
 
 // Records is common/records.json: what the subject holds or did.

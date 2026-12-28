@@ -1,11 +1,10 @@
 package propagation
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -261,20 +260,20 @@ func TestUnreachedReasonsNameTheSystem(t *testing.T) {
 // A re-read through a function the add-on's app changed is not sent and says
 // so in its own words, whatever `current` claims: it is not the add-on's
 // mirror, and calling it that sends the operator after the wrong cause (9g).
-func TestAnUncheckedReplanIsNotSentAndSaysWhy(t *testing.T) {
+func TestAnUncheckedReplanIsHeldOnTheFunctionsItNames(t *testing.T) {
 	for name, current := range map[string]bool{"kept": false, "current but unchecked": true} {
 		t.Run(name, func(t *testing.T) {
-			var buf bytes.Buffer
-			saved := log.Writer()
-			log.SetOutput(&buf)
-			t.Cleanup(func() { log.SetOutput(saved) })
-
 			h := stubAddonDrain(t, addonRow("o1"))
 			h.intent.OutboxID, h.intent.Surface = "o1", db.SystemConvergenceSurface
+			var why string
+			t.Cleanup(swap(&deferRow, func(_ context.Context, id, w string, _ time.Duration, heldBy []string) error {
+				h.released, h.heldBy, why = append(h.released, id), append(h.heldBy, heldBy), w
+				return nil
+			}))
 			t.Cleanup(swap(&subjectEmail, func(context.Context, string) string { return "" }))
 			t.Cleanup(swap(&planOne, func(context.Context, string, []addons.PlanSubject) addons.PlanResult {
 				return addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: current, TakenAt: time.Now().UTC(),
-					Stale:    &addons.Stale{Reason: addons.ReasonUnchecked},
+					Stale:    &addons.Stale{Reason: addons.ReasonUnchecked, Functions: []string{"group.query", "user.query"}},
 					Outcomes: []addons.SubjectOutcome{{Subject: "sub-1", Effect: db.PlanEffectApply, Fingerprint: "fp-now"}}}
 			}))
 
@@ -282,11 +281,14 @@ func TestAnUncheckedReplanIsNotSentAndSaysWhy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(h.dispatched) != 0 || res.Errored != 1 {
-				t.Fatalf("an unchecked re-read must not gate an apply: sent %d, errored %d", len(h.dispatched), res.Errored)
+			if len(h.dispatched) != 0 || res.Errored != 0 || res.Deferred != 1 || h.attempts != 0 {
+				t.Fatalf("an unchecked re-read is held, unsent, no attempt spent: sent %d, %+v, attempts %d", len(h.dispatched), res, h.attempts)
 			}
-			if got := buf.String(); !strings.Contains(got, "changed how it answers") || strings.Contains(got, "mirror") {
-				t.Fatalf("an unchecked re-read is named as one, not as the mirror: %s", got)
+			if !slices.Equal(h.released, []string{"o1"}) || len(h.heldBy) != 1 || !slices.Equal(h.heldBy[0], []string{"group.query", "user.query"}) {
+				t.Fatalf("held by what the plan named, as an apply's hold: released %v, held by %v", h.released, h.heldBy)
+			}
+			if !strings.HasPrefix(why, "TrueNAS changed something this needs; nothing was sent. Update the add-on.") {
+				t.Fatalf("an apply hold's sentence, not the mirror's: %q", why)
 			}
 		})
 	}

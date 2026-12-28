@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -314,8 +315,11 @@ func Plan(ctx context.Context, target string, subjects []PlanSubject) PlanResult
 		out.Current = out.Current && part.Current
 		out.Truncated = out.Truncated || part.Truncated
 		// Unchecked wins: one chunk read through a changed function makes the
-		// whole plan one.
+		// whole plan one, naming every chunk's functions.
 		if part.Stale != nil && (out.Stale == nil || part.Stale.Reason == ReasonUnchecked) {
+			if out.Stale != nil && out.Stale.Reason == ReasonUnchecked {
+				part.Stale.Functions = boundFunctions(append(slices.Clone(out.Stale.Functions), part.Stale.Functions...))
+			}
 			out.Stale = part.Stale
 		}
 		if part.TakenAt.Before(out.TakenAt) {
@@ -356,6 +360,9 @@ func planChunk(ctx context.Context, a *Addon, target string, subjects []PlanSubj
 		out.Current = decoded.Current != nil && *decoded.Current
 		out.Truncated = decoded.Truncated == nil || *decoded.Truncated
 		out.Stale = decoded.Stale
+		if out.Stale != nil {
+			out.Stale.Functions = boundFunctions(out.Stale.Functions)
+		}
 		if err := staleInvariant(resp.Body); err != nil {
 			// Two answers about one read, as on /subjects: never a live plan.
 			log.Printf("[ADDON] %s/plan: %v; the plan is not current", target, err)

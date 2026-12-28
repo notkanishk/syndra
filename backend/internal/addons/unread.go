@@ -169,9 +169,7 @@ func Unread(r CallResponse) Why {
 }
 
 // heldFunctions is a TARGET_VERSION_UNSUPPORTED refusal's details.functions:
-// the app functions the add-on is behind on, nil when it names none. The
-// add-on's text, so held to a bound: the first maxHeldFunctions distinct
-// names, each non-empty and at most maxFunctionName bytes.
+// the app functions the add-on is behind on, nil when it names none.
 func heldFunctions(body []byte) []string {
 	var p struct {
 		Details struct {
@@ -181,8 +179,15 @@ func heldFunctions(body []byte) []string {
 	if DecodeReply(body, &p) != nil {
 		return nil
 	}
+	return boundFunctions(p.Details.Functions)
+}
+
+// boundFunctions is the add-on's function names held to a bound, as a hold
+// records them: the first maxHeldFunctions distinct names, each non-empty
+// and at most maxFunctionName bytes; nil when none is left.
+func boundFunctions(fns []string) []string {
 	var out []string
-	for _, f := range p.Details.Functions {
+	for _, f := range fns {
 		if f = strings.TrimSpace(f); f != "" && len(f) <= maxFunctionName && !slices.Contains(out, f) && len(out) < maxHeldFunctions {
 			out = append(out, f)
 		}
