@@ -13,10 +13,10 @@ import { CardRow, STATUS_COL } from "@/components/ui/Card";
 import { Modal, ModalFooter, ModalHeader, mountedWhileOpen } from "@/components/ui/Modal";
 import { Notice } from "@/components/ui/Notice";
 import { StatusSeat } from "@/components/ui/StatusSeat";
-import { ApiError, LostReply } from "@/lib/api-client";
+import { ApiError } from "@/lib/api-client";
 import { formatClockOn, formatRelative, versionLabel } from "@/lib/format";
 import { personOr } from "@/lib/names";
-import { failureMessage, nextStepOf, outcomeFromError, sentence, type ActionOutcome as Outcome } from "@/lib/outcome";
+import { cooldownNext, failureMessage, nextStepOf, outcomeFromError, sentence, statesNothingChanged, type ActionOutcome as Outcome } from "@/lib/outcome";
 import { SETTLE_MS, stillMotion, TINT_MS, Unfold } from "@/lib/motion";
 import { cooldownOf, useCountdown } from "@/lib/queries/fresh";
 import { useAutoRetry } from "@/lib/queries/useIndicators";
@@ -32,16 +32,22 @@ import { sortByName } from "@/lib/sort";
  * check, on any version, draws no notice, no word and no dot.
  */
 
-/** What the read says about the check, counted once: the functions A to Z, and those changed or missing (§19's {m}). */
+/** Stopped after it misbehaved in use (9j), from `observed` alone: a record not narrowed to one account stands. */
+const isStopped = (f: VersionFunction) => f.observed?.some((r) => !r.narrowed) ?? false;
+/** Changed (9h), from the schema's own verdict alone (design-version-check §12.2, owner 28 Dec 2026). */
+const isChanged = (f: VersionFunction) => f.verdict === "changed" || f.verdict === "missing";
+
+/**
+ * What the read says about the check, counted once: the functions A to Z, those changed or missing (§19's
+ * {m}), those stopped, and every record. A function can be both. `held` is 9h's hold, the check's own
+ * `state`: `changed` exactly when some verdict is (§12.2), and said even by a report that lists no function.
+ */
 export function checkOf(check: VersionCheck | undefined) {
   const functions = sortByName(check?.functions ?? [], (f) => f.name.toLowerCase(), (f) => f.name);
-  // Stopped after it misbehaved in use (9j): the function's own record stands. Its shape did not change.
-  const stopped = functions.filter((f) => f.observed?.some((r) => !r.narrowed));
-  const changed = functions.filter((f) => (f.verdict === "changed" || f.verdict === "missing") && !stopped.includes(f));
-  const records = functions.flatMap((f) => (f.observed ?? []).map((r) => ({ ...r, fn: f.name })));
-  const held = check?.state === "changed";
-  // 9h's hold: work waits on a function whose shape changed, not only on a stopped one.
-  return { functions, changed, stopped, records, held, drift: held && (changed.length > 0 || stopped.length === 0) };
+  const stopped = functions.filter(isStopped);
+  const changed = functions.filter(isChanged);
+  const records = functions.flatMap((f) => (f.observed ?? []).map((r) => ({ ...r, fn: f.name, changed: isChanged(f) })));
+  return { functions, changed, stopped, records, held: check?.state === "changed" };
 }
 
 /** The product and its short version, as the page's own meta line says them. */
@@ -55,7 +61,7 @@ type HealthAgain = { press: () => Promise<TargetHealthReply>; pending: boolean; 
 
 /** What a fresh read found: judged on the read's own reply, never on the page's copy, which lands later. */
 const foundIn = (reply: TargetHealthReply) =>
-  notRead(reply.addon) ? ("not_read" as const) : checkOf(dataOf(reply.addon)?.version_check).drift ? ("held" as const) : ("cleared" as const);
+  notRead(reply.addon) ? ("not_read" as const) : checkOf(dataOf(reply.addon)?.version_check).held ? ("held" as const) : ("cleared" as const);
 
 /**
  * The notice, above the two cards. Danger while someone whose access was revoked still has it, warn
@@ -72,7 +78,7 @@ export function VersionNotice({ name, health, again }: { name: string; health: T
   const [last, setLast] = useState<TargetHealth | undefined>(answered);
   if (answered && answered !== last) setLast(answered);
   const said = answered ?? last;
-  const { changed, drift: held } = checkOf(said?.version_check);
+  const { changed, held } = checkOf(said?.version_check);
   const people = health?.waiting_removals;
   const show = held || (health !== undefined && !said && (people ?? 0) > 0);
   const { product, version } = productOf(said, name);
@@ -193,14 +199,20 @@ export function FunctionsRow({ name, health, labelOf }: {
   const shown = reported ? health : keep ? last : undefined;
   const check = shown ? dataOf(shown.addon)?.version_check : undefined;
   if (!shown || !check) return null;
-  const { functions, changed, stopped, records, drift } = checkOf(check);
+  const { functions, changed, stopped, records } = checkOf(check);
   const unread = check.state === "unread";
   // Accounts stopped on their own (9j): the function works, so it is counted as checked fine.
   const accounts = new Set(records.filter((r) => r.narrowed).map((r) => r.subject)).size;
-  const off = functions.filter((f) => (drift && changed.includes(f)) || f.observed);
+  const off = functions.filter((f) => isChanged(f) || f.observed);
   // An add-on whose report lists no function: no count and no list to open, so no claim over nothing.
   const none = functions.length === 0;
-  const seat = copy.seatOf({ stopped: stopped.length, changed: drift ? changed.length : 0, total: functions.length, accounts, drift });
+  const seat = copy.seatOf({
+    stopped: stopped.length,
+    changed: changed.length,
+    off: functions.filter((f) => isStopped(f) || isChanged(f)).length,
+    total: functions.length,
+    accounts,
+  });
   return (
     <CardRow
       top
@@ -248,14 +260,14 @@ const FunctionsDialog = mountedWhileOpen(function FunctionsDialog({
   // Read from the reply each render: a read that lands while it is open redraws the list in place.
   const said = dataOf(health.addon as Answered<TargetHealth>);
   const check = said?.version_check;
-  const { functions, changed, records, drift } = checkOf(check);
+  const { functions, changed, records, held } = checkOf(check);
   const { product, version } = productOf(said, name);
   const nameOf = useSubjectName();
   const people = health.waiting_removals;
   // 9h's lede for a changed function; then, for what is stopped (9j), the notice's own title and step.
   const lede = [
-    drift || !records.length ? copy.dialogLede({ system: name, product, version, changed: changed.length, people, held: drift }) : "",
-    records.length ? copy.stoppedLede({ records: records.map((r) => ({ ...r, name: nameOf(r.subject) })), product, system: name, people: drift ? undefined : people }) : "",
+    held || !records.length ? copy.dialogLede({ system: name, product, version, changed: changed.length, people, held }) : "",
+    records.length ? copy.stoppedLede({ records: records.map((r) => ({ ...r, name: nameOf(r.subject) })), product, system: name, people: held ? undefined : people }) : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -292,9 +304,10 @@ function FunctionItem({ f, product, labelOf, waiting, nameOf }: {
   waiting?: number;
   nameOf: (subject: string) => string | undefined;
 }) {
-  // Stopped after it misbehaved (9j): its own record stands. One stopped for accounts only is checked fine.
-  const stopped = f.observed?.some((r) => !r.narrowed) ?? false;
-  const off = stopped || f.verdict === "changed" || f.verdict === "missing";
+  // One stopped for accounts only is checked fine; one both stopped and changed says both.
+  const stopped = isStopped(f);
+  const changed = isChanged(f);
+  const off = stopped || changed;
   const holds = (f.holds ?? []).map(labelOf);
   const records = ownFirst((f.observed ?? []).map((r) => ({ ...r, name: nameOf(r.subject) })));
   return (
@@ -313,7 +326,7 @@ function FunctionItem({ f, product, labelOf, waiting, nameOf }: {
               <Mono className="[overflow-wrap:anywhere]">{r.detail}</Mono>
             </span>
           ))}
-          {!stopped && off && (f.verdict === "missing" ? <span>{copy.missingWhy(product)}</span> : f.detail?.trim() ? <Mono className="[overflow-wrap:anywhere]">{f.detail}</Mono> : null)}
+          {changed && (f.verdict === "missing" ? <span>{copy.missingWhy(product)}</span> : f.detail?.trim() ? <Mono className="[overflow-wrap:anywhere]">{f.detail}</Mono> : null)}
           {off && holds.length > 0 && <span>{stopped ? copy.stoppedBecause(holds) : copy.heldBecause(holds)}</span>}
           {off && waiting !== undefined && waiting > 0 && <span className="text-ink">{copy.waitOnIt(waiting)}</span>}
         </span>
@@ -350,29 +363,29 @@ function useSubjectName() {
   return (subject: string) => resolver.resolveUser(subject).value?.display_name;
 }
 
-type Stopped = ObservedRecord & { fn: string; name?: string };
+type Stopped = ObservedRecord & { fn: string; changed: boolean; name?: string };
 /** One record's seat: a function's own record is one per function, an account's is keyed by its subject. */
 const seatKey = (r: { fn: string; narrowed: boolean; subject: string }) => `${r.fn}\u0000${r.narrowed ? r.subject : ""}`;
 
 /**
  * What the last press of yours found: set by the press, never by a clock. `seenAt` is the pressed record's
  * time as the read after the press showed it, so the answer stays with that record and never attaches to a
- * newer one a later read brings; with none, the answer stands above the records.
+ * newer one a later read brings; with none, the answer stands above the records. `seat`: the read after the
+ * press showed no record, so the answer is the seat's, decided once as it lands; a later poll never moves it.
  */
-type Found = { key: string; seenAt?: string; words: copy.RetryWords; kind: Outcome["kind"]; requestId?: string };
+type Found = { key: string; seenAt?: string; seat: boolean; word: string; outcome: Outcome };
 
-/** A refusal or a failure, as a word, a sentence and a step, by `error.code` and never by its prose. */
-function refusedWords(error: unknown, shown: "changed" | "none" | "gone"): Pick<Found, "words" | "kind" | "requestId"> {
-  if (error instanceof ApiError && error.code === "RETRY_REFUSED") return { words: copy.retryRefused(shown), kind: "no_change" };
-  // Everything else as every write says it (OPERATION_UNAVAILABLE included, worded in lib/outcome). A server
-  // fault or a lost reply may have sent the one change, so it is not "Nothing was sent".
-  const o = outcomeFromError(error);
-  const unsure = error instanceof LostReply || (error instanceof ApiError && error.status >= 500);
-  return {
-    words: { word: unsure ? "Not confirmed" : "Nothing was sent", text: sentence(o.message), step: nextStepOf(o) },
-    kind: o.kind,
-    requestId: o.requestId,
-  };
+/** Try again's own words, as an outcome: the sentence, and the step when there is one. */
+const outcomeOf = (w: copy.RetryWords, kind: Outcome["kind"]): Outcome => ({ kind, message: w.text || w.step, next: w.step || undefined });
+
+/**
+ * Any other failure, as every write says it (`outcomeFromError`, whole: its countdown, its detail, its
+ * reference). Only a write that may have gone through (`partial`: a lost reply, a fault after the send) is
+ * "Not confirmed"; Syndra's own fault before the send (500 `RETRY_FAILED`) and 503 `NOTHING_SENT` sent nothing.
+ */
+function faultOf(error: unknown): Pick<Found, "word" | "outcome"> {
+  const outcome = outcomeFromError(error);
+  return { word: outcome.partial ? "Not confirmed" : "Nothing was sent", outcome };
 }
 
 /** A check's records, named and in the list's one order. */
@@ -383,8 +396,8 @@ const recordsOf = (check: VersionCheck | undefined, nameOf: (subject: string) =>
  * A function the add-on stopped after it misbehaved in use (addon-contract slice 9j, option A; design-version-check
  * §12.4, §12.5): the reason, the step and Try again sit in this one Notice. Each record has its own Try again; its
  * question opens on its own line under it, and the answer lands beside it. Once no record stands, the seat shows
- * the outcome, as 9h's does after Read again. A function whose shape changed is 9h's notice and has no Try again:
- * one more try would be sent blind.
+ * the outcome, as 9h's does after Read again. A function whose shape changed and that nothing stopped is 9h's
+ * notice alone; one both changed and stopped keeps its Try again, its step saying to update the add-on first.
  */
 export function StoppedNotice(props: { target: string; name: string; health: TargetHealthReply | undefined }) {
   // Mounted from the first read that shows a record, and kept for this visit, so its close and its outcome
@@ -404,12 +417,12 @@ function StoppedNoticeBody({ target, name, health }: { target: string; name: str
   const [last, setLast] = useState<TargetHealth | undefined>(answered);
   if (answered && answered !== last) setLast(answered);
   const said = answered ?? last;
-  const { drift } = checkOf(said?.version_check);
+  const { held } = checkOf(said?.version_check);
   const records = recordsOf(said?.version_check, nameOf);
   const { product } = productOf(said, name);
   // With a changed function too, 9h's notice leads with the people; the people are said once.
   const words = records.length
-    ? copy.stoppedNotice({ records, product, system: name, people: drift ? undefined : health?.waiting_removals })
+    ? copy.stoppedNotice({ records, product, system: name, people: held ? undefined : health?.waiting_removals })
     : undefined;
 
   const [asking, setAsking] = useState<string | null>(null);
@@ -418,8 +431,8 @@ function StoppedNoticeBody({ target, name, health }: { target: string; name: str
   const [sending, setSending] = useState<string | null>(null);
   const [found, setFound] = useState<Found | null>(null);
   const pressed = found?.seenAt ? records.find((r) => seatKey(r) === found.key && r.seen_at === found.seenAt) : undefined;
-  const above = found && !found.seenAt && records.length > 0 ? found : null;
-  const done = found && !records.length ? found : null;
+  const above = found && !found.seenAt && !found.seat ? found : null;
+  const done = found?.seat ? found : null;
 
   // A read that removes the record whose question is open closes it; focus, lost with it, goes to the first
   // Try again left.
@@ -443,7 +456,11 @@ function StoppedNoticeBody({ target, name, health }: { target: string; name: str
   useEffect(() => {
     if (!lost) return;
     setLost(false);
+    // While a send runs, its answer places focus as it lands.
+    if (sending) return;
     if (!document.activeElement || document.activeElement === document.body) firstTry()?.focus();
+    // Once per loss, read with the send as it stood then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lost]);
 
   const send = (r: Stopped) => {
@@ -452,15 +469,15 @@ function StoppedNoticeBody({ target, name, health }: { target: string; name: str
     setFound(null);
     // Where the answer lands is read from the read the press waited on (the hook refetches before it resolves),
     // never from this render's records, which that read has not reached yet.
-    const after = () => {
+    const afterRead = () => {
       const read = client.getQueryData<TargetHealthReply>(targetHealthKey(target));
-      return read && !notRead(read.addon) ? recordsOf(dataOf(read.addon)?.version_check, nameOf) : records;
+      return read && !notRead(read.addon) ? recordsOf(dataOf(read.addon)?.version_check, nameOf) : undefined;
     };
-    const land = (rest: Omit<Found, "key" | "seenAt">, beside: boolean) => {
-      const now = after().find((x) => seatKey(x) === key);
+    const land = (rest: Pick<Found, "word" | "outcome">, beside: boolean) => {
+      const now = afterRead() ?? records;
       setSending(null);
       setAsking(null);
-      setFound({ ...rest, key, seenAt: beside ? now?.seen_at : undefined });
+      setFound({ ...rest, key, seenAt: beside ? now.find((x) => seatKey(x) === key)?.seen_at : undefined, seat: now.length === 0 });
     };
     retry.mutateAsync({ fn: r.fn, subject: r.subject, seenAt: r.seen_at }).then(
       (reply) => {
@@ -473,13 +490,16 @@ function StoppedNoticeBody({ target, name, health }: { target: string; name: str
           why: reply.why ? whyOf(reply.why) : undefined,
           versionChanged: reply.version_changed,
         });
-        land({ words: w, kind: reply.ending === "took" ? "applied" : "no_change" }, true);
+        land({ word: w.word, outcome: outcomeOf(w, reply.ending === "took" ? "applied" : "no_change") }, true);
       },
       (error) => {
-        const now = after();
-        const shown = !now.length ? "none" : now.some((x) => seatKey(x) === key) ? "changed" : "gone";
-        // A refusal is said above the records ("shown below as it is now"); a fault beside the one pressed.
-        land(refusedWords(error, shown), !(error instanceof ApiError && error.code === "RETRY_REFUSED"));
+        if (!(error instanceof ApiError && error.code === "RETRY_REFUSED")) return land(faultOf(error), true);
+        // A refusal is said above the records, by what the read after it shows: the pressed record as it was
+        // (the add-on refused), another or none, or no answer at all.
+        const now = afterRead();
+        const shown = !now ? "unread" : !now.length ? "none" : now.some((x) => seatKey(x) === key && x.seen_at === r.seen_at) ? "addon" : "changed";
+        const w = copy.retryRefused(shown, r.narrowed, name);
+        land({ word: w.word, outcome: outcomeOf(w, "no_change") }, false);
       },
     );
   };
@@ -517,23 +537,22 @@ function StoppedNoticeBody({ target, name, health }: { target: string; name: str
       >
         {words?.body}
       </Notice>
-      {done && (
-        <Answer
-          word={done.words.word}
-          outcome={{ kind: done.kind, message: done.words.text || done.words.step, next: done.words.step || undefined, requestId: done.requestId }}
-        />
-      )}
+      {done && <Answer word={done.word} outcome={done.outcome} />}
     </>
   );
 }
 
-/** An answer on its line: the word, the sentence, the step; and a fault's reference, to quote. */
+/** An answer on its line: the word, the sentence, what else it says, the step (a cooldown's counts down); a fault's reference, to quote. */
 function Said({ f }: { f: Found }) {
-  const { word, text, step } = f.words;
+  const o = f.outcome;
+  const left = useCountdown(o.retryAfter);
+  const next = o.retryAfter !== undefined ? cooldownNext(left) : (o.next ?? (statesNothingChanged(o.kind) ? nextStepOf(o) : ""));
+  const parts = [o.message ? sentence(o.message) : "", o.detail ?? "", next];
   return (
     <>
-      <strong className="font-semibold text-ink">{word}.</strong> {[text, step].filter(Boolean).join(" ")}
-      {f.requestId && <CopyableValue value={f.requestId} label="Reference" className="mt-1" />}
+      <strong className="font-semibold text-ink">{f.word}.</strong>{" "}
+      {parts.filter((p, i) => p && !parts.slice(0, i).some((q) => q.includes(p))).join(" ")}
+      {o.requestId && <CopyableValue value={o.requestId} label="Reference" className="mt-1" />}
     </>
   );
 }
@@ -595,7 +614,7 @@ function StoppedRecordRow({ r, said, asking, sending, onTry, onNotNow, onSend }:
             <Button variant="ghost" size="sm" keepFocus disabled={mine} onClick={onNotNow}>
               {copy.NOT_NOW}
             </Button>
-            <Button variant="accent" size="sm" keepFocus isPending={mine} disabled={sending !== null} onClick={onSend}>
+            <Button variant="accent" size="sm" keepFocus isPending={mine} labelSaysPending disabled={sending !== null} reason={sending !== null && !mine ? copy.ANOTHER_SENDING : undefined} onClick={onSend}>
               {/* One width for both words, so the pressed button never moves or resizes. */}
               <span className="grid">
                 <span aria-hidden className="invisible [grid-area:1/1]">

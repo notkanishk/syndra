@@ -105,20 +105,26 @@ vi.mock("@/components/targets/DormantAccounts", () => ({ DormantAccounts: () => 
 vi.mock("@/components/targets/PeopleOnTarget", () => ({ PeopleOnTarget: () => null }));
 
 type Observed = NonNullable<VersionFunction["observed"]>[number];
-const fixture = held as unknown as TargetHealthWire;
-const update = fixture.version_check!.functions![0];
+const held_ = held as unknown as TargetHealthWire;
+const update = held_.version_check!.functions![0];
 const [ownRec, narrowRec] = update.observed!;
-/** The fixture with `user.update`'s records replaced, its verdict following the schema's rule. */
-function withRecords(observed: Observed[] | undefined, more: Partial<TargetHealthWire> = {}): TargetHealthWire {
+/**
+ * The fixture with `user.update`'s records replaced, under the contract split (owner, 28 Dec 2026): the
+ * verdict is the schema's own (`unchanged` unless `verdict` says otherwise), `observed` alone says stopped,
+ * and the check's `state` is `changed` exactly when a verdict is.
+ */
+function withRecords(observed: Observed[] | undefined, more: Partial<TargetHealthWire> = {}, verdict: VersionFunction["verdict"] = "unchanged"): TargetHealthWire {
   const own = observed?.some((r) => !r.narrowed);
-  const fn = { ...update, observed, verdict: own ? ("changed" as const) : ("unchanged" as const), ...(own ? {} : { detail: undefined, holds: undefined }) };
+  const fn = { ...update, observed, verdict, detail: verdict === "unchanged" ? undefined : update.detail, holds: own ? update.holds : undefined };
   if (!observed) delete fn.observed;
   return {
-    ...fixture,
-    version_check: { ...fixture.version_check!, state: own ? "changed" : "unchanged", functions: [fn, ...fixture.version_check!.functions!.slice(1)] },
+    ...held_,
+    version_check: { ...held_.version_check!, state: verdict === "unchanged" ? "unchanged" : "changed", functions: [fn, ...held_.version_check!.functions!.slice(1)] },
     ...more,
   };
 }
+/** The contract's fixture, read by the split's rule: both records stand, the function's shape unchanged. */
+const fixture = withRecords(update.observed);
 
 function renderTarget(view: "basic" | "advanced" = "basic") {
   return render(
@@ -190,18 +196,34 @@ describe("a stopped function's notice", () => {
     expect(screen.getAllByText(/whose access was revoked/)).toHaveLength(1);
   });
 
-  it("gives a function whose shape changed no Try again, and keeps 9h's notice for it", () => {
+  it("gives a function whose shape changed and that nothing stopped no Try again, and keeps 9h's notice for it", () => {
     state.health = withRecords(undefined, {
-      version_check: { ...fixture.version_check!, functions: [{ name: "user.update", effect: "write", verdict: "changed", detail: "smb: was boolean, now string" }] },
+      version_check: { ...fixture.version_check!, state: "changed", functions: [{ name: "user.update", effect: "write", verdict: "changed", detail: "smb: was boolean, now string" }] },
     });
     renderTarget();
     expect(tryAgain()).toHaveLength(0);
     expect(screen.getByText("TrueNAS 26.04.0 changed a function Syndra uses.")).toBeTruthy();
   });
 
+  it("keeps a function both changed and stopped its Try again, its step saying to update the add-on first, beside 9h's notice", () => {
+    state.health = withRecords([ownRec], {}, "changed");
+    renderTarget();
+    expect(screen.getByText("Update the add-on, then press Try again.")).toBeTruthy();
+    expect(tryAgain()).toHaveLength(1);
+    expect(screen.getByText("TrueNAS 26.04.0 changed a function Syndra uses.")).toBeTruthy();
+  });
+
+  it("says a stopped function whose shape did not change as stopped only: no update step, no 9h notice", () => {
+    state.health = withRecords([ownRec]);
+    renderTarget();
+    expect(screen.queryByText(/Update the add-on/)).toBeNull();
+    expect(screen.queryByText(/changed (a function|\d+ functions|functions) Syndra uses/)).toBeNull();
+  });
+
   it("beside a changed function, 9h's notice counts only that one", () => {
     state.health = withRecords([ownRec]);
     state.health.version_check!.functions!.push({ name: "audit.query", effect: "read", verdict: "missing" });
+    state.health.version_check!.state = "changed";
     renderTarget();
     expect(screen.getByText("TrueNAS 26.04.0 changed a function Syndra uses.")).toBeTruthy();
     expect(tryAgain()).toHaveLength(1);
@@ -298,14 +320,28 @@ describe("Try again", () => {
     await waitFor(() => expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("Nothing was sent. What Syndra stopped changed since this page was read; it's shown below as it is now."));
     expect(said("Rhea Ripley").textContent).toBe("");
     unmount();
-    // The add-on has nothing stopped for that account, others stand.
+    // The pressed record gone, others stand: changed since the page was read.
     state.health = withRecords([ownRec, narrowRec]);
     state.after = withRecords([narrowRec]);
     const second = renderTarget();
     fireEvent.click(tryAgain()[0]);
     await send();
-    await waitFor(() => expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("Nothing was sent. The add-on has nothing stopped for this account. Nothing for you to do."));
+    await waitFor(() => expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("Nothing was sent. What Syndra stopped changed since this page was read; it's shown below as it is now."));
     second.unmount();
+    // The pressed record as it was: the add-on refused, it has nothing stopped there. For an account...
+    state.health = withRecords([ownRec, narrowRec]);
+    state.after = undefined;
+    const third = renderTarget();
+    fireEvent.click(tryAgain()[1]);
+    await send();
+    await waitFor(() => expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("Nothing was sent. The add-on has nothing stopped for this account. Nothing for you to do."));
+    third.unmount();
+    // ...and for the function's own record.
+    const fourth = renderTarget();
+    fireEvent.click(tryAgain()[0]);
+    await send();
+    await waitFor(() => expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("Nothing was sent. The add-on has nothing stopped for this function. Nothing for you to do."));
+    fourth.unmount();
     // Nothing stands at all: the seat, neutral, never grave.
     state.health = withRecords([ownRec]);
     state.after = withRecords(undefined);
@@ -324,13 +360,69 @@ describe("Try again", () => {
     const { unmount } = renderTarget();
     fireEvent.click(tryAgain()[0]);
     await send();
-    await waitFor(() => expect(said("Rhea Ripley").textContent).toBe("Nothing was sent. This system does not offer that. Reload the page to see what it offers now."));
+    await waitFor(() => expect(said("Rhea Ripley").textContent).toBe("Nothing was sent. That system cannot do this right now. Try again in a minute. If it keeps failing, ask makerspace staff."));
     unmount();
+    // Syndra's own fault before the send: nothing went out, with its reference to quote.
     state.answer = new ApiError(500, { error: "RETRY_FAILED", message: "Syndra's server had a problem.", details: { request_id: "req-cena-01" } }, "POST");
+    const second = renderTarget();
+    fireEvent.click(tryAgain()[0]);
+    await send();
+    await waitFor(() => expect(said("Rhea Ripley").textContent).toMatch(/^Nothing was sent\. Syndra's server had a problem\. Try again in a minute\..+req-cena-01/));
+    second.unmount();
+    // A fault after the send may have sent the one change: not confirmed, with where to check.
+    state.answer = new ApiError(500, { error: "INTERNAL_ERROR", message: "Syndra's server had a problem." }, "POST");
+    const third = renderTarget();
+    fireEvent.click(tryAgain()[0]);
+    await send();
+    await waitFor(() => expect(said("Rhea Ripley").textContent).toMatch(/^Not confirmed\. Syndra's server had a problem\. Some of this may have gone through\./));
+    third.unmount();
+    // A cooldown counts down in its own step.
+    state.answer = new ApiError(429, { error: "FRESH_READ_COOLDOWN", message: "the server's words", retry_after: 30 }, "POST");
     renderTarget();
     fireEvent.click(tryAgain()[0]);
     await send();
-    await waitFor(() => expect(said("Rhea Ripley").textContent).toMatch(/^Not confirmed\. Syndra's server had a problem\. .+req-cena-01/));
+    await waitFor(() => expect(said("Rhea Ripley").textContent).toMatch(/^Nothing was sent\. .* You can try again in \d+ s\.$/));
+    // ...and ticks: once the wait is over, its step says so.
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31_000);
+    await waitFor(() => expect(said("Rhea Ripley").textContent).toMatch(/Press the same button once more\.$/), { timeout: 2500 });
+    later.mockRestore();
+  });
+
+  it("says a change settled before it went out, with nothing for the reader to do", async () => {
+    state.health = withRecords([ownRec]);
+    state.answer = { ending: "unsent", narrowed: false, subject: RHEA, why: { reason: "row_settled" } };
+    renderTarget();
+    fireEvent.click(tryAgain()[0]);
+    await send();
+    await waitFor(() => expect(said("Rhea Ripley").textContent).toBe("Nothing was sent. That change was settled before it went out. Nothing for you to do."));
+  });
+
+  it("keeps a seat answer where it landed: a later poll that brings a record back neither moves it nor takes focus", async () => {
+    state.health = withRecords([ownRec]);
+    state.after = withRecords(undefined);
+    state.answer = { ending: "took", narrowed: false, subject: RHEA };
+    renderTarget();
+    fireEvent.click(tryAgain()[0]);
+    await send();
+    const answer = await waitFor(() => document.querySelector("[data-answer]") as HTMLElement);
+    await waitFor(() => expect(document.activeElement).toBe(answer));
+    (document.activeElement as HTMLElement).blur();
+    poll(withRecords([narrowRec]));
+    expect(document.querySelector("[data-answer]")).toBe(answer);
+    expect(document.activeElement).not.toBe(answer);
+    expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("");
+    expect(said("Bianca Belair").textContent).toBe("");
+  });
+
+  it("puts an answer beside or above as it lands, never in the seat after a later poll empties the records", async () => {
+    state.health = withRecords([ownRec, narrowRec]);
+    state.answer = { ending: "same", narrowed: false, subject: RHEA };
+    renderTarget();
+    fireEvent.click(tryAgain()[0]);
+    await send();
+    await waitFor(() => expect(said("Rhea Ripley").textContent).toMatch(/^Still the same\./));
+    poll(withRecords(undefined));
+    expect(document.querySelector("[data-answer]")).toBeNull();
   });
 
   it("keeps an answer with the record it was pressed on: a later read that replaces that record drops it", async () => {
@@ -363,8 +455,27 @@ describe("Try again", () => {
     const [own, other] = tryAgain();
     expect(own.getAttribute("aria-disabled")).toBe("true");
     expect(other.getAttribute("aria-disabled")).toBeNull();
+    // The other record's Send says why it is off.
+    fireEvent.click(other);
+    expect(screen.getAllByText("Another change is sending. Wait for its answer.")).toHaveLength(1);
     await act(async () => release());
     await waitFor(() => expect(document.activeElement).toBe(tryAgain()[0]));
+  });
+
+  it("leaves focus where the send's answer puts it when the read it waits on removes the asked record", async () => {
+    state.health = withRecords([ownRec, narrowRec]);
+    state.after = withRecords([ownRec]);
+    state.answer = { ending: "took", narrowed: true, subject: BIANCA };
+    renderTarget();
+    fireEvent.click(tryAgain()[1]);
+    const sendButton = screen.getByRole("button", { name: "Send one change" });
+    sendButton.focus();
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    await send();
+    await waitFor(() => expect(document.querySelector("[data-stopped-gone]")?.textContent).toMatch(/^Works again\./));
+    // One move only: to the Try again left, by the answer, never first by the lost-record fallback.
+    expect(focus.mock.calls.length).toBe(1);
+    focus.mockRestore();
   });
 
   it("keeps the records and their answers out of the notice's live region, each answer line polite on its own", () => {
@@ -434,6 +545,17 @@ describe("the functions row and its list (Advanced)", () => {
     renderTarget("advanced");
     const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
     expect(within(row).getByText("2 of 3 off")).toBeTruthy();
+  });
+
+  it("counts a function both stopped and changed once, as off, and says both under it", async () => {
+    state.health = withRecords([ownRec], {}, "changed");
+    renderTarget("advanced");
+    const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
+    expect(within(row).getByText("1 of 2 off")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show the list" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(update.detail!)).toBeTruthy();
+    expect(within(dialog).getByText(ownRec.detail)).toBeTruthy();
   });
 
   it("seats a changed function beside an account-only stop as 9h's count, not the accounts", () => {

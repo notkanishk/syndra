@@ -198,18 +198,18 @@ export function nextStep(hasReference: boolean): string {
   return `Try again in a minute. If it keeps failing, ask the person who runs the Syndra server${hasReference ? " and quote the reference below" : ""}.`;
 }
 
-/** What went wrong, in the product's voice rather than the transport's. */
 /**
- * An operation the system no longer offers: a member's refusal `NO_SUCH_ACTION`, and the add-on's 409
- * `OPERATION_UNAVAILABLE` on an operator's write (release, adopt, Try again), said in one set of words,
- * never the add-on's raw error.
+ * A system that declares an operation but cannot perform it now: a member's refusal `ACTION_UNAVAILABLE`,
+ * and the add-on's 409 `OPERATION_UNAVAILABLE` on an operator's write (release, adopt, Try again;
+ * addons/policy.go), said in one set of words, never the add-on's raw error.
  */
-export const NO_SUCH_ACTION = { message: "This system does not offer that", next: "Reload the page to see what it offers now." } as const;
+export const ACTION_UNAVAILABLE = { message: "That system cannot do this right now", next: "Try again in a minute. If it keeps failing, ask makerspace staff." } as const;
 const OPERATION_UNAVAILABLE = "OPERATION_UNAVAILABLE";
 
+/** What went wrong, in the product's voice rather than the transport's. */
 export function failureMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.code === OPERATION_UNAVAILABLE) return sentence(NO_SUCH_ACTION.message);
+    if (error.code === OPERATION_UNAVAILABLE) return sentence(ACTION_UNAVAILABLE.message);
     if (error.status === 403) return "You don't have permission to do this.";
     if (error.status === 404) return "That item no longer exists. Someone may have removed it.";
     return error.message;
@@ -307,7 +307,7 @@ export function outcomeFromError(error: unknown): ActionOutcome {
         : error instanceof ApiError && error.status === 404
           ? "Reload the page to see what is there now."
           : error instanceof ApiError && error.code === OPERATION_UNAVAILABLE
-          ? NO_SUCH_ACTION.next
+          ? ACTION_UNAVAILABLE.next
           : // A membership the add-on cannot list: the server words the step, because
             // nothing the operator types can fix it ("Change what it says" would be false).
             error instanceof ApiError && error.details?.field === "unlistable"

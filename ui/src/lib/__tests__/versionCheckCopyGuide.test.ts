@@ -157,7 +157,7 @@ const rows9j = block9j
 const says9j = (where: string, nth = 0) => {
   const cell = rows9j.filter(([w]) => w === where)[nth]?.[1];
   if (cell === undefined) throw new Error(`the guide has no row "${where}"`);
-  return fill(cell.replace(/ \(Owner-pending[^)]*\)$/, "")).replaceAll("{account}", "Rhea Ripley");
+  return fill(cell.replace(/ \(Owner(?:-pending)?,[^)]*\)$/, "")).replaceAll("{account}", "Rhea Ripley");
 };
 const line = (w: copy.RetryWords) => `**${w.word}** · ${w.text} · ${w.step}`;
 const at = { product: "TrueNAS", system: "Ringside NAS", name: "Rhea Ripley" } as const;
@@ -184,11 +184,21 @@ describe("section 19's block for a function stopped after it misbehaved", () => 
     expect(two.next).toBe(says9j("The same: next", 2));
   });
 
+  it("says to update the add-on first when a stopped function's shape changed too, for any kind of record", () => {
+    const [one, several] = /^(.*?) \(Several records: (.*)\)$/.exec(says9j("Any of these, when a stopped function's shape changed too: next"))!.slice(1);
+    expect(copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: false, changed: true }], ...at }).next).toBe(one);
+    expect(copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: true, changed: true }], ...at }).next).toBe(one);
+    expect(copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: false, changed: true }, { name: "Bianca Belair", narrowed: true }], ...at }).next).toBe(
+      one.replace("then press Try again.", several),
+    );
+  });
+
   it("words the control, the question and its buttons", () => {
     expect(`**${copy.TRY_AGAIN}**`).toBe(says9j("Each record's control"));
     expect(copy.askOf(false)).toBe(says9j("The question, a function stopped"));
     expect(copy.askOf(true, "Rhea Ripley")).toBe(says9j("The question, one account"));
     expect(`${copy.NOT_NOW} · **${copy.SEND_ONE}** · ${copy.SENDING}`).toBe(says9j("Its two buttons; the second while it runs"));
+    expect(copy.ANOTHER_SENDING).toBe(says9j("Under Send, off while another record's change is sending"));
   });
 
   it("words every ending the route answers", () => {
@@ -202,6 +212,7 @@ describe("section 19's block for a function stopped after it misbehaved", () => 
     expect(said("already")).toBe(says9j("After Try again, nothing was tested (`untested`; and `already` on a function's own record)"));
     expect(said("already", true)).toBe(says9j("The same, an account already as Syndra wants it (`already` on a narrowed record: the trial answered `no_change`, so nothing was sent)"));
     expect(said("unsent", false, { why: { reason: "drain_in_progress" } })).toBe(says9j("After Try again, another send was running (`unsent`, `why` `drain_in_progress`)"));
+    expect(said("unsent", false, { why: { reason: "row_settled" } })).toBe(says9j("After Try again, that change was settled (`unsent`, `why` `row_settled`)"));
     const busy = copy.tryAgainSaid({ ending: "unsent", narrowed: false, ...at, why: { reason: "busy", retryAfter: 3 } });
     expect(busy.text).toBe("TrueNAS is busy right now, so nothing was tested.");
     expect(`**${busy.word}** · {why}, so nothing was tested. · ${busy.step}`).toBe(
@@ -224,10 +235,16 @@ describe("section 19's block for a function stopped after it misbehaved", () => 
 
   it("words a refusal by what the read after it shows, never with a step to read again", () => {
     const words = (w: copy.RetryWords) => [`**${w.word}**`, w.text, w.step].filter(Boolean).join(" · ");
-    expect(words(copy.retryRefused("changed"))).toBe(says9j("Try again refused (409 `RETRY_REFUSED`), the pressed record still stands, above the records"));
-    expect(words(copy.retryRefused("none"))).toBe(says9j("Try again refused, nothing is stopped any more (the read after it), in the seat"));
-    expect(words(copy.retryRefused("gone"))).toBe(says9j("Try again refused, the add-on has nothing stopped for that account, above the records left"));
-    for (const shown of ["changed", "none", "gone"] as const) expect(Object.values(copy.retryRefused(shown)).join(" ")).not.toMatch(/Read again|\bPress\b/);
+    const refused = (shown: Parameters<typeof copy.retryRefused>[0], narrowed = true) => words(copy.retryRefused(shown, narrowed, "Ringside NAS"));
+    expect(refused("changed")).toBe(says9j("Try again refused (409 `RETRY_REFUSED`), the read after it shows another record or another time in the pressed one's place, above the records"));
+    expect(refused("none")).toBe(says9j("Try again refused, nothing is stopped any more (the read after it), in the seat"));
+    const addon = cellOf9j("Try again refused, the read after it shows the pressed record as it was (the add-on refused), above the records");
+    expect(refused("addon")).toBe(addon.replace(/ \(A function's own record: for this function\.\)$/, ""));
+    expect(refused("addon", false)).toBe(refused("addon").replace("for this account", "for this function"));
+    expect(refused("unread")).toBe(says9j("Try again refused, the read after it did not answer, above the records"));
+    for (const shown of ["changed", "none", "addon", "unread"] as const) expect(Object.values(copy.retryRefused(shown, true, "Ringside NAS")).join(" ")).not.toMatch(/Read again|\bPress\b/);
+    // With no answer to the read after it, nothing on the page is claimed to be as it is now.
+    expect(refused("unread")).not.toMatch(/shown below|as it is now/);
   });
 
   it("leads any kind of record with the people while revocations wait", () => {
@@ -242,7 +259,7 @@ describe("section 19's block for a function stopped after it misbehaved", () => 
 
   it("ends every after-Try-again line on its next step", () => {
     const endings: copy.Ending[] = ["took", "other", "same", "untested", "already", "unsent", "no_row", "unproved"];
-    const steps = rows9j.filter(([w]) => w.startsWith("After Try again") || w.startsWith("The same, an account")).map(([, c]) => c.replace(/ \(Owner-pending[^)]*\)$/, "").split(" · ").at(-1)!);
+    const steps = rows9j.filter(([w]) => w.startsWith("After Try again") || w.startsWith("The same, an account")).map(([, c]) => c.replace(/ \(Owner(?:-pending)?,[^)]*\)$/, "").split(" · ").at(-1)!);
     for (const ending of endings)
       for (const narrowed of [false, true]) {
         const w = copy.tryAgainSaid({ ending, narrowed, ...at, why: { reason: "busy" } });
@@ -261,7 +278,9 @@ describe("section 19's block for a function stopped after it misbehaved", () => 
     expect(cellOf9j("The list, a stopped function that holds work (the board's \"Held because of it\", in this section's word)")).toBe(
       copy.stoppedBecause(["{the operations' labels as What it can do says them, A to Z}"]),
     );
-    const seat = (stopped: number, changed: number, accounts: number) => copy.seatOf({ stopped, changed, total: 12, accounts, drift: changed > 0 });
+    const seat = (stopped: number, changed: number, accounts: number, off = stopped + changed) => copy.seatOf({ stopped, changed, off, total: 12, accounts });
+    // A function both stopped and changed is one function off, counted once.
+    expect(seat(1, 1, 0, 1)).toBe("1 of 12 off");
     expect(`${seat(2, 0, 0)} · with a changed function too: ${seat(1, 1, 0)} · a changed function beside accounts only: ${seat(0, 2, 3)} · accounts only: ${seat(0, 0, 5)} (one: ${seat(0, 0, 1)})`).toBe(
       fill(cellOf9j("The functions row: seat, in this order")).replace("{n}", "5"),
     );

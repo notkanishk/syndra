@@ -136,24 +136,31 @@ export const TRY_AGAIN = "Try again";
 export const NOT_NOW = "Not now";
 export const SEND_ONE = "Send one change";
 export const SENDING = "Sending";
+/** Under a Send that is off while another record's change is sending: one send at a time. */
+export const ANOTHER_SENDING = "Another change is sending. Wait for its answer.";
 export const STOPPED = "Stopped";
 
-/** One stored record, as the words need it. */
+/** One stored record, as the words need it. `changed`: its function's shape changed too (9h's verdict). */
 export interface StoppedRecord {
   name?: string;
   narrowed: boolean;
+  changed?: boolean;
 }
 
-/** What is stopped, without the people: the function's own record leads; else one account, else a count. */
+/**
+ * What is stopped, without the people: the function's own record leads; else one account, else a count. A
+ * stopped function whose shape changed too says to update the add-on first (owner, 28 Dec 2026).
+ */
 function stoppedWords(records: StoppedRecord[], product: string) {
   const own = records.find((r) => !r.narrowed);
   const press = records.length > 1 ? "then press its Try again." : "then press Try again.";
+  const update = records.some((r) => r.changed) ? `Update the add-on, ${press}` : undefined;
   if (own)
     return {
       own: true,
       title: `${product} accepted a change twice and didn't make it.`,
       body: "Syndra has stopped using that function, so it can't repeat this. Changes that need it wait unsent.",
-      next: `Check ${personOr(own.name)}'s account in ${product}, ${press}`,
+      next: update ?? `Check ${personOr(own.name)}'s account in ${product}, ${press}`,
     };
   if (records.length === 1) {
     const who = personOr(records[0].name);
@@ -161,14 +168,14 @@ function stoppedWords(records: StoppedRecord[], product: string) {
       own: false,
       title: `${product} isn't making a change for ${who}.`,
       body: `It accepted the change twice and didn't make it. Syndra has stopped sending that change for ${who} only. Everyone else's changes go out.`,
-      next: `Check that account in ${product}, ${press}`,
+      next: update ?? `Check that account in ${product}, ${press}`,
     };
   }
   return {
     own: false,
     title: `${product} isn't making a change for ${records.length} accounts.`,
     body: "It accepted each change twice and didn't make it. Syndra has stopped sending those changes for these accounts only. Everyone else's changes go out.",
-    next: `Check each account in ${product}, ${press}`,
+    next: update ?? `Check each account in ${product}, ${press}`,
   };
 }
 
@@ -257,6 +264,8 @@ export function tryAgainSaid({ ending, narrowed, name, product, system, why, ver
     case "untested":
       return { word: "Nothing was tested", text: "The change Syndra sent didn't touch what failed, so nothing was proved.", step: "Press Try again to send the next one." };
     case "unsent":
+      // The owner's words (28 Dec 2026); the step is the next-step rule's.
+      if (why?.reason === "row_settled") return { word: NOT_SENT, text: "That change was settled before it went out.", step: NOTHING_TO_DO };
       // Owner-pending (9j.5, 28 Dec 2026): the drain row's words.
       if (why?.reason === "drain_in_progress")
         return { word: NOT_SENT, text: "Another send was running, so nothing was tested.", step: "Press Try again in a moment." };
@@ -275,15 +284,22 @@ export function tryAgainSaid({ ending, narrowed, name, product, system, why, ver
 
 /**
  * Try again refused (409 `RETRY_REFUSED`), picked by the code and by what the read after it shows (owner,
- * 28 Dec 2026), never by the backend's prose: the pressed record still stands (`changed`), nothing is
- * stopped at all (`none`), or the add-on has nothing stopped for that account (`gone`). Neutral, never grave.
+ * 28 Dec 2026), never by the backend's prose: the pressed record as it was (`addon`: the add-on refused, it
+ * has nothing stopped there), another record or none in its place (`changed`), nothing stopped at all
+ * (`none`), or no answer to that read (`unread`), which claims nothing about what is shown. Neutral, never grave.
  */
-export const retryRefused = (shown: "changed" | "none" | "gone"): RetryWords =>
-  shown === "changed"
-    ? { word: "Nothing was sent", text: "What Syndra stopped changed since this page was read; it's shown below as it is now.", step: "" }
-    : shown === "none"
-      ? { word: "Nothing is stopped now", text: "", step: NOTHING_TO_DO }
-      : { word: "Nothing was sent", text: "The add-on has nothing stopped for this account.", step: NOTHING_TO_DO };
+export function retryRefused(shown: "addon" | "changed" | "none" | "unread", narrowed: boolean, system: string): RetryWords {
+  switch (shown) {
+    case "addon":
+      return { word: "Nothing was sent", text: `The add-on has nothing stopped for this ${narrowed ? "account" : "function"}.`, step: NOTHING_TO_DO };
+    case "changed":
+      return { word: "Nothing was sent", text: "What Syndra stopped changed since this page was read; it's shown below as it is now.", step: "" };
+    case "none":
+      return { word: "Nothing is stopped now", text: "", step: NOTHING_TO_DO };
+    case "unread":
+      return { word: "Nothing was sent", text: "What Syndra stopped changed since this page was read.", step: `This page shows it once ${system} answers.` };
+  }
+}
 
 /** The list: one record under its function. `when` is the record's `seen_at`, as the dialog's note says a time. */
 export const recordLine = ({ name, narrowed, when }: StoppedRecord & { when: string }) =>
@@ -291,12 +307,13 @@ export const recordLine = ({ name, narrowed, when }: StoppedRecord & { when: str
 export const stoppedBecause = (labels: string[]) => `Stopped because of it: ${sortByName(labels, (l) => l, (l) => l).join("; ")}.`;
 
 /**
- * The functions row's seat, in its one order: functions stopped (off, with a changed one too), else 9h's
- * changed count, else accounts stopped on their own; undefined when nothing is off, for the plain count.
+ * The functions row's seat, in its one order: functions stopped (off, with a changed one too; `off` counts a
+ * function both stopped and changed once), else 9h's changed count, else accounts stopped on their own;
+ * undefined when nothing is off, for the plain count.
  */
-export function seatOf({ stopped, changed, total, accounts, drift }: { stopped: number; changed: number; total: number; accounts: number; drift: boolean }) {
-  if (stopped > 0) return `${stopped + changed} of ${total} ${changed > 0 ? "off" : "stopped"}`;
-  if (drift) return changedOf(changed, total);
+export function seatOf({ stopped, changed, off, total, accounts }: { stopped: number; changed: number; off: number; total: number; accounts: number }) {
+  if (stopped > 0) return `${off} of ${total} ${changed > 0 ? "off" : "stopped"}`;
+  if (changed > 0) return changedOf(changed, total);
   if (accounts > 0) return accounts === 1 ? "Not for 1 account" : `Not for ${accounts} accounts`;
   return undefined;
 }

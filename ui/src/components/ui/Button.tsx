@@ -35,6 +35,8 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
    * disabled controls"). For a control that turns itself off under the hand that pressed it.
    */
   keepFocus?: boolean;
+  /** While pending, the label itself says the work ("Sending"), so the breathing dot is left off. */
+  labelSaysPending?: boolean;
 }
 
 /**
@@ -96,8 +98,8 @@ const DISABLED: Record<Variant, string> = {
 };
 
 /** A control at work under the hand that pressed it: its own colours at rest, no hover, the label still
- *  readable (at least 4.5:1 on its own fill in both themes; `button-pending.test.tsx` holds it). Not the
- *  faded disabled look, which reads as "you can't", and no breathing dot: the label says it ("Sending"). */
+ *  readable (at least 4.5:1 on its own fill in both themes; `contrast.test.ts`, "a button at work", holds
+ *  it). Not the faded disabled look, which reads as "you can't". */
 const PENDING: Record<Variant, string> = {
   accent: "bg-accent-dense text-accent-ink/90",
   outline: "border border-line-strong text-muted",
@@ -113,6 +115,7 @@ export function Button({
   reason,
   disabled,
   keepFocus = false,
+  labelSaysPending = false,
   onClick,
   className = "",
   type = "button",
@@ -139,6 +142,12 @@ export function Button({
       {...props}
       aria-describedby={describedBy}
     >
+      {/* A dot on the product's one licensed loop, not a spinner: `breathe` already means "this is still
+          happening" everywhere else (A-08). Seated in the button's own left padding, out of the flow, so
+          the label sits where it sat before the dot came. */}
+      {isPending && !labelSaysPending && (
+        <span aria-hidden className="breathe absolute left-1 top-1/2 -mt-1 h-2 w-2 flex-none rounded-pill bg-current" />
+      )}
       {children}
     </button>
   );

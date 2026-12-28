@@ -98,15 +98,21 @@ describe("NotOpenYet", () => {
 });
 
 describe("Button", () => {
-  it("runs in its own colours, readable, with no dot and nothing added beside its label", () => {
+  it("seats the pending dot out of the flow, so the label does not shift, in its own readable colours", () => {
     const { rerender } = render(<Button variant="accent">Save</Button>);
     expect(screen.getByRole("button")).toHaveClass("control", "press-scale", "relative");
     rerender(<Button variant="accent" isPending>Save</Button>);
     const button = screen.getByRole("button");
-    expect(button.querySelector(".breathe")).toBeNull();
-    expect(button.children).toHaveLength(0);
+    expect(button.querySelector(".breathe")).toHaveClass("absolute");
     // Not the faded disabled look (bg-accent-dense/25): the fill stays, the label at 0.9 of its ink.
     expect(button).toHaveClass("bg-accent-dense", "text-accent-ink/90");
+    expect(button.getAttribute("aria-busy")).toBe("true");
+  });
+
+  it("leaves the dot off where the label itself says the work", () => {
+    render(<Button variant="accent" isPending labelSaysPending>Sending</Button>);
+    const button = screen.getByRole("button");
+    expect(button.querySelector(".breathe")).toBeNull();
     expect(button.getAttribute("aria-busy")).toBe("true");
   });
 });
