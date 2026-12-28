@@ -3,6 +3,17 @@
 One entry per major or feature: what it is, the schema files it touches, and the
 fixture that changed. This file lives above both majors because it spans them.
 
+## An unchecked read names its functions (28 Dec 2026)
+
+`design-version-check.md` §6.1, §14 (the owner's yes, 28 Dec 2026).
+`stale.functions`: the functions an `unchecked` read went through whose
+shape changed, sorted, each once. Required with `unchecked`, refused with
+any other reason. Syndra holds a change whose re-plan comes back unchecked
+on these, as it holds an apply on `TARGET_VERSION_UNSUPPORTED`'s
+`details.functions`. No back-compat inside contract 2. Schema:
+`common/stale.json`. Fixtures: none changed (`subjects_stale.json` is
+`cached`).
+
 ## The add-on enforces the version check (slice 9d, 28 Dec 2026)
 
 `design-version-check.md` §3, §6, §8. `details` is now required on every

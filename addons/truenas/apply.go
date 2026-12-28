@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The entitlement plane (design §4).
@@ -654,8 +656,8 @@ func (s *server) applyNow(ctx context.Context, w http.ResponseWriter, req ApplyR
 			"The subject's state on the target has changed since the plan was computed.",
 			map[string]any{"subject": req.Subject})
 	case errors.Is(err, ErrNotSent):
-		// Nothing reached the NAS, so nothing happened, and the backend keeps
-		// the change queued. Every failure after a write was sent stays
+		// Nothing reached the NAS, so nothing changed on it (the add-on's own
+		// binding may have been saved), and the backend keeps the change queued. Every failure after a write was sent stays
 		// APPLY_FAILED, a 5xx that says "may have acted": createAndConverge
 		// drops ErrNotSent from those (acted).
 		writeNotSent(w, err,
@@ -775,6 +777,7 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 		// "Nothing was changed." is true.
 		if g := decide(current, desired, homeDecision{}).groups; g != nil {
 			if _, err := s.groupIDsFor(ctx, *g); err != nil {
+				err = readBeforeWrite(err) // before the binding and any NAS write
 				return blockedOr(req.Subject, err, statusFor(err))
 			}
 		}
@@ -1058,6 +1061,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		// converged.
 		ids, err := s.groupIDsFor(ctx, *c.groups)
 		if err != nil {
+			err = readBeforeWrite(err) // converge's reads come before its first write
 			return blockedOr(req.Subject, err, statusFor(err))
 		}
 		// Plus the built-in memberships, which current.Groups never listed:
@@ -1078,6 +1082,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 	// are home.go's; what is not done is said in the outcome.
 	home, err := s.decideHome(ctx, desired, current.Username, current.Home, current.UID, true)
 	if err != nil {
+		err = readBeforeWrite(err) // its stat only reads
 		return ApplyOutcome{}, statusFor(err), err
 	}
 	c.home = home
@@ -1211,7 +1216,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 	if err != nil {
 		// The account update landed; the limit did not. Said, not swallowed:
 		// the next pass sets it.
-		quota = "The home folder limit could not be set yet: " + err.Error() + "."
+		quota = limitNotSet(err)
 	}
 	detail := describeChange(update, desired.groups)
 	if home.path != "" {
@@ -1249,6 +1254,7 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 	if want.groups != nil {
 		ids, err := s.groupIDsFor(ctx, *want.groups)
 		if err != nil {
+			err = readBeforeWrite(err) // before group.create, the create's first write
 			return blockedOr(req.Subject, err, statusFor(err))
 		}
 		groupIDs = ids
@@ -1291,6 +1297,7 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 	// can be created in it; if the account is refused, the group goes too.
 	id, err := s.nextIdentity(ctx)
 	if err != nil {
+		err = readBeforeWrite(err) // its reads come before group.create
 		return ApplyOutcome{}, statusFor(err), err
 	}
 	var groupID apiID
@@ -1342,7 +1349,9 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 	// the account exists, so a folder that is there at all is someone else's.
 	home, err := s.decideHome(ctx, desired, binding.Username, "", -1, true)
 	if err != nil {
-		return failed(err)
+		// Its stat only reads, so the rest of the change was not sent: failed
+		// says so as nothing sent before any write, as acted's after one.
+		return failed(readBeforeWrite(err))
 	}
 	if home.path != "" {
 		for k, v := range homeFields(home.path) {
@@ -1391,7 +1400,7 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 		detail += " Home folder created at " + home.path + "."
 	}
 	if quota, err := s.convergeQuota(ctx, who, desired, home.path, created.UID); err != nil {
-		detail += " The home folder limit could not be set yet: " + err.Error() + "."
+		detail += " " + limitNotSet(err)
 	} else if quota != "" {
 		detail += " " + quota
 	}
@@ -1633,10 +1642,12 @@ func describeHolding(s Subject) string {
 // answer Syndra reads as not reached and re-queues by itself. So a later
 // call's "nothing was sent" is dropped (never TARGET_UNREACHABLE, never
 // TARGET_VERSION_UNSUPPORTED for a read after the write), and a 429
-// from a rate-limited NAS becomes 503. The text is kept, except after a log
-// that could not be written: "it did not send it" would read as "nothing
+// from a rate-limited NAS becomes 503. The text is kept, except for a call
+// that never reached TrueNAS (one plain line, the cause in the log) and after
+// a log that could not be written: "it did not send it" would read as "nothing
 // happened", and the earlier write did happen.
 func acted(err error) (ApplyOutcome, int, error) {
+	var held *versionHeld
 	status := statusFor(err)
 	if status == http.StatusTooManyRequests {
 		status = http.StatusServiceUnavailable
@@ -1645,10 +1656,76 @@ func acted(err error) (ApplyOutcome, int, error) {
 	case errors.Is(err, errNotLogged):
 		return ApplyOutcome{}, http.StatusInternalServerError,
 			errors.New("part of this change was already sent to the NAS, then the add-on could not write the rest to its mutation log, so the rest was not sent; check the add-on's log volume, then try again")
+	case errors.As(err, &held):
+		log.Printf("[NAS] not sent after a write: %v", err)
+		err = errors.New(held.notSent("the rest of this change was not sent") + " Update the add-on.")
+	case busyNotSent(err):
+		log.Printf("[NAS] not sent after a write: %v", err)
+		err = errors.New("TrueNAS was busy, so the rest of this change was not sent. The next try sends it.")
+	case notReached(err):
+		log.Printf("[NAS] not sent after a write: %v", err)
+		err = errors.New("TrueNAS could not be reached, so the rest of this change was not sent.")
 	case errors.Is(err, ErrNotSent), errors.As(err, new(*unexpectedReply)):
 		err = errors.New(err.Error())
 	}
 	return ApplyOutcome{}, status, err
+}
+
+// notReached is a later call that never went out because TrueNAS could not be
+// had: not a held function (versionHeld) and not a busy NAS (ErrBusy, a check
+// not answered yet among them: notReady), which send nothing for other reasons.
+func notReached(err error) bool {
+	return errors.Is(err, ErrNotSent) && !errors.Is(err, ErrBusy) && !errors.As(err, new(*versionHeld))
+}
+
+// busyNotSent is a call a busy NAS kept from going out. A busy NAS that left
+// a sent call unanswered (ErrBusy alone) may have acted on it.
+func busyNotSent(err error) bool {
+	return errors.Is(err, ErrNotSent) && errors.Is(err, ErrBusy)
+}
+
+// limitUnread is a home folder limit whose current value could not be read
+// (convergeQuota), so it was not sent. The text is the read's own.
+type limitUnread struct{ error }
+
+func (e limitUnread) Unwrap() error { return e.error }
+
+// limitNotSet is what an applied outcome says of a home folder limit that
+// failed after the account's write, the first that matches. The cause, with
+// any error code, is logged.
+func limitNotSet(err error) string {
+	log.Printf("[NAS] home folder limit not set: %v", err)
+	const made = " The account change above was made."
+	var held *versionHeld
+	switch {
+	case errors.As(err, &held):
+		return "Home folder limit not set: " + held.notSent("the limit was not sent") + made + " Update the add-on; the next apply after that sets the limit."
+	case busyNotSent(err):
+		return "Home folder limit not set: TrueNAS was busy, so the limit was not sent." + made + " The next apply sets the limit."
+	case notReached(err):
+		return "Home folder limit not set: TrueNAS could not be reached, so the limit was not sent." + made + " The next apply sets the limit."
+	case errors.As(err, new(limitUnread)):
+		return "Home folder limit not set: its current value could not be read from TrueNAS, so the limit was not sent." + made + " The next apply tries again."
+	case errors.Is(err, errNotLogged):
+		return "Home folder limit not set: the add-on could not write it to its mutation log, so it was not sent." + made + " Check the add-on's log volume, then apply again."
+	case errors.Is(err, ErrRateLimited):
+		// A rate-limit answer opens the breaker for breakerCooldown: every call is refused until then.
+		return "Home folder limit not set: TrueNAS turned it away because it was asked too often." + made + " Apply again in " + wholeMinutes(breakerCooldown) + "."
+	case errors.Is(err, ErrTargetRefused):
+		return "Home folder limit not set: TrueNAS refused it." + made + " Check the home folders' dataset on TrueNAS, then apply again."
+	default:
+		// Sent, and no answer it could read: dropped, answered late, or unreadable.
+		return "Home folder limit may not be set: it was sent and no answer this add-on could read came back, so whether TrueNAS set it is not known." + made + " The next apply reads the limit and sets it if it is still not set."
+	}
+}
+
+// wholeMinutes says d in whole minutes, rounded up: "1 minute", "11 minutes".
+func wholeMinutes(d time.Duration) string {
+	n := int((d + time.Minute - 1) / time.Minute)
+	if n == 1 {
+		return "1 minute"
+	}
+	return fmt.Sprintf("%d minutes", n)
 }
 
 func statusFor(err error) int {

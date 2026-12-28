@@ -51,6 +51,10 @@ func TestReadOfDatesOnlyAReading(t *testing.T) {
 	}{
 		{"nothing", nil, ReadNone, ReasonAddonUnreachable, 0, false},
 		{"zero date", &Observation{Current: true}, ReadNone, ReasonAddonUnreachable, 0, false},
+		// An undated copy is no reading, but a body that says cooldown is
+		// still a cooldown, with its wait: the read and the skip agree.
+		{"undated cooldown", &Observation{Stale: &Stale{Reason: StaleCooldown, RetryAfter: &retry}}, ReadNone, ReasonCooldown, 9, false},
+		{"undated busy", &Observation{Stale: &Stale{Reason: "busy", RetryAfter: &retry}}, ReadNone, ReasonAddonUnreachable, 0, false},
 		{"now", &Observation{TakenAt: at, Current: true}, ReadNow, "", 0, true},
 		{"app down", &Observation{TakenAt: at, Stale: &Stale{Reason: "unreachable"}}, ReadKept, ReasonAppUnreachable, 0, true},
 		{"cooldown", &Observation{TakenAt: at, Stale: &Stale{Reason: StaleCooldown, RetryAfter: &retry}}, ReadKept, ReasonCooldown, 9, true},
@@ -112,6 +116,17 @@ func TestAnUncheckedReadIsKeptAndOutdated(t *testing.T) {
 	}
 	if why := s.Why(); why.Reason != ReasonAddonOutdated || why.Cause != CauseUnchecked || why.Detail != "" {
 		t.Fatalf("an unchecked copy is not a reading because the add-on is behind, said as unchecked (9h): %+v", why)
+	}
+}
+
+// A body's retry_after is kept as a Retry-After header is: at most an hour
+// (maxRetryAfter), so no add-on's word holds a change for longer.
+func TestAStaleRetryAfterIsBounded(t *testing.T) {
+	at := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
+	for given, want := range map[int]int{600: 600, maxRetryAfter + 1: maxRetryAfter, -5: 0} {
+		if s := ReadOf(&Observation{TakenAt: at, Stale: &Stale{Reason: ReasonUnchecked, RetryAfter: &given}}, Why{}); s.RetryAfter != want {
+			t.Errorf("retry_after %d kept as %d, want %d", given, s.RetryAfter, want)
+		}
 	}
 }
 

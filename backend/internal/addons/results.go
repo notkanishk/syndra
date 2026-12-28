@@ -49,7 +49,8 @@ type ReadReply struct {
 	// refusal (422: no bound account) from any other.
 	Status int
 	Err    error
-	// RetryAfter is the add-on's Retry-After on a refusal, as sent: a
+	// RetryAfter is the add-on's Retry-After on a refusal (a cooldown with no
+	// header carries the declared one, Addon.send): a
 	// cooldown, a busy app, or an add-on behind its app
 	// (TARGET_VERSION_UNSUPPORTED) times its own wait, and Unread's why
 	// carries it through.
@@ -250,6 +251,9 @@ type Stale struct {
 	Reason     string `json:"reason"`
 	RetryAfter *int   `json:"retry_after,omitempty"`
 	Note       string `json:"note,omitempty"`
+	// Functions are an unchecked read's changed functions (common/stale.json),
+	// the add-on's text: read only through boundFunctions (planChunk).
+	Functions []string `json:"functions,omitempty"`
 }
 
 // Records is common/records.json: what the subject holds or did.

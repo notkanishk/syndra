@@ -413,7 +413,10 @@ unreachable is exempt (owner, 27 Dec 2026).
 A read reply already says whether it can be concluded from: `current`, and
 `stale` when it cannot (`common/stale.json`). The flag is one more reason
 there, **`stale.reason: "unchecked"`**, with `current: false` and the
-add-on's sentence in `note`. `taken_at` stays the real moment of the read.
+add-on's sentence in `note`, and the changed functions it went through in
+**`stale.functions`** (sorted, each once; present exactly with `unchecked`;
+the owner's yes, 28 Dec 2026), and a `retry_after` of at least the version
+hold's 600 s (§7). `taken_at` stays the real moment of the read.
 It is set for a function the report does not judge `unchanged`:
 `changed`, and also `missing` or unread, failing closed; and for any read
 whose connection was replaced before it answered. The check's own reads
@@ -478,7 +481,7 @@ fields go in the same change, both containers deploy together.
 |---|---|
 | Manifest | unchanged in shape. `available` and `unavailable_reason` now come from §6. |
 | `health.json` | `version_tested` and `version_note` are **removed**. `version_check` is added and required. |
-| `common/stale.json` | `reason` gains `unchecked`. `current`'s description gains "and whose shape the add-on has checked". |
+| `common/stale.json` | `reason` gains `unchecked`. `current`'s description gains "and whose shape the add-on has checked". `functions` (28 Dec 2026): the changed functions an `unchecked` read went through, required with `unchecked` and refused with any other reason. |
 | `errors.json` | `TARGET_VERSION_UNSUPPORTED` (`errors.json:259`): "The add-on is behind its app: a function this needs is missing or changed on this app version, or answered in a form the add-on does not know. Nothing was sent." `details: {functions: [...], field?, verdict}`. `retry` moves from `never` (`errors.json:259-265`, `addons/truenas/errors.go:88`) to `retry_after`, and its status from 422 to 503 with `Retry-After` (RFC 9110 §15.6.4, §10.2.3), as `TARGET_BUSY`: the two places that write it are `operations.go:155` and `apply.go:641`. A missing method no longer answers `OPERATION_FAILED`, which can mean "may have reached the app". |
 | Kit, `AUTHORING.md` ch. 2 step 2, reference add-on | the gate rule is rewritten to this; the reference answers `state: "unchanged"`. The guide's three mentions of the code already say 503 (round 3); the kit's reads-only fixture (`kit_test.go:1923-1931`) still sends it as 422 and moves in 9c. New kit check: no write the manifest declares `available` appears in any `holds`. |
 | `design.md` §13.1, §13.3 | one table row and the kept-copy reason `unchecked` (done with this revision). |
@@ -1263,13 +1266,21 @@ only after it has been asked once.
   writes it (the functions, or none for an outage or a maintenance window)
   and `RequeuePropagation` empties it. The counts read unresolved rows only,
   so a settled row's `held_by` is history, never counted.
-- *Not built: the plan refusal.* A system-made row is planned again before
-  it is sent (`fingerprintFor`). A plan read through a changed function
-  comes back `stale: unchecked` with a sentence and no function names on
-  the wire, so it cannot join `deferUnsent` with the functions named; it
-  still records an error and leaves the row claimable, counted under no
-  function. Naming them needs a contract field (for instance
-  `stale.functions`), which is the owner's to decide.
+- *The plan refusal (`stale.functions`, the owner's yes, 28 Dec 2026).* A
+  system-made row is planned again before it is sent (`fingerprintFor`). A
+  plan read through a changed function comes back `stale: unchecked` naming
+  the functions (`stale.functions`, set where the read is marked, `marked`).
+  The backend decodes them strictly, holds them to the same bound as
+  `details.functions` (`boundFunctions`), unites them across plan chunks,
+  and the row joins `deferUnsent` with them: pending, no attempt spent, the
+  apply hold's sentence (`versionHeldWhy`), `held_by` the named functions,
+  so `waiting_by_function` counts it as it counts an apply's hold. Its wait
+  is the plan's `stale.retry_after`, which the add-on sets to at least the
+  apply hold's `Retry-After` (600 s, the check's cap, §8; `marked`), as an
+  apply hold's: each ask sooner would be a full `user.query` and
+  `group.query` on the NAS for the same answer (fix round 1, 28 Dec 2026).
+  An `unchecked` plan naming no function is a broken reply, and `functions`
+  with any other reason is dropped on decode, as the schema reads it.
 - *`HoldsApply`* was read only by `haltReason`. It is replaced by
   `HealthState.VersionCheck`, the last answered report, which the health
   route counts against when the add-on does not answer.
@@ -1277,4 +1288,26 @@ only after it has been asked once.
   read (`?fresh=true`) reads the add-on live, so the counts follow it at
   once. A held row is asked again at its `not_before`, the later of
   `Retry-After` and the monitor's probe interval (30 s): no second path.
+- *Released when the report changes (28 Dec 2026, the owner's yes).* A
+  held row's wait guards nothing once the add-on is updated, so the monitor
+  releases it: where it keeps an answered probe's report (`observe`), a
+  report that differs from the last one kept, `checked_at` aside (re-dated
+  each probe), makes every pending row of that target with a non-empty
+  `held_by` due now, in one UPDATE (`db.ReleaseVersionHolds`). It goes at
+  the next drain tick. The release has its own 10 s budget, not what the
+  probe's read left; when it fails the monitor still keeps the new report
+  (the one served) but flags it unreleased, so the next answered probe
+  counts as a change and releases them then.
+- *A re-plan that gives no fingerprint (`fingerprintFor`).* A `/plan`
+  refused with 503 `TARGET_VERSION_UNSUPPORTED` (read by its code,
+  `PlanResult.Code`) is held as an unchecked plan is, by the refusal's
+  `details.functions`, none when it names none (`PlanResult.HeldBy`,
+  filled where the refusal is decoded, as `ApplyResponse.HeldBy`), so the
+  release frees it. A plan not answered because a side was down, or busy,
+  takes an apply's sentence (`unreachedWhy`); a mirror answer is "could not
+  be reached"; a capped read is "could not be read in full, so nothing was
+  sent." Each is deferred by `deferUnsent` with no `held_by`: it waits the
+  monitor's probe and clears an earlier hold's line. A refusal, a broken
+  reply or a wrong outcome count has no sentence of Syndra's: errored in
+  flight by decision, and asked again next pass.
 - *9j's pick* of one waiting change (§12.4) is not designed here.

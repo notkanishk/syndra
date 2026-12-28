@@ -24,11 +24,40 @@
     "note": {
       "type": "string",
       "description": "A sentence for a person, in the add-on's words."
+    },
+    "functions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "The functions an unchecked read went through whose shape changed on this app version, sorted, each once: the names version_check.functions lists. Present exactly when reason is unchecked. Syndra holds a change planned from such a read on these, as it holds an apply on TARGET_VERSION_UNSUPPORTED's details.functions."
     }
   },
   "required": [
     "reason"
   ],
+  "if": {
+    "properties": {
+      "reason": {
+        "const": "unchecked"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "functions"
+    ]
+  },
+  "else": {
+    "not": {
+      "required": [
+        "functions"
+      ]
+    }
+  },
   "$defs": {
     "Invariant": {
       "description": "current == false if and only if stale is present. Referenced by every reply that carries current.",

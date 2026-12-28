@@ -2,7 +2,7 @@
   "type": "urn:syndra:addon:error:TARGET_VERSION_UNSUPPORTED",
   "title": "Target version unsupported",
   "status": 503,
-  "detail": "TrueNAS 26.04.0 changed user.update, which this needs. Nothing was sent.",
+  "detail": "TrueNAS 26.04.0 changed user.update, which this add-on needs, so nothing was sent. Update the add-on.",
   "code": "TARGET_VERSION_UNSUPPORTED",
   "retry": "retry_after",
   "details": {

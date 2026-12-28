@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -296,5 +297,87 @@ func TestTheMonitorKeepsTheLastAnsweredVersionCheck(t *testing.T) {
 	m.observe("truenas", probeOK, t0.Add(time.Minute))
 	if st := m.state("truenas", t0); st.VersionCheck.State == "changed" {
 		t.Fatalf("the next answer replaces it: %+v", st.VersionCheck)
+	}
+}
+
+// An answered probe whose version report differs from the last one releases
+// the target's held changes at once (design-version-check §14): the add-on
+// was updated, so the wait a hold sets no longer guards anything. The same
+// report again, re-dated, releases nothing.
+func TestAChangedVersionReportReleasesTheTargetsHolds(t *testing.T) {
+	m, r := monitor, releaseVersionHolds
+	monitor = newHealthMonitor()
+	var released []string
+	releaseVersionHolds = func(_ context.Context, target string) error {
+		released = append(released, target)
+		return nil
+	}
+	t.Cleanup(func() { monitor, releaseVersionHolds = m, r })
+	var report atomic.Value // the add-on's version_check, as it answers it now
+	report.Store(`{"state":"changed","checked_at":"2026-12-28T09:00:00Z","functions":[{"name":"user.update","effect":"write","verdict":"changed"}]}`)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"reachable":true,"product":"TrueNAS","lifecycle":"active","log_head":"h","credential_expiry":"none","version_check":` + report.Load().(string) + `}`))
+	}))
+	t.Cleanup(srv.Close)
+	signedAddon(t, srv.URL, "a-release-secret")
+
+	_ = ProbeAll(context.Background())
+	if len(released) != 1 {
+		t.Fatalf("the first answered report is a change: released %v", released)
+	}
+	report.Store(strings.Replace(report.Load().(string), "09:00:00", "09:00:30", 1))
+	_ = ProbeAll(context.Background())
+	if len(released) != 1 {
+		t.Fatalf("the same report, re-dated, released %v", released)
+	}
+	report.Store(strings.Replace(report.Load().(string), `"verdict":"changed"`, `"verdict":"unchanged"`, 1))
+	_ = ProbeAll(context.Background())
+	if len(released) != 2 || released[1] != "truenas" {
+		t.Fatalf("a changed report releases the target's holds: released %v", released)
+	}
+}
+
+// A release that fails is tried again at the next probe: the monitor serves
+// the new report but flags it unreleased, so the next answer is still a change. The release runs
+// on its own budget, never what is left of the probe's.
+func TestAFailedReleaseIsRetriedAtTheNextProbe(t *testing.T) {
+	m, r := monitor, releaseVersionHolds
+	monitor = newHealthMonitor()
+	calls, fail := 0, true
+	var budget time.Duration
+	releaseVersionHolds = func(ctx context.Context, _ string) error {
+		calls++
+		if dl, ok := ctx.Deadline(); ok {
+			budget = time.Until(dl)
+		}
+		if fail {
+			return errors.New("the database is away")
+		}
+		return nil
+	}
+	t.Cleanup(func() { monitor, releaseVersionHolds = m, r })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"reachable":true,"product":"TrueNAS","lifecycle":"active","log_head":"h","credential_expiry":"none","version_check":{"state":"changed","checked_at":"2026-12-28T09:00:00Z","functions":[{"name":"user.update","effect":"write","verdict":"changed"}]}}`))
+	}))
+	t.Cleanup(srv.Close)
+	signedAddon(t, srv.URL, "a-retry-secret")
+
+	_ = ProbeAll(context.Background())
+	if calls != 1 || budget <= probeTimeout {
+		t.Fatalf("a changed report releases on its own budget: %d calls, %s left (probe %s)", calls, budget, probeTimeout)
+	}
+	if st := monitor.state("truenas", timeNow()); st.VersionCheck.State != "changed" || len(st.VersionCheck.Functions) != 1 {
+		t.Fatalf("a failed release still serves the new report: %+v", st.VersionCheck)
+	}
+	fail = false
+	_ = ProbeAll(context.Background())
+	if calls != 2 {
+		t.Fatalf("the same report after a failed release is still a change: %d calls", calls)
+	}
+	_ = ProbeAll(context.Background())
+	if calls != 2 {
+		t.Fatalf("released, the same report again releases nothing: %d calls", calls)
 	}
 }

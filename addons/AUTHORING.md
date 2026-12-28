@@ -556,6 +556,18 @@ not an observation. The rules the schemas cannot express:
   the true reason, each defined in the schema; Syndra treats every reason
   alike, as "not current". `retry_after` is in integer seconds, like
   `Retry-After`; `note` is a sentence for a person, in your words.
+- **`unchecked` names its functions.** A read served through an app
+  function you judged `changed` (or `missing`, or not yet judged) is shown,
+  never concluded from: `current: false`, `stale.reason: unchecked`, and
+  `stale.functions`, the function names it went through, sorted and each
+  once, the names `version_check.functions` lists. `functions` is REQUIRED
+  with `unchecked` and MUST be absent with any other reason; Syndra treats an
+  `unchecked` plan naming none as a broken reply. Syndra holds a change
+  planned from such a read on those names, as it holds an apply on
+  `TARGET_VERSION_UNSUPPORTED`'s `details.functions`, and asks again after
+  `retry_after`: send your version hold's `Retry-After` (the TrueNAS add-on
+  sends 600 s, its check's longest wait), since asking sooner reads the app
+  again for the same answer. Syndra keeps at most an hour of it.
 - `taken_at` (RFC 3339) MUST be an instant during the read of the app (the
   TrueNAS add-on takes its end), not when you answered.
 - An add-on MUST send `Date` (RFC 9110 §6.6.1) from the same clock as
