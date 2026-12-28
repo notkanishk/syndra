@@ -273,7 +273,8 @@ export function expiryLabel(
  *
  * The unit is picked after rounding, so one byte short of 1 MiB is "1.0 MiB",
  * never "1024.0 KiB". `upToGiB` is a used amount beside a limit: it stops at
- * the limit's largest unit, so the pair reads in one.
+ * the limit's largest unit, so the pair reads in one, and
+ * ungrouped, as the limit beside it is.
  */
 export function formatBytes(bytes: number, { upToGiB = false }: { upToGiB?: boolean } = {}): string {
   return sayBytes(bytes, upToGiB, false);
