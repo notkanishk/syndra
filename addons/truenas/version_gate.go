@@ -102,8 +102,7 @@ func (s *server) gate(ctx context.Context, who caller, current *Subject, desired
 			} else {
 				held.add(f, v)
 			}
-		default: // changed, missing, or (never with an answered check) unread: held, never let through
-
+		default: // changed or missing: held. Unread, never with an answered check, adds nothing and is refused at send (unjudged).
 			held.add(f, v)
 		}
 	}

@@ -1729,7 +1729,7 @@ func acted(err error) (ApplyOutcome, int, error) {
 		// The add-on's own records, never the NAS: applyNow answers it
 		// STORE_UNREADABLE, a 500 Syndra reads as possibly acted. The cause is
 		// logged and dropped with its "nothing was sent", so the trial is spent.
-		logStoreFailure("records", "", err)
+		log.Printf("[STORE] records unreadable after a write: %v", err)
 		return ApplyOutcome{}, http.StatusInternalServerError, errStoreUnreadable
 	case notReached(err):
 		log.Printf("[NAS] not sent after a write: %v", err)
