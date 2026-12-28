@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TargetOverview } from "@/components/targets/TargetOverview";
@@ -42,6 +42,8 @@ const state = {
   hold: Promise.resolve() as Promise<void>,
   /** The page's reads, told when the health changes, as a refetch tells them. */
   listeners: new Set<() => void>(),
+  /** The read Try again waits on fails: the cache keeps the read from before the press. */
+  refetchFails: false,
 };
 
 vi.mock("@/lib/queries/useTargetSystemHealth", () => ({
@@ -79,9 +81,13 @@ vi.mock("@/lib/queries/useTargets", async () => {
           state.sent.push(input);
           setPending(true);
           await state.hold;
-          if (state.after) state.health = state.after;
-          client.setQueryData(["targets", "truenas", "health"], actual.healthReplyOf({ read: readNow(), ...state.health }));
-          state.listeners.forEach((l) => l());
+          // A failed refetch leaves the read from before the press in the cache, with its own older time.
+          if (state.refetchFails) client.setQueryData(["targets", "truenas", "health"], actual.healthReplyOf({ read: readNow(), ...state.health }), { updatedAt: Date.now() - 60_000 });
+          else {
+            if (state.after) state.health = state.after;
+            client.setQueryData(["targets", "truenas", "health"], actual.healthReplyOf({ read: readNow(), ...state.health }));
+            state.listeners.forEach((l) => l());
+          }
           setPending(false);
           if (state.answer instanceof Error) throw state.answer;
           return state.answer;
@@ -108,6 +114,8 @@ type Observed = NonNullable<VersionFunction["observed"]>[number];
 const held_ = held as unknown as TargetHealthWire;
 const update = held_.version_check!.functions![0];
 const [ownRec, narrowRec] = update.observed!;
+/** A changed function's own detail, local: the contract's fixture carries none (PR 301's `health_held.json`). */
+const CHANGED_DETAIL = "smb: was boolean, now string";
 /**
  * The fixture with `user.update`'s records replaced, under the contract split (owner, 28 Dec 2026): the
  * verdict is the schema's own (`unchanged` unless `verdict` says otherwise), `observed` alone says stopped,
@@ -115,7 +123,7 @@ const [ownRec, narrowRec] = update.observed!;
  */
 function withRecords(observed: Observed[] | undefined, more: Partial<TargetHealthWire> = {}, verdict: VersionFunction["verdict"] = "unchanged"): TargetHealthWire {
   const own = observed?.some((r) => !r.narrowed);
-  const fn = { ...update, observed, verdict, detail: verdict === "unchanged" ? undefined : update.detail, holds: own ? update.holds : undefined };
+  const fn = { ...update, observed, verdict, detail: verdict === "unchanged" ? undefined : CHANGED_DETAIL, holds: own ? update.holds : undefined };
   if (!observed) delete fn.observed;
   return {
     ...held_,
@@ -144,6 +152,7 @@ beforeEach(() => {
   state.answer = undefined;
   state.sent = [];
   state.hold = Promise.resolve();
+  state.refetchFails = false;
 });
 
 /** A later poll: the page's health changes with no press. */
@@ -171,6 +180,18 @@ describe("a stopped function's notice", () => {
     expect(document.body.textContent).not.toContain(RHEA);
     // Not 9h's notice: a stopped function is not a changed one.
     expect(screen.queryByText(/changed (a function|\d+ functions|functions) Syndra uses/)).toBeNull();
+  });
+
+  it("never says Accepting changes while a function's own record halts the add-on, the check itself unchanged", () => {
+    // Active, so only the halt can keep the reach card from saying it (the fixture is read only).
+    state.health = withRecords([ownRec], { lifecycle: "active" } as Partial<TargetHealthWire>);
+    renderTarget();
+    expect(screen.queryByText(/Accepting changes/)).toBeNull();
+    // An account's record alone never halts: the card says it accepts changes.
+    cleanup();
+    state.health = withRecords([narrowRec], { lifecycle: "active" } as Partial<TargetHealthWire>);
+    renderTarget();
+    expect(screen.getByText(/Accepting changes/)).toBeTruthy();
   });
 
   it("says one account's own record without claiming the function works for anyone else", () => {
@@ -205,12 +226,30 @@ describe("a stopped function's notice", () => {
     expect(screen.getByText("TrueNAS 26.04.0 changed a function Syndra uses.")).toBeTruthy();
   });
 
-  it("keeps a function both changed and stopped its Try again, its step saying to update the add-on first, beside 9h's notice", () => {
-    state.health = withRecords([ownRec], {}, "changed");
+  it("says a function both changed and stopped in 9j's notice alone, its Try again off until the add-on is updated", () => {
+    state.health = withRecords([ownRec, narrowRec], {}, "changed");
     renderTarget();
-    expect(screen.getByText("Update the add-on, then press Try again.")).toBeTruthy();
-    expect(tryAgain()).toHaveLength(1);
-    expect(screen.getByText("TrueNAS 26.04.0 changed a function Syndra uses.")).toBeTruthy();
+    expect(screen.getByText("Syndra has stopped using that function, so it can't repeat this. Changes that need it wait unsent. TrueNAS 26.04.0 changed that function too.")).toBeTruthy();
+    expect(screen.getByText("Update the add-on, then press its Try again.")).toBeTruthy();
+    // One notice per function: 9h's does not count it.
+    expect(screen.queryByText(/changed (a function|\d+ functions|functions) Syndra uses/)).toBeNull();
+    // The add-on refuses Try again on a changed function, for the function's own record and an account's alike.
+    const buttons = tryAgain();
+    expect(buttons).toHaveLength(2);
+    for (const b of buttons) {
+      expect(b.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(b);
+      expect(b.getAttribute("aria-expanded")).toBe("false");
+    }
+    expect(screen.getAllByText("Update the add-on first; then Try again works.")).toHaveLength(2);
+  });
+
+  it("hands the people to 9j's notice when the only changed function is stopped, so they are still said", () => {
+    state.health = withRecords([ownRec], { waiting_removals: 2 }, "changed");
+    renderTarget();
+    const title = screen.getByText("2 people whose access was revoked still have it on Ringside NAS.");
+    expect(title.closest("[data-notice]")?.className).toMatch(/danger/);
+    expect(screen.getAllByText(/whose access was revoked/)).toHaveLength(1);
   });
 
   it("says a stopped function whose shape did not change as stopped only: no update step, no 9h notice", () => {
@@ -220,12 +259,13 @@ describe("a stopped function's notice", () => {
     expect(screen.queryByText(/changed (a function|\d+ functions|functions) Syndra uses/)).toBeNull();
   });
 
-  it("beside a changed function, 9h's notice counts only that one", () => {
-    state.health = withRecords([ownRec]);
+  it("beside a changed function, 9h's notice counts only the ones nothing stopped, and never says everything else works", () => {
+    state.health = withRecords([ownRec], {}, "changed");
     state.health.version_check!.functions!.push({ name: "audit.query", effect: "read", verdict: "missing" });
-    state.health.version_check!.state = "changed";
     renderTarget();
     expect(screen.getByText("TrueNAS 26.04.0 changed a function Syndra uses.")).toBeTruthy();
+    expect(screen.getByText("Changes that need it wait unsent.")).toBeTruthy();
+    expect(screen.queryByText(/Everything else works/)).toBeNull();
     expect(tryAgain()).toHaveLength(1);
   });
 });
@@ -317,7 +357,7 @@ describe("Try again", () => {
     const { unmount } = renderTarget();
     fireEvent.click(tryAgain()[0]);
     await send();
-    await waitFor(() => expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("Nothing was sent. What Syndra stopped changed since this page was read; it's shown below as it is now."));
+    await waitFor(() => expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("Nothing was sent. Something changed on Ringside NAS after this page loaded; it's shown below as it is now."));
     expect(said("Rhea Ripley").textContent).toBe("");
     unmount();
     // The pressed record gone, others stand: changed since the page was read.
@@ -326,7 +366,7 @@ describe("Try again", () => {
     const second = renderTarget();
     fireEvent.click(tryAgain()[0]);
     await send();
-    await waitFor(() => expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("Nothing was sent. What Syndra stopped changed since this page was read; it's shown below as it is now."));
+    await waitFor(() => expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("Nothing was sent. Something changed on Ringside NAS after this page loaded; it's shown below as it is now."));
     second.unmount();
     // The pressed record as it was: the add-on refused, it has nothing stopped there. For an account...
     state.health = withRecords([ownRec, narrowRec]);
@@ -342,6 +382,20 @@ describe("Try again", () => {
     await send();
     await waitFor(() => expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("Nothing was sent. The add-on has nothing stopped for this function. Nothing for you to do."));
     fourth.unmount();
+    // The read after it failed: the page's read is from before the press, so nothing is claimed of it.
+    state.health = withRecords([ownRec, narrowRec]);
+    state.after = withRecords([narrowRec]);
+    state.refetchFails = true;
+    const fifth = renderTarget();
+    fireEvent.click(tryAgain()[0]);
+    await send();
+    await waitFor(() =>
+      expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe(
+        "Nothing was sent. Something changed on Ringside NAS after this page loaded, and it isn't answering right now. This page updates when it does.",
+      ),
+    );
+    fifth.unmount();
+    state.refetchFails = false;
     // Nothing stands at all: the seat, neutral, never grave.
     state.health = withRecords([ownRec]);
     state.after = withRecords(undefined);
@@ -397,7 +451,7 @@ describe("Try again", () => {
     await waitFor(() => expect(said("Rhea Ripley").textContent).toBe("Nothing was sent. That change was settled before it went out. Nothing for you to do."));
   });
 
-  it("keeps a seat answer where it landed: a later poll that brings a record back neither moves it nor takes focus", async () => {
+  it("hides a seat answer once a later poll brings a record back, as 9h's does, and never moves it beside that record", async () => {
     state.health = withRecords([ownRec]);
     state.after = withRecords(undefined);
     state.answer = { ending: "took", narrowed: false, subject: RHEA };
@@ -408,13 +462,12 @@ describe("Try again", () => {
     await waitFor(() => expect(document.activeElement).toBe(answer));
     (document.activeElement as HTMLElement).blur();
     poll(withRecords([narrowRec]));
-    expect(document.querySelector("[data-answer]")).toBe(answer);
-    expect(document.activeElement).not.toBe(answer);
+    expect(document.querySelector("[data-answer]")).toBeNull();
     expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("");
     expect(said("Bianca Belair").textContent).toBe("");
   });
 
-  it("puts an answer beside or above as it lands, never in the seat after a later poll empties the records", async () => {
+  it("puts an answer beside or above as it lands, never in the seat; a later poll that empties the records says nothing is stopped there, with focus", async () => {
     state.health = withRecords([ownRec, narrowRec]);
     state.answer = { ending: "same", narrowed: false, subject: RHEA };
     renderTarget();
@@ -422,7 +475,10 @@ describe("Try again", () => {
     await send();
     await waitFor(() => expect(said("Rhea Ripley").textContent).toMatch(/^Still the same\./));
     poll(withRecords(undefined));
-    expect(document.querySelector("[data-answer]")).toBeNull();
+    const answer = await waitFor(() => document.querySelector("[data-answer]") as HTMLElement);
+    expect(answer.textContent).toBe("Nothing is stopped nowNothing for you to do.");
+    expect(answer.textContent).not.toMatch(/Still the same/);
+    await waitFor(() => expect(document.activeElement).toBe(answer));
   });
 
   it("keeps an answer with the record it was pressed on: a later read that replaces that record drops it", async () => {
@@ -457,7 +513,7 @@ describe("Try again", () => {
     expect(other.getAttribute("aria-disabled")).toBeNull();
     // The other record's Send says why it is off.
     fireEvent.click(other);
-    expect(screen.getAllByText("Another change is sending. Wait for its answer.")).toHaveLength(1);
+    expect(screen.getAllByText("Syndra sends one change at a time. This one can go when the other answers.")).toHaveLength(1);
     await act(async () => release());
     await waitFor(() => expect(document.activeElement).toBe(tryAgain()[0]));
   });
@@ -537,6 +593,8 @@ describe("the functions row and its list (Advanced)", () => {
     renderTarget("advanced");
     const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
     expect(within(row).getByText("Not for 1 account")).toBeTruthy();
+    // Checked fine: not named among the functions off.
+    expect(within(row).queryByText("user.update")).toBeNull();
   });
 
   it("seats a stopped and a changed function together as off", () => {
@@ -547,14 +605,16 @@ describe("the functions row and its list (Advanced)", () => {
     expect(within(row).getByText("2 of 3 off")).toBeTruthy();
   });
 
-  it("counts a function both stopped and changed once, as off, and says both under it", async () => {
+  it("counts a function both stopped and changed once, as off, names it once, and says both under it", async () => {
     state.health = withRecords([ownRec], {}, "changed");
     renderTarget("advanced");
     const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
     expect(within(row).getByText("1 of 2 off")).toBeTruthy();
+    expect(within(row).getByText("user.update")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show the list" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(update.detail!)).toBeTruthy();
+    expect(within(dialog).getByText("Stopped, changed")).toBeTruthy();
+    expect(within(dialog).getByText(CHANGED_DETAIL)).toBeTruthy();
     expect(within(dialog).getByText(ownRec.detail)).toBeTruthy();
   });
 

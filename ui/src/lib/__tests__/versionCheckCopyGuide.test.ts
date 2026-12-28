@@ -80,10 +80,16 @@ describe("section 19's block for a system that changed under its add-on", () => 
     expect(copy.readingNow("Ringside NAS")).toBe(says("Beside it, while it runs").main);
     expect(copy.stillHeld("TrueNAS", 2)).toBe(says("Beside it, still held").main);
     expect(copy.stillHeld("TrueNAS", 1)).toContain(says("Beside it, still held").one!);
-    const cleared = copy.clearedOutcome("TrueNAS", "26.04.0", true);
+    const cleared = copy.clearedOutcome("TrueNAS", "26.04.0", true, false);
     expect(`${cleared.word} · ${cleared.message} · ${cleared.next}`).toBe(says("The seat, after Read again found nothing held: word, sentence, step").main);
-    expect(copy.clearedOutcome("TrueNAS", "26.04.0", false).next).toBe(says("The same: step, the drain off").main);
-    expect(copy.clearedOutcome("TrueNAS", "26.04.0", null).next).toBe(says("The same: step, not known yet whether the drain is on").main);
+    expect(copy.clearedOutcome("TrueNAS", "26.04.0", false, false).next).toBe(says("The same: step, the drain off").main);
+    const unknown = says("The same: step, not known yet whether the drain is on, or while a stopped record stands (slice 9j: what waited may still wait on it, so nothing is promised)").main;
+    expect(copy.clearedOutcome("TrueNAS", "26.04.0", null, false).next).toBe(unknown);
+    // While a stopped record stands, what waited may still wait on it: no promise, whatever the drain.
+    for (const auto of [true, false, null]) expect(copy.clearedOutcome("TrueNAS", "26.04.0", auto, true).next).toBe(unknown);
+    // "Everything else works." is never said while anything stands stopped.
+    expect(copy.versionNotice({ ...base, auto: true, stopped: true }).body).not.toMatch(/Everything else works/);
+    expect(copy.versionNotice({ ...base, people: 3, auto: true, stopped: true }).body).not.toMatch(/Everything else works/);
   });
 
   it("words the reach card while unread", () => {
@@ -184,6 +190,19 @@ describe("section 19's block for a function stopped after it misbehaved", () => 
     expect(two.next).toBe(says9j("The same: next", 2));
   });
 
+  it("says a stopped function's own change of shape in its body, and the update step only for records on a changed function", () => {
+    const too = says9j("A function stopped whose shape changed too: the body ends");
+    const own = copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: false, changed: true }], ...at, version: "26.04.0" });
+    expect(own.body).toBe(`${says9j("The same: body")} ${too}`);
+    expect(copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: false, changed: true }], ...at, version: "26.04.0", people: 3 }).body).toBe(`${says9j("The same: body", 1)} ${too}`);
+    // A changed function's account record beside an unchanged function's own: the step is the own record's.
+    const mixed = copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: false }, { name: "Bianca Belair", narrowed: true, changed: true }], ...at });
+    expect(mixed.next).not.toMatch(/Update the add-on/);
+    expect(mixed.body).not.toContain(too);
+    const accounts = copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: true, changed: true }, { name: "Bianca Belair", narrowed: true }], ...at });
+    expect(accounts.next).not.toMatch(/Update the add-on/);
+  });
+
   it("says to update the add-on first when a stopped function's shape changed too, for any kind of record", () => {
     const [one, several] = /^(.*?) \(Several records: (.*)\)$/.exec(says9j("Any of these, when a stopped function's shape changed too: next"))!.slice(1);
     expect(copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: false, changed: true }], ...at }).next).toBe(one);
@@ -199,6 +218,7 @@ describe("section 19's block for a function stopped after it misbehaved", () => 
     expect(copy.askOf(true, "Rhea Ripley")).toBe(says9j("The question, one account"));
     expect(`${copy.NOT_NOW} · **${copy.SEND_ONE}** · ${copy.SENDING}`).toBe(says9j("Its two buttons; the second while it runs"));
     expect(copy.ANOTHER_SENDING).toBe(says9j("Under Send, off while another record's change is sending"));
+    expect(copy.UPDATE_FIRST).toBe(says9j("Under Try again, off on a function whose shape changed (the add-on refuses it)"));
   });
 
   it("words every ending the route answers", () => {
@@ -241,7 +261,10 @@ describe("section 19's block for a function stopped after it misbehaved", () => 
     const addon = cellOf9j("Try again refused, the read after it shows the pressed record as it was (the add-on refused), above the records");
     expect(refused("addon")).toBe(addon.replace(/ \(A function's own record: for this function\.\)$/, ""));
     expect(refused("addon", false)).toBe(refused("addon").replace("for this account", "for this function"));
-    expect(refused("unread")).toBe(says9j("Try again refused, the read after it did not answer, above the records"));
+    expect(refused("unread")).toBe(says9j("Try again refused, the read after it did not answer (or failed, leaving the read from before the press), above the records"));
+    expect(refused("none")).toBe(
+      says9j("The same words, in the seat, when a later read empties the records under an answer said beside or above them (it takes focus, as the button it was on went with them)"),
+    );
     for (const shown of ["changed", "none", "addon", "unread"] as const) expect(Object.values(copy.retryRefused(shown, true, "Ringside NAS")).join(" ")).not.toMatch(/Read again|\bPress\b/);
     // With no answer to the read after it, nothing on the page is claimed to be as it is now.
     expect(refused("unread")).not.toMatch(/shown below|as it is now/);

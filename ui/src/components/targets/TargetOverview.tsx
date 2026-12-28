@@ -982,8 +982,8 @@ function ReachCard({
               ? // The add-on's answer was not read (a missed check, a live "Try again" that came back
                 // with none): never "accepting changes"; its why, in §13.1's words, says which side.
                 [reading.sentence, whyLine(health.addon.why, name, OPERATOR, said?.product)].filter(Boolean).join(" ")
-              : // Held or still checking (9h): the word, the pips and the faint line only, never "Accepting changes."
-                checkOf(said?.version_check).held || said?.version_check?.state === "unread"
+              : // Halted (9h held, or 9j a function stopped) or still checking: the word, the pips and the faint line only, never "Accepting changes."
+                checkOf(said?.version_check).halts || said?.version_check?.state === "unread"
                 ? reading.sentence
                 : (reading.sentence ??
                   (said?.in_flight ? `Accepting changes. ${said.in_flight} in flight.` : "Accepting changes. Nothing is in flight."))

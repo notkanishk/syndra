@@ -108,13 +108,6 @@ describe("Button", () => {
     expect(button).toHaveClass("bg-accent-dense", "text-accent-ink/90");
     expect(button.getAttribute("aria-busy")).toBe("true");
   });
-
-  it("leaves the dot off where the label itself says the work", () => {
-    render(<Button variant="accent" isPending labelSaysPending>Sending</Button>);
-    const button = screen.getByRole("button");
-    expect(button.querySelector(".breathe")).toBeNull();
-    expect(button.getAttribute("aria-busy")).toBe("true");
-  });
 });
 
 describe("Notice", () => {

@@ -54,11 +54,16 @@ function rotationNext(rotation: RevocationResult["rotation"]): string {
   return said ? sentence(said) : "The credential was not replaced. Replace it from this person's page.";
 }
 
-/** The step once the credential is replaced: the revocation itself may still wait for the reader. */
-function appliedNext(changed: boolean, auto: boolean | null, name: string): string {
+/**
+ * The step once the credential is replaced: the revocation itself may still wait for the reader. While the
+ * add-on halts, the update comes first when the check is held (9h), else Try again on the function it stopped
+ * (9j), which the reply's own sentence says the revocation waits for.
+ */
+function appliedNext({ held, halts }: { held: boolean; halts: boolean }, auto: boolean | null, name: string): string {
+  if (!held && halts) return `Press Try again on ${name}'s page.`;
   // Not known yet whether the background drain is on: no promise.
-  if (auto === null) return changed ? UPDATE : drainUnknownNext(name);
-  if (changed) return auto ? "Update the add-on; Syndra then applies it by itself." : UPDATE_THEN_SEND;
+  if (auto === null) return held ? UPDATE : drainUnknownNext(name);
+  if (held) return auto ? "Update the add-on; Syndra then applies it by itself." : UPDATE_THEN_SEND;
   return auto ? NOTHING_TO_DO : SEND_IT;
 }
 
@@ -83,7 +88,7 @@ export function RevokeDialog({
   const revoke = useRevokeTargetAccess(target, subjectId);
   const auto = useAutoRetry();
   const health = useTargetHealth(target);
-  const changed = checkOf((health.data && dataOf(health.data.addon))?.version_check).held;
+  const check = checkOf((health.data && dataOf(health.data.addon))?.version_check);
   const touch = useIsTouch();
   const [reason, setReason] = useState("");
   const [reviewDate, setReviewDate] = useState("");
@@ -115,7 +120,7 @@ export function RevokeDialog({
               kind: "queued",
               sendsItself: auto !== false,
               message: result.detail,
-              next: result.rotated ? appliedNext(changed, auto, name) : rotationNext(result.rotation),
+              next: result.rotated ? appliedNext(check, auto, name) : rotationNext(result.rotation),
             }}
           />
         </div>

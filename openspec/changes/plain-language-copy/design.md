@@ -1095,7 +1095,8 @@ The busy step names the system or says nothing of it: with no name it is the ste
 | The system page, the version check `unchanged` | Nothing. No notice, no word and no dot, on any version. In Advanced, the row Functions Syndra uses with its count, {t}, and its button; no word and no dot beside them. |
 | The notice, nobody waiting: title | {product} {version} changed {m} functions Syndra uses. (One: {product} {version} changed a function Syndra uses.) |
 | The same: body | Changes that need them wait unsent. Everything else works. (One: Changes that need it wait unsent.) |
-| "Everything else works.", its condition | Said only when the report names at least one changed or missing function ({m} > 0): the hold is per change, so with none named there is nothing to say it of. |
+| "Everything else works.", its condition | Said only when the report names at least one changed or missing function ({m} > 0): the hold is per change, so with none named there is nothing to say it of. Never said while anything stands stopped (slice 9j): then not everything else works. |
+| {m}, while a function is also stopped (slice 9j) | Counts only the functions changed or missing that nothing stopped. One both changed and stopped is said by the stopped notice alone, one notice per function (owner, 28 Dec 2026); with no other, this notice is not drawn and the stopped notice says the people. |
 | The same: next | Update the add-on. What waited is then sent, or waits for you in Pending changes. |
 | The notice, revocations waiting: title | {k} people whose access was revoked still have it on {system}. (One: 1 person whose access was revoked still has it on {system}.) |
 | The same: body | {product} {version} changed {m} functions Syndra uses, so their revocations wait unsent. They are listed under Unfinished revocations. Everything else works. (One person: so that revocation waits unsent. It is listed under Unfinished revocations.) |
@@ -1109,7 +1110,7 @@ The busy step names the system or says nothing of it: with no name it is the ste
 | Beside it, refused or failed | Section 13's rows, unchanged: the cooldown line, or **Not read** and the failure's own sentence. |
 | The seat, after Read again found nothing held: word, sentence, step | Checked fine · {product} {version} answers every function Syndra uses the way its add-on expects. · Syndra sends what waited on its own, except any change that waits for you in Pending changes. |
 | The same: step, the drain off | What waited is in Pending changes: press Send to send it. |
-| The same: step, not known yet whether the drain is on | What waited is in Pending changes. Open it to see what still waits. |
+| The same: step, not known yet whether the drain is on, or while a stopped record stands (slice 9j: what waited may still wait on it, so nothing is promised) | What waited is in Pending changes. Open it to see what still waits. |
 | The reach card, `unread`: label, then sentence | Still checking {product} · Syndra's add-on hasn't finished checking {product} yet. Changes wait, and it checks again by itself. Nothing for you to do. |
 | The same, once the send has halted (30 minutes): label, then sentence | Syndra's add-on can't check {product} · It has been trying since {time}, and no change was sent. Read the add-on's log. |
 | The reach card's own sentence while held or `unread` | Nothing: the word, the pips and the faint line only. Never "Accepting changes." |
@@ -1152,13 +1153,15 @@ Settled 28 Dec 2026, by the owner, from the 9j board (`design_handoff_syndra/ver
 | The same: body | It accepted each change twice and didn't make it. Syndra has stopped sending those changes for these accounts only. Everyone else's changes go out. |
 | The same: next | Check each account in {product}, then press its Try again. |
 | Any of these, when a stopped function's shape changed too: next | Update the add-on, then press Try again. (Several records: then press its Try again.) (Owner, 28 Dec 2026.) |
+| A function stopped whose shape changed too: the body ends | {product} {version} changed that function too. (Owner, 28 Dec 2026: one notice per function, so 9h's notice does not count it.) |
 | The notice, one account or several, revocations waiting: title (9h's line, unchanged), then body | {k} people whose access was revoked still have it on {system}. · The notice's own title and body for the accounts, then: Their revocations are listed under Unfinished revocations. (Owner, 28 Dec 2026: the people lead whatever kind of record stands.) |
 | Under it, one line per record: the function's own first, then each account's A to Z | {account}, then the add-on's reason as written, in mono. Never an id. |
 | Each record's control | **Try again** |
 | The question, a function stopped | Send one change to see if it works now? Syndra sends one waiting change and nothing else. |
 | The question, one account | Send {account}'s change to see if it takes now? Syndra sends that one change and nothing else. |
 | Its two buttons; the second while it runs | Not now · **Send one change** · Sending |
-| Under Send, off while another record's change is sending | Another change is sending. Wait for its answer. |
+| Under Send, off while another record's change is sending | Syndra sends one change at a time. This one can go when the other answers. |
+| Under Try again, off on a function whose shape changed (the add-on refuses it) | Update the add-on first; then Try again works. |
 | After Try again, it took: word, sentence, step | **Works again** · {product} made the change this time. Syndra uses that function again and is sending what waited. · Nothing for you to do. |
 | The same, an account's own | **Works again** · {product} made {account}'s change this time. Syndra sends their changes as usual again. · Nothing for you to do. |
 | After Try again, it took for another account | **It took for another account** · Syndra is sending what waited. {account}'s account is the one that still doesn't take the change. · Check that account in {product}, then press Try again. |
@@ -1172,12 +1175,14 @@ Settled 28 Dec 2026, by the owner, from the 9j board (`design_handoff_syndra/ver
 | After Try again, any other ending (refused, a stale plan, in doubt, not confirmed) | **Not confirmed** · Syndra sent one change and couldn't confirm it took, so nothing was proved and that function is still stopped. · Press Try again. |
 | The same, an account's own | **Not confirmed** · Syndra sent {account}'s change and couldn't confirm it took, so nothing was proved and their changes stay stopped. · Press Try again. |
 | After Try again, TrueNAS changed version (`unproved` with `version_changed`; either record) | **Not confirmed** · Syndra couldn't confirm the change took, and {product} changed version meanwhile. · Where things stand now is shown on this page. |
-| Try again refused (409 `RETRY_REFUSED`), the read after it shows another record or another time in the pressed one's place, above the records | **Nothing was sent** · What Syndra stopped changed since this page was read; it's shown below as it is now. |
+| Try again refused (409 `RETRY_REFUSED`), the read after it shows another record or another time in the pressed one's place, above the records | **Nothing was sent** · Something changed on {system} after this page loaded; it's shown below as it is now. |
 | Try again refused, nothing is stopped any more (the read after it), in the seat | **Nothing is stopped now** · Nothing for you to do. |
+| The same words, in the seat, when a later read empties the records under an answer said beside or above them (it takes focus, as the button it was on went with them) | **Nothing is stopped now** · Nothing for you to do. |
 | Try again refused, the read after it shows the pressed record as it was (the add-on refused), above the records | **Nothing was sent** · The add-on has nothing stopped for this account. · Nothing for you to do. (A function's own record: for this function.) |
-| Try again refused, the read after it did not answer, above the records | **Nothing was sent** · What Syndra stopped changed since this page was read. · This page shows it once {system} answers. |
+| Try again refused, the read after it did not answer (or failed, leaving the read from before the press), above the records | **Nothing was sent** · Something changed on {system} after this page loaded, and it isn't answering right now. · This page updates when it does. |
 | Try again not done otherwise, beside the record: as every write says the error (`outcomeFromError`, with its countdown, its detail and the reference to quote under it) | **Nothing was sent** · the error's sentence · its step. A write that may have gone through (a lost reply, a fault after the send): **Not confirmed**, since the one change may have gone. Syndra's own fault before the send (500 `RETRY_FAILED`) and 503 `NOTHING_SENT` sent nothing. The system cannot do it now (409 `OPERATION_UNAVAILABLE`): That system cannot do this right now. · Try again in a minute. If it keeps failing, ask makerspace staff. |
 | The list, a stopped function: verdict, then each record | Stopped · {account}'s account, {when}, then the add-on's reason as written, in mono |
+| The list, a function both stopped and changed: verdict | Stopped, changed · Stopped, missing |
 | The list, a function stopped for an account only | Checked fine · Not for {account}, since {when}, then the add-on's reason as written, in mono |
 | The list, a stopped function that holds work (the board's "Held because of it", in this section's word) | Stopped because of it: {the operations' labels as What it can do says them, A to Z}. |
 | The list, a stopped function that waiting changes need: its own line, last | {n} changes wait on it. Never drawn for none. (One: 1 change waits on it.) |

@@ -35,8 +35,6 @@ interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
    * disabled controls"). For a control that turns itself off under the hand that pressed it.
    */
   keepFocus?: boolean;
-  /** While pending, the label itself says the work ("Sending"), so the breathing dot is left off. */
-  labelSaysPending?: boolean;
 }
 
 /**
@@ -115,7 +113,6 @@ export function Button({
   reason,
   disabled,
   keepFocus = false,
-  labelSaysPending = false,
   onClick,
   className = "",
   type = "button",
@@ -145,7 +142,7 @@ export function Button({
       {/* A dot on the product's one licensed loop, not a spinner: `breathe` already means "this is still
           happening" everywhere else (A-08). Seated in the button's own left padding, out of the flow, so
           the label sits where it sat before the dot came. */}
-      {isPending && !labelSaysPending && (
+      {isPending && (
         <span aria-hidden className="breathe absolute left-1 top-1/2 -mt-1 h-2 w-2 flex-none rounded-pill bg-current" />
       )}
       {children}

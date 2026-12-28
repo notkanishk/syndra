@@ -81,6 +81,8 @@ vi.mock("@/lib/queries/useTargets", async () => {
     useResolveLogFinding: inert,
   };
 });
+const auto = vi.hoisted(() => ({ on: null as boolean | null }));
+vi.mock("@/lib/queries/useIndicators", async (orig) => ({ ...(await orig<typeof import("@/lib/queries/useIndicators")>()), useAutoRetry: () => auto.on }));
 vi.mock("@/components/targets/MergeFindings", () => ({ MergeFindings: () => null }));
 vi.mock("@/components/targets/DormantAccounts", () => ({ DormantAccounts: () => null }));
 vi.mock("@/components/targets/PeopleOnTarget", () => ({ PeopleOnTarget: () => null }));
@@ -303,6 +305,21 @@ describe("Read again", () => {
     expect(screen.getByText("Checked fine")).toBeTruthy();
     expect(screen.getByText(/^(Syndra sends what waited on its own, except any change that waits for you in Pending changes|What waited is in Pending changes)/)).toBeTruthy();
     await waitFor(() => expect(outcome.closest("[tabindex='-1']")).toBe(document.activeElement));
+  });
+
+  it("promises nothing of what waited while a stopped record stands (9j): its step only points at Pending changes", async () => {
+    state.health = held();
+    const rest = atRest();
+    const own = { subject: "289471021834760197", detail: "user.update: asked locked: true, read locked: false", narrowed: false, seen_at: "2026-12-27T08:35:12Z" };
+    state.next = { ...rest, version_check: { ...rest.version_check!, version: "TrueNAS-26.04.0", functions: rest.version_check!.functions!.map((f) => (f.name === "user.update" ? { ...f, observed: [own] } : f)) } };
+    // The drain on: without the record this would promise Syndra sends what waited.
+    auto.on = true;
+    renderTarget();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Read again" })));
+    await screen.findByText("TrueNAS 26.04.0 answers every function Syndra uses the way its add-on expects.");
+    auto.on = null;
+    expect(screen.getByText("What waited is in Pending changes. Open it to see what still waits.")).toBeTruthy();
+    expect(screen.queryByText(/Syndra sends what waited on its own|press Send to send it/)).toBeNull();
   });
 
   it("never shows the outcome to a visit that found nothing held by itself", () => {

@@ -40,6 +40,7 @@ const peopleLead = (k: number | undefined, system: string) =>
  * functions is sent. With no function named there is nothing to say it of, so it is not said.
  */
 const ELSE_WORKS = "Everything else works.";
+const elseWorks = (changed: number, stopped: boolean) => (changed > 0 && !stopped ? ` ${ELSE_WORKS}` : "");
 
 export interface VersionFacts {
   system: string;
@@ -50,13 +51,15 @@ export interface VersionFacts {
   changed?: number;
   /** `waiting_removals`: absent is unknown, never 0. */
   people?: number;
+  /** Something stands stopped (9j): then not everything else works, so it is not said. */
+  stopped?: boolean;
 }
 
 /**
  * The notice: a person who still has access leads (danger), otherwise what changed (warn). Its next
  * step names who sends next, as the background drain decides (`useAutoRetry`; null is not known yet).
  */
-export function versionNotice({ system, product, version, changed = 0, people, auto }: VersionFacts & { auto: AutoRetry }): {
+export function versionNotice({ system, product, version, changed = 0, people, stopped = false, auto }: VersionFacts & { auto: AutoRetry }): {
   tone: "danger" | "warn";
   title: string;
   body: string;
@@ -72,14 +75,14 @@ export function versionNotice({ system, product, version, changed = 0, people, a
           : `Their revocations wait unsent until ${system}'s add-on is updated. They are listed under Unfinished revocations.`
         : `${changedSentence(product, version, changed).slice(0, -1)}, so ${
             one ? "that revocation waits unsent. It is listed" : "their revocations wait unsent. They are listed"
-          } under Unfinished revocations.${changed > 0 ? ` ${ELSE_WORKS}` : ""}`;
+          } under Unfinished revocations.${elseWorks(changed, stopped)}`;
     const next = auto === null ? UPDATE : auto ? `${UPDATE} Syndra then sends their revocations by itself.` : UPDATE_THEN_SEND;
     return { tone: "danger", title: lead, body, next };
   }
   return {
     tone: "warn",
     title: changedSentence(product ?? system, version, changed),
-    body: `Changes that need ${changed === 1 ? "it" : "them"} wait unsent.${changed > 0 ? ` ${ELSE_WORKS}` : ""}`,
+    body: `Changes that need ${changed === 1 ? "it" : "them"} wait unsent.${elseWorks(changed, stopped)}`,
     next: UPDATE_THEN_WAITED,
   };
 }
@@ -97,16 +100,18 @@ export const stillHeld = (product: string, m: number) =>
 /**
  * Read again re-reads the report and recounts (9h-a); it sends nothing. What waited goes at its own next
  * try, by the background drain when it is on, except a change that waits for staff (`role_waits`, `manual`);
- * with the drain off every change is the reader's to send.
+ * with the drain off every change is the reader's to send. While a stopped record stands (9j) what waited
+ * may still wait on it, so nothing is promised: the step that only points at what still waits.
  */
-export const clearedOutcome = (product: string, version: string | undefined, auto: AutoRetry) => ({
+export const clearedOutcome = (product: string, version: string | undefined, auto: AutoRetry, stands: boolean) => ({
   word: "Checked fine",
   message: `${named(product, version)} answers every function Syndra uses the way its add-on expects.`,
-  next: auto
-    ? "Syndra sends what waited on its own, except any change that waits for you in Pending changes."
-    : auto === false
-      ? "What waited is in Pending changes: press Send to send it."
-      : "What waited is in Pending changes. Open it to see what still waits.",
+  next:
+    auto && !stands
+      ? "Syndra sends what waited on its own, except any change that waits for you in Pending changes."
+      : auto === false && !stands
+        ? "What waited is in Pending changes: press Send to send it."
+        : "What waited is in Pending changes. Open it to see what still waits.",
 });
 
 /** The reach card while the add-on has not finished its check, and once the send has halted on it. */
@@ -136,9 +141,13 @@ export const TRY_AGAIN = "Try again";
 export const NOT_NOW = "Not now";
 export const SEND_ONE = "Send one change";
 export const SENDING = "Sending";
-/** Under a Send that is off while another record's change is sending: one send at a time. */
-export const ANOTHER_SENDING = "Another change is sending. Wait for its answer.";
+/** Under a Send that is off while another record's change is sending: one send at a time (owner, 28 Dec 2026). */
+export const ANOTHER_SENDING = "Syndra sends one change at a time. This one can go when the other answers.";
+/** Under a Try again that is off because its function's shape changed: the add-on refuses it (owner, 28 Dec 2026). */
+export const UPDATE_FIRST = "Update the add-on first; then Try again works.";
 export const STOPPED = "Stopped";
+/** The list's verdict for a stopped function; one whose shape changed too says both: "Stopped, changed". */
+export const stoppedVerdict = (changed?: string) => (changed ? `${STOPPED}, ${changed.toLowerCase()}` : STOPPED);
 
 /** One stored record, as the words need it. `changed`: its function's shape changed too (9h's verdict). */
 export interface StoppedRecord {
@@ -148,19 +157,21 @@ export interface StoppedRecord {
 }
 
 /**
- * What is stopped, without the people: the function's own record leads; else one account, else a count. A
- * stopped function whose shape changed too says to update the add-on first (owner, 28 Dec 2026).
+ * What is stopped, without the people: the function's own record leads; else one account, else a count. The
+ * step says to update the add-on first only where the records it speaks of are on a function whose shape
+ * changed too (owner, 28 Dec 2026); the function's own record, stopped and changed, says that change too.
  */
-function stoppedWords(records: StoppedRecord[], product: string) {
+function stoppedWords(records: StoppedRecord[], product: string, version?: string) {
   const own = records.find((r) => !r.narrowed);
   const press = records.length > 1 ? "then press its Try again." : "then press Try again.";
-  const update = records.some((r) => r.changed) ? `Update the add-on, ${press}` : undefined;
+  const update = (changed: boolean) => (changed ? `Update the add-on, ${press}` : undefined);
   if (own)
     return {
       own: true,
       title: `${product} accepted a change twice and didn't make it.`,
       body: "Syndra has stopped using that function, so it can't repeat this. Changes that need it wait unsent.",
-      next: update ?? `Check ${personOr(own.name)}'s account in ${product}, ${press}`,
+      too: own.changed ? ` ${named(product, version)} changed that function too.` : "",
+      next: update(Boolean(own.changed)) ?? `Check ${personOr(own.name)}'s account in ${product}, ${press}`,
     };
   if (records.length === 1) {
     const who = personOr(records[0].name);
@@ -168,38 +179,42 @@ function stoppedWords(records: StoppedRecord[], product: string) {
       own: false,
       title: `${product} isn't making a change for ${who}.`,
       body: `It accepted the change twice and didn't make it. Syndra has stopped sending that change for ${who} only. Everyone else's changes go out.`,
-      next: update ?? `Check that account in ${product}, ${press}`,
+      too: "",
+      next: update(Boolean(records[0].changed)) ?? `Check that account in ${product}, ${press}`,
     };
   }
   return {
     own: false,
     title: `${product} isn't making a change for ${records.length} accounts.`,
     body: "It accepted each change twice and didn't make it. Syndra has stopped sending those changes for these accounts only. Everyone else's changes go out.",
-    next: update ?? `Check each account in ${product}, ${press}`,
+    too: "",
+    next: update(records.every((r) => r.changed)) ?? `Check each account in ${product}, ${press}`,
   };
 }
+
+type StoppedFacts = { records: StoppedRecord[]; product: string; version?: string; system: string; people?: number };
 
 /**
  * The notice: while someone whose access was revoked still has it, that leads, in danger, whatever kind
  * of record stands (owner, 28 Dec 2026); otherwise what is stopped leads, in warn.
  */
-export function stoppedNotice({ records, product, system, people }: { records: StoppedRecord[]; product: string; system: string; people?: number }) {
-  const w = stoppedWords(records, product);
+export function stoppedNotice({ records, product, version, system, people }: StoppedFacts) {
+  const w = stoppedWords(records, product, version);
   const lead = peopleLead(people, system);
-  if (!lead) return { tone: "warn" as const, title: w.title, body: w.body, next: w.next };
+  if (!lead) return { tone: "warn" as const, title: w.title, body: `${w.body}${w.too}`, next: w.next };
   return {
     tone: "danger" as const,
     title: lead,
     body: w.own
-      ? `${product} accepted a change twice and didn't make it. Syndra has stopped using that function so it can't repeat this, and their revocations wait unsent. They are listed under Unfinished revocations.`
+      ? `${product} accepted a change twice and didn't make it. Syndra has stopped using that function so it can't repeat this, and their revocations wait unsent. They are listed under Unfinished revocations.${w.too}`
       : `${w.title} ${w.body} Their revocations are listed under Unfinished revocations.`,
     next: w.next,
   };
 }
 
 /** The functions dialog's lede for what is stopped: the people's line when it leads, the title (an open dialog covers the notice), then its step. */
-export function stoppedLede({ records, product, system, people }: { records: StoppedRecord[]; product: string; system: string; people?: number }) {
-  const w = stoppedWords(records, product);
+export function stoppedLede({ records, product, version, system, people }: StoppedFacts) {
+  const w = stoppedWords(records, product, version);
   return [peopleLead(people, system), w.title, w.next].filter(Boolean).join(" ");
 }
 
@@ -293,11 +308,11 @@ export function retryRefused(shown: "addon" | "changed" | "none" | "unread", nar
     case "addon":
       return { word: "Nothing was sent", text: `The add-on has nothing stopped for this ${narrowed ? "account" : "function"}.`, step: NOTHING_TO_DO };
     case "changed":
-      return { word: "Nothing was sent", text: "What Syndra stopped changed since this page was read; it's shown below as it is now.", step: "" };
+      return { word: "Nothing was sent", text: `Something changed on ${system} after this page loaded; it's shown below as it is now.`, step: "" };
     case "none":
       return { word: "Nothing is stopped now", text: "", step: NOTHING_TO_DO };
     case "unread":
-      return { word: "Nothing was sent", text: "What Syndra stopped changed since this page was read.", step: `This page shows it once ${system} answers.` };
+      return { word: "Nothing was sent", text: `Something changed on ${system} after this page loaded, and it isn't answering right now.`, step: "This page updates when it does." };
   }
 }
 

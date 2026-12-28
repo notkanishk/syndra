@@ -18,12 +18,13 @@ const state: {
   held: Array<Record<string, unknown>>;
   result: RevocationResult | null;
   versionCheck: string;
+  functions?: unknown[];
 } = { revoked: [], held: [], result: null, versionCheck: "unchanged" };
 
 vi.mock("@/lib/queries/useTargets", async (orig) => ({
   ...(await orig<typeof import("@/lib/queries/useTargets")>()),
   useTargetHealth: () => ({
-    data: { addon: { state: "now", data: { version_check: { state: state.versionCheck } }, takenAt: new Date().toISOString() } },
+    data: { addon: { state: "now", data: { version_check: { state: state.versionCheck, functions: state.functions } }, takenAt: new Date().toISOString() } },
   }),
 }));
 
@@ -180,6 +181,21 @@ describe("revoking access on a target", () => {
     renderRevoke(auto);
     confirm();
     expect(screen.getByText(step, { exact: false })).toBeInTheDocument();
+  });
+
+  // 9j: the add-on halts on a function it stopped, the check itself unchanged. The step is Try again, for
+  // the reply says the revocation waits for it; with the check held too, the update comes first.
+  it.each([
+    ["unchanged", "Press Try again on TrueNAS's page."],
+    ["changed", "Update the add-on; Syndra then applies it by itself."],
+  ])("ends on Try again while a function is stopped, the version check %s", (versionCheck, step) => {
+    state.versionCheck = versionCheck;
+    state.functions = [{ name: "user.update", effect: "write", verdict: versionCheck, observed: [{ subject: "s1", detail: "user.update: asked locked: true, read locked: false", narrowed: false, seen_at: "2026-12-27T08:35:12Z" }] }];
+    state.result = recorded({});
+    renderRevoke(true);
+    confirm();
+    expect(screen.getByText(step)).toBeInTheDocument();
+    state.functions = undefined;
   });
 
   // The credential half that did not land is named with its own next step, never as a failed revocation.
