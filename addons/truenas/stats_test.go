@@ -1051,10 +1051,12 @@ func TestLiveAndCollectedStorageAreOneNumber(t *testing.T) {
 			t.Errorf("%s's home: collected %d, /homes %d", subject, got, homeLive)
 		}
 	}
-	// The limit stays the share's own dataset's, and a home's the parent's.
+	// The limit stays the share's own dataset's, and a home's is the one on
+	// the dataset holding its files: Rey's home is a dataset of its own, with
+	// a limit set there by hand (tasks 6.10d), never home_dir's.
 	for _, h := range homes.Homes {
-		if h.Subject == "sub-rey" && h.QuotaBytes != 0 {
-			t.Errorf("Rey's home limit %d, want home_dir's (none): the write sets the parent's", h.QuotaBytes)
+		if h.Subject == "sub-rey" && h.QuotaBytes != 5000 {
+			t.Errorf("Rey's home limit %d, want its own dataset's (5000)", h.QuotaBytes)
 		}
 	}
 }
@@ -1245,7 +1247,7 @@ func TestALockedNestedDatasetIsNeverZero(t *testing.T) {
 // counted, /homes is whole, nobody else's card is partial, everyone else's
 // home series has its day, and only the total is partial, its gap saying
 // where the locked folder is without naming its account. Locked by its own
-// dataset or by its parent's (homeDatasets, one rule for the card, /homes
+// dataset or by its parent's (homeAt, one rule for the card, /homes
 // and the collector).
 func TestALockedHomeAffectsOnlyThatHome(t *testing.T) {
 	for _, locked := range []string{"tank/main/home_dir/rey_mysterio", "tank/main/home_dir"} {

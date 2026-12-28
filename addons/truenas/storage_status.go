@@ -265,7 +265,7 @@ func (c memberCount) meters() ([]Meter, error) {
 // only the place that is that dataset says locked.
 func (c memberCount) place(p Place) (*PlaceUsage, string) {
 	if p.Home {
-		u, locked := homeUsage(c.mounts, p.Path, c.uid, c.table)
+		u, locked := homeUsage(c.shares, c.mounts, p.Path, c.uid, c.table)
 		if locked {
 			return nil, notCountedLocked
 		}
@@ -284,44 +284,40 @@ func (c memberCount) place(p Place) (*PlaceUsage, string) {
 	return &PlaceUsage{UsedBytes: u.ByUID[c.uid], QuotaBytes: u.Top[c.uid].QuotaBytes}, ""
 }
 
-// homeUsage is what uid holds in the home folder at home, as /homes and the
-// member's card read it: the bytes in the home's own dataset, the limit a
-// user quota on the dataset holding its parent (homeDatasets). nil when
-// either cannot be read, and locked when a locked dataset is why: never 0.
-func homeUsage(m datasetMap, home string, uid int64, table func(string) map[int64]PlaceUsage) (u *PlaceUsage, locked bool) {
-	own, parent, locked := homeDatasets(m, home)
+// homeUsage is what uid holds in the home folder at home, as /homes, the
+// member's card and /subjects (homeLimits) read it: its row in the quota table
+// of the dataset holding its files (homeAt), the bytes saved there and the
+// limit that applies to it. nil when that cannot be read, and locked when a
+// locked dataset is why: never 0.
+func homeUsage(shares []smbShare, m datasetMap, home string, uid int64, table func(string) map[int64]PlaceUsage) (u *PlaceUsage, locked bool) {
+	dataset, _, _, locked := homeAt(shares, m, home)
 	if locked {
 		return nil, true
 	}
-	if own == "" || parent == "" {
+	if dataset == "" {
 		return nil, false
 	}
-	used, limits := table(own), table(parent)
-	if used == nil || limits == nil {
+	t := table(dataset)
+	if t == nil {
 		return nil, false
 	}
-	return &PlaceUsage{UsedBytes: used[uid].UsedBytes, QuotaBytes: limits[uid].QuotaBytes}, false
+	row := t[uid] // no row: nothing saved, no limit
+	return &row, false
 }
 
-// homeDatasets is where a home folder is read, the one rule the card, /homes
-// and storage.home_bytes share: its bytes in its own dataset (datasetAt: a
-// home that is a dataset of its own holds them there, not in the parent), its
-// limit on the dataset holding its parent, where convergeQuota writes it; and
-// locked when either is, since then its files cannot be read.
-func homeDatasets(m datasetMap, home string) (own, parent string, locked bool) {
-	own, parent = datasetAt(m, home), datasetOf(path.Dir(home))
-	return own, parent, m.locked[own] || m.locked[parent]
-}
-
-// datasetOf turns a share's mountpoint into the dataset name the quota call
-// wants: `/mnt/pool0/main` -> `pool0/main`.
-//
-// Anything not under /mnt is not a dataset path, and returning "" for it is how
-// a share on something else is skipped rather than guessed at.
-func datasetOf(path string) string {
-	const prefix = "/mnt/"
-	if !strings.HasPrefix(path, prefix) {
-		return ""
-	}
-	return strings.Trim(strings.TrimPrefix(path, prefix), "/")
+// homeAt is where a home folder is, the one rule every reader (the card,
+// /homes, /subjects, storage.home_bytes) and the writer (quotaOwed) share:
+// dataset holds its files, the home's own when it is a dataset of its own
+// (own: made by hand), else the one holding its parent; a user quota there is
+// the limit that applies to it, whoever set it (tasks 6.10d). inPlace is
+// whether its parent is a home place (homePlaceAt), the only homes whose
+// limit is written. locked when its dataset, or the one around it, is: then
+// its files cannot be read.
+func homeAt(shares []smbShare, m datasetMap, home string) (dataset string, own, inPlace, locked bool) {
+	home = path.Clean(home)
+	dir := path.Dir(home)
+	dataset = datasetAt(m, home)
+	own = m.at[home] != ""
+	inPlace = homePlaceAt(shares, m, dir)
+	return dataset, own, inPlace, m.locked[dataset] || m.locked[datasetAt(m, dir)]
 }

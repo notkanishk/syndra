@@ -15,18 +15,19 @@ import (
 // could call. One needing a function that is not unchanged sends nothing and
 // names the ones it needs; every other apply is sent.
 
-// reachReads are the reads behind where home folders may go and their limits
-// (homePlaces, homeLimits: reach, enabledShares, userQuotas).
+// reachReads are the reads behind where home folders may go (homePlaces:
+// reach).
 var reachReads = []string{"group.query", "sharing.smb.query", "pool.dataset.query", "filesystem.getacl", "filesystem.listdir"}
 
-// homeLimitReads are the reads behind a home folder's limit as read back
-// (homeLimits): optional in an apply, whose observed leaves the limit out,
+// homeLimitReads are the reads behind a home folder's limit (homeLimits and
+// quotaOwed: the shares and datasets, for where the home is, homeAt, and the
+// quota table): optional in an apply's observed, which leaves the limit out,
 // unknown, when they are not read.
-var homeLimitReads = []string{"sharing.smb.query", "pool.dataset.get_quota"}
+var homeLimitReads = []string{"sharing.smb.query", "pool.dataset.query", "pool.dataset.get_quota"}
 
 // limitFunctions are what setting a home folder's limit calls (convergeQuota):
-// where homes may go, the limit as held, and the write.
-var limitFunctions = append(slices.Clone(reachReads), "pool.dataset.get_quota", "pool.dataset.set_quota")
+// the limit as held, read as homeLimits reads it, and the write.
+var limitFunctions = append(slices.Clone(homeLimitReads), "pool.dataset.set_quota")
 
 // applyFunctions is every TrueNAS function an apply may call, its reads and
 // read-back included, from what it will do: the same decisions that drive its
