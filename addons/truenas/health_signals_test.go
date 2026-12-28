@@ -203,7 +203,7 @@ func TestHealthServesTheVersionCheck(t *testing.T) {
 		case "unread":
 			s.nas.report = nil
 		case "changed":
-			s.nas.report = compat.Check(baselines, deps, edited(t, "user.update", false))
+			s.nas.report = compat.Check(baselines, deps, edited(t, "user.update", false), nil)
 		}
 		var h Health
 		decodeHealth(t, s, &h)

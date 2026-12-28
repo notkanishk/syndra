@@ -281,6 +281,7 @@ func TestWhatTheAddOnSendsMatchesTheContract(t *testing.T) {
 				{ID: "account.adopt", Scope: "admin", Confirm: true, Available: true},
 				{ID: "storage.status", Scope: "member", Available: true},
 				{ID: "account.release", Scope: "admin", Confirm: true, Available: true},
+				{ID: "function.retry", Scope: "admin", Confirm: true, Available: true},
 				{ID: "account.purge", Scope: "admin", Confirm: true, SecretParams: []string{"elevated_key"},
 					UnavailableReason: "This TrueNAS release lacks the method the operation needs."},
 				{ID: "activity.get", Scope: "admin", Available: true},

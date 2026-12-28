@@ -945,9 +945,10 @@ the held row's, whole.
 - **The report is re-run at once.** Storing, rewriting, narrowing or
   deleting a record re-runs `Check` with the records as they now stand, in
   the same `s.mutate` that writes the record, so no `health` answer between
-  the two shows a function's records and holds out of step.
-  `version_check.checked_at` moves to that moment: the report changed,
-  though no schema was read.
+  the two shows a function's records and holds out of step. The verdict
+  stays the schema's own (owner, 28 Dec 2026, "Split them"): a record stops
+  the function, never changes its `verdict` or the `state`. `version_check.checked_at`
+  does not move: it dates the report's schemas, and none was read.
 - **The note says what to do.** While a function's own record stands,
   `version_check.note` names the add-on as the actor and ends on checking
   the account and Try again, never on "Update the add-on", which a
@@ -1126,8 +1127,14 @@ row stays queued; the next pass sends it, the account still plans as
 to see if it works now (Try again).", on Pending changes.
 
 Deleting, narrowing or rewriting a record re-runs the verdict in the same
-`mutate` and moves `version_check.checked_at` (§12.2). Arming or spending a
-trial does neither: the report is the same.
+`mutate` (§12.2), and leaves `version_check.checked_at`, which dates the
+schemas. Arming or spending a trial re-runs nothing: the report is the same.
+A second mismatch whose record cannot be stored answers 500 `APPLY_FAILED`,
+never `blocked` on a record that is not there, in one sentence whatever the
+cause (owner, 28 Dec 2026): the change went out twice, so neither "did not
+send it" nor the store's words are true. The mismatch and the cause go to
+its log. A trial that took still answers `applied` when its record cannot
+be deleted or narrowed: the record stays, failing closed.
 
 - **A fault that is one account's own.** A narrowed record means the
   function works and not for that account. Its writes through the function

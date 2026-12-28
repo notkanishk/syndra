@@ -154,7 +154,7 @@ func TestHealthDistinguishesAnOpenCircuitFromAnOutage(t *testing.T) {
 // a missing audit.query withdraws activity.get, and nothing else.
 func TestAMissingFunctionWithdrawsItsOperationWithAReason(t *testing.T) {
 	s, _ := applyServer(t, `[]`)
-	s.nas.report = compat.Check(baselines, deps, edited(t, "audit.query", true))
+	s.nas.report = compat.Check(baselines, deps, edited(t, "audit.query", true), nil)
 
 	byID := map[string]Operation{}
 	for _, op := range operationSet(s) {
@@ -190,7 +190,7 @@ func TestAnUnreadReportWithdrawsNothing(t *testing.T) {
 func TestAChangedFunctionHoldsItsWritesAndLeavesReadsDeclared(t *testing.T) {
 	s, _ := applyServer(t, `[]`)
 	s.nas.version = "TrueNAS-27.04.0"
-	s.nas.report = compat.Check(baselines, deps, edited(t, "user.update", false))
+	s.nas.report = compat.Check(baselines, deps, edited(t, "user.update", false), nil)
 	for _, op := range operationSet(s) {
 		usesIt := slices.Contains(methodsFor(op.ID), "user.update")
 		if op.Available == usesIt {
@@ -200,7 +200,7 @@ func TestAChangedFunctionHoldsItsWritesAndLeavesReadsDeclared(t *testing.T) {
 			t.Errorf("%s: the reason must name the function: %q", op.ID, op.UnavailableReason)
 		}
 	}
-	s.nas.report = compat.Check(baselines, deps, edited(t, "user.query", false))
+	s.nas.report = compat.Check(baselines, deps, edited(t, "user.query", false), nil)
 	for _, op := range operationSet(s) {
 		if readOperation(op.ID) && !op.Available {
 			t.Errorf("%s: a read through a changed function stays declared, got %q", op.ID, op.UnavailableReason)

@@ -1,0 +1,174 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// callsTo is how many times m called method.
+func callsTo(m *mutatingRPC, method string) int {
+	n := 0
+	for _, c := range m.fakeRPC.calls {
+		if c == method {
+			n++
+		}
+	}
+	return n
+}
+
+// Where homes are (the shares and the datasets) is read once per plan, not
+// once per account: a plan of three limits reads it once, and each account's
+// own limit once (tasks 6.10d, P2-1).
+func TestAPlanReadsWhereHomesAreOnce(t *testing.T) {
+	s, m := homeServer(t, `[
+		{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],"home":"`+homePlace+`/charlotte"},
+		{"username":"becky_lynch","id":12,"uid":3002,"locked":false,"smb":true,"groups":[42],"home":"`+homePlace+`/becky_lynch"},
+		{"username":"rhea_ripley","id":13,"uid":3003,"locked":false,"smb":true,"groups":[42],"home":"`+homePlace+`/rhea_ripley"}]`,
+		map[string]string{"pool.dataset.get_quota": `[]`}, nil)
+	for _, b := range []Binding{{SubjectID: "sub-2", Username: "becky_lynch", UID: 3002}, {SubjectID: "sub-3", Username: "rhea_ripley", UID: 3003}} {
+		b.UIDKind = uidKindAccount
+		if err := s.store.PutBinding(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.fakeRPC.calls = nil
+	rr := httptest.NewRecorder()
+	planInto(t, s, rr, `{"subjects":[
+		{"subject":"sub-1","email":"charlotte@example.edu","desired":`+wants50GiB+`},
+		{"subject":"sub-2","email":"becky@example.edu","desired":`+wants50GiB+`},
+		{"subject":"sub-3","email":"rhea@example.edu","desired":`+wants50GiB+`}]}`)
+	var plan PlanResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &plan); err != nil || len(plan.Outcomes) != 3 {
+		t.Fatalf("want three outcomes, got %s", rr.Body.String())
+	}
+	for _, o := range plan.Outcomes {
+		if o.Detail != "Home folder limit set to 50 GiB." {
+			t.Errorf("%s: want its limit planned, got %q", o.Subject, o.Detail)
+		}
+	}
+	for method, want := range map[string]int{"sharing.smb.query": 1, "pool.dataset.query": 1, "pool.dataset.get_quota": 3} {
+		if got := callsTo(m, method); got != want {
+			t.Errorf("%s called %d times, want %d: %v", method, got, want, m.fakeRPC.calls)
+		}
+	}
+}
+
+// An apply reads where the home is once, for the limit it sets and the limit
+// it reports back alike.
+func TestAnApplyReadsWhereTheHomeIsOnce(t *testing.T) {
+	s, m := datasetHome(t, `[]`, `[{"name":"pool/main","mountpoint":"/mnt/pool/main"},
+		{"name":"pool/main/home_dir","mountpoint":"`+homePlace+`"}]`, homePlace+"/charlotte")
+	m.fakeRPC.calls = nil
+	if out := applyHome(t, s, wants50GiB); out.Effect != EffectApplied || out.Observed[FieldHomeQuota] == nil {
+		t.Fatalf("want its limit set and reported, got %s %q %v", out.Effect, out.Detail, out.Observed)
+	}
+	for method, want := range map[string]int{"sharing.smb.query": 1, "pool.dataset.query": 1, "pool.dataset.set_quota": 1} {
+		if got := callsTo(m, method); got != want {
+			t.Errorf("%s called %d times, want %d: %v", method, got, want, m.fakeRPC.calls)
+		}
+	}
+}
+
+// A failed read of where homes are stays failed for the whole plan: no
+// account's limit is planned, and it is not asked again for the next one.
+func TestAPlanReadsAFailedHomeMapOnce(t *testing.T) {
+	s, m := homeServer(t, `[
+		{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],"home":"`+homePlace+`/charlotte"},
+		{"username":"becky_lynch","id":12,"uid":3002,"locked":false,"smb":true,"groups":[42],"home":"`+homePlace+`/becky_lynch"},
+		{"username":"rhea_ripley","id":13,"uid":3003,"locked":false,"smb":true,"groups":[42],"home":"`+homePlace+`/rhea_ripley"}]`,
+		map[string]string{"pool.dataset.get_quota": `[]`}, map[string]string{"sharing.smb.query": "[EFAULT] the shares could not be read"})
+	for _, b := range []Binding{{SubjectID: "sub-2", Username: "becky_lynch", UID: 3002}, {SubjectID: "sub-3", Username: "rhea_ripley", UID: 3003}} {
+		b.UIDKind = uidKindAccount
+		if err := s.store.PutBinding(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.fakeRPC.calls = nil
+	rr := httptest.NewRecorder()
+	planInto(t, s, rr, `{"subjects":[
+		{"subject":"sub-1","email":"charlotte@example.edu","desired":`+wants50GiB+`},
+		{"subject":"sub-2","email":"becky@example.edu","desired":`+wants50GiB+`},
+		{"subject":"sub-3","email":"rhea@example.edu","desired":`+wants50GiB+`}]}`)
+	var plan PlanResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &plan); err != nil || len(plan.Outcomes) != 3 {
+		t.Fatalf("want three outcomes, got %s", rr.Body.String())
+	}
+	for _, o := range plan.Outcomes {
+		if strings.Contains(o.Detail, "limit set to") {
+			t.Errorf("%s: a limit planned without knowing where the home is: %q", o.Subject, o.Detail)
+		}
+	}
+	for method, want := range map[string]int{"sharing.smb.query": 1, "pool.dataset.get_quota": 0} {
+		if got := callsTo(m, method); got != want {
+			t.Errorf("%s called %d times, want %d: %v", method, got, want, m.fakeRPC.calls)
+		}
+	}
+}
+
+// A home recorded loosely is read where its clean path is, the same by every
+// reader (/homes, /subjects' limits, the member's places, the collector): one
+// rule for "inside a share" (homeAt), never a raw prefix match in one reader
+// and a clean one in the other (tasks 6.10d, P3-1).
+func TestALooseHomeIsTheSameHomeToEveryReader(t *testing.T) {
+	for home, listed := range map[string]bool{
+		"/mnt/pool/main/x/..":         false, // the share's root: no home
+		homePlace + "/x/../charlotte": true,
+	} {
+		s, _ := datasetHome(t, `[42]`, `[{"name":"pool/main","mountpoint":"/mnt/pool/main"},
+			{"name":"pool/main/home_dir","mountpoint":"`+homePlace+`"}]`, home)
+		homes, err := s.readHomes(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		inHomes := slices.ContainsFunc(homes.Homes, func(h HomeUsage) bool { return h.Username == "charlotte" })
+		_, inLimits := s.homeLimits(t.Context(), s.readHomeMap(t.Context()), []Subject{{UID: 3001, Home: home}})[3001]
+		places, _, err := s.memberPlaces(t.Context(), false, nil, home, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		onCard := slices.ContainsFunc(places, func(p Place) bool { return p.Home })
+		s.stats = statsClock{zone: time.UTC, now: time.Now, every: time.Hour}
+		s.collectStatsOnce(t.Context())
+		var sampled bool
+		if err := s.store.StatsDays(metricHomeBytes, s.stats.day(time.Now()), func(_ string, rec statDay) bool {
+			sampled = slices.ContainsFunc(rec.Points, func(p StatPoint) bool { return p.Subject == "sub-1" })
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if inHomes != listed || inLimits != listed || onCard != listed || sampled != listed {
+			t.Errorf("%s: /homes lists it %v, homeLimits %v, the card %v, the collector %v, want all %v",
+				home, inHomes, inLimits, onCard, sampled, listed)
+		}
+	}
+}
+
+// A limit is said in the unit its rounded figure reads in: never "0.0 GiB" or
+// "0.0 MiB", and never "1024.0 MiB" (tasks 6.10d, P3-2).
+func TestHumanBytesPicksTheUnitAfterRounding(t *testing.T) {
+	for n, want := range map[int64]string{
+		512:           "512 B",
+		1 << 10:       "1 KiB",
+		1<<19 + 1<<9:  "512.5 KiB",
+		1<<20 - 1:     "1.0 MiB",
+		1<<30 - 1:     "1.0 GiB",
+		1023 << 20:    "1023 MiB",
+		1<<30 + 1:     "1.0 GiB",
+		5 << 30:       "5 GiB",
+		2048 << 30:    "2048 GiB",
+		1 << 20:       "1 MiB",
+		512 << 20:     "512 MiB",
+		1<<20 + 1<<19: "1.5 MiB",
+		1 << 30:       "1 GiB",
+		50 << 30:      "50 GiB",
+		1<<30 + 1<<29: "1.5 GiB",
+	} {
+		if got := humanBytes(n); got != want {
+			t.Errorf("humanBytes(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

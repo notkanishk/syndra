@@ -143,8 +143,9 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request, body []byte)
 	if !current {
 		out.Stale = staleSince(snap.TakenAt, readErr)
 	}
+	where := s.readHomeMap(ctx) // where homes are, read once for every limit planned (quotaOwed)
 	for _, subject := range req.Subjects {
-		outcome, err := s.planOne(ctx, subject, ix, at, claimed, snap, current)
+		outcome, err := s.planOne(ctx, where, subject, ix, at, claimed, snap, current)
 		switch {
 		case errors.Is(err, errStoreUnreadable):
 			writeError(w, http.StatusInternalServerError, CodeStoreUnreadable, planStoreUnreadable, nil)
@@ -201,7 +202,7 @@ const (
 // folder's stat, as it skips the group check, and leaves both to the apply:
 // with the NAS down, one subject's home would otherwise turn the whole
 // stored-copy answer into a 5xx.
-func (s *server) planOne(ctx context.Context, req PlanSubject, ix accountIndex, at attribution, claimed map[string]string, snap Snapshot, live bool) (ApplyOutcome, error) {
+func (s *server) planOne(ctx context.Context, where homeRead, req PlanSubject, ix accountIndex, at attribution, claimed map[string]string, snap Snapshot, live bool) (ApplyOutcome, error) {
 	truncated := snap.Truncated
 	desired, err := s.decodeDesired(req.Desired)
 	var u unholdable
@@ -269,6 +270,15 @@ func (s *server) planOne(ctx context.Context, req PlanSubject, ix accountIndex, 
 	// operator is approving a change to.
 	fingerprint := fingerprintSubject(current)
 
+	// A subject a record names plans as blocked, unless Try again armed it
+	// (design-version-check §12.2, §12.4).
+	if out, stop, err := s.heldSubject(req.Subject, func(h Hold) bool { return h.Trial != nil && h.Trial.Subject == req.Subject }, current); err != nil {
+		return ApplyOutcome{}, unreadable(err)
+	} else if stop {
+		out.Fingerprint = fingerprint
+		return out, nil
+	}
+
 	if current == nil && truncated {
 		// An absence read out of a capped list is not an absence. Planning a
 		// CREATE from one would make a second account for a subject who already
@@ -326,7 +336,7 @@ func (s *server) planOne(ctx context.Context, req PlanSubject, ix accountIndex, 
 	after := c.applyTo(*current)
 	// A limit that can't be read is not planned: the apply would fail to read
 	// it too, and planning it would queue a row every pass.
-	_, quota, quotaOwed, quotaErr := s.quotaOwed(ctx, desired, after.Home, current.UID)
+	_, quota, quotaOwed, quotaErr := s.quotaOwed(ctx, where, desired, after.Home, current.UID)
 	limitNote := ownDatasetWords(quotaErr) // as the apply says it (limitNotSet)
 
 	changes := c.writes()
