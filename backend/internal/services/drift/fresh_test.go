@@ -3,6 +3,7 @@ package drift
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -188,5 +189,46 @@ func TestTheInventorySaysHowFreshItsReadIs(t *testing.T) {
 	}
 	if len(h.marked) != 0 {
 		t.Error("a listing recorded a reconciliation state")
+	}
+}
+
+// A body's retry_after is bounded before the sweep waits it or a person is told
+// it: unbounded, a huge one overflows time.Duration into no wait at all.
+func TestTheSweepBoundsABodysRetryAfter(t *testing.T) {
+	for sent, want := range map[int]struct {
+		wait time.Duration
+		told int
+	}{math.MaxInt: {sweepWaitCeiling, 3600}, -5: {24 * time.Hour, 30}} {
+		h := &addonReconcileHarness{read: addons.SubjectsResult{Outcome: addons.OutcomeSucceeded, TakenAt: currentRead().TakenAt,
+			Stale: &addons.Stale{Reason: addons.StaleCooldown, RetryAfter: &sent}}}
+		stubAddonReconcile(t, h)
+		freshCooldown = func(string) time.Duration { return 24 * time.Hour }
+		res, err := ReconcileAddon(context.Background(), "truenas")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(h.waited, []time.Duration{min(want.wait, sweepWaitCeiling)}) || res.Read.RetryAfter != want.told {
+			t.Errorf("retry_after %d: waited %v, told %d, want %v and %d", sent, h.waited, res.Read.RetryAfter, min(want.wait, sweepWaitCeiling), want.told)
+		}
+	}
+}
+
+// A cooldown that says no wait is told the add-on's declared one, never "1 s",
+// whether it came with a copy or as a bare 429.
+func TestCheckNowTellsTheDeclaredCooldownForAnUnknownWait(t *testing.T) {
+	t.Cleanup(addons.InstallForTesting(addons.Registration{Target: "truenas"},
+		addons.Manifest{Limits: addons.Limits{FreshReadCooldown: "PT20.5S"}}))
+	for name, read := range map[string]addons.SubjectsResult{
+		"no retry_after": {Outcome: addons.OutcomeSucceeded, TakenAt: currentRead().TakenAt, Stale: &addons.Stale{Reason: addons.StaleCooldown}},
+		"429, no header": {Outcome: addons.OutcomeUnreached, Status: 429, Code: addons.CodeFreshReadCooldown},
+	} {
+		stubAddonReconcile(t, &addonReconcileHarness{read: read})
+		res, err := ReconcileAddonNow(context.Background(), "truenas")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Reason != db.UnreconciledStaleRead || res.Read.RetryAfter != 21 {
+			t.Errorf("%s: reason %q read %+v, want a skipped pass, again in 21 s", name, res.Reason, res.Read)
+		}
 	}
 }

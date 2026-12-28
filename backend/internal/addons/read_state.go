@@ -88,7 +88,7 @@ func ReadOf(o *Observation, why Why) ReadState {
 		}
 		kept.Detail = s.Note
 		if s.RetryAfter != nil {
-			kept.RetryAfter = *s.RetryAfter
+			kept.RetryAfter = boundRetryAfter(int64(*s.RetryAfter))
 		}
 	}
 	return kept

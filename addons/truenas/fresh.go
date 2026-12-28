@@ -123,7 +123,7 @@ func noteUnchecked(ctx context.Context, method string) {
 
 // uncheckedRead is a read served through changed functions: shown, never
 // concluded from. Its text is the stale note, design-version-check §9's
-// operator row; the functions are health's version_check to list.
+// operator row; its functions are stale.functions (marked).
 type uncheckedRead []string
 
 func (u uncheckedRead) Error() string {
@@ -133,18 +133,16 @@ func (u uncheckedRead) Error() string {
 // noted is why, its functions also noted on ctx: a read made inside another
 // (a /plan, a collector run, an outer fresher read) was served through them
 // too, so a nested read's own note does not hide them from it.
-func noted(ctx context.Context, why error) error {
-	if u, ok := why.(uncheckedRead); ok {
-		for _, m := range u {
-			noteUnchecked(ctx, m)
-		}
+func noted(ctx context.Context, why uncheckedRead) uncheckedRead {
+	for _, m := range why {
+		noteUnchecked(ctx, m)
 	}
 	return why
 }
 
-// unchecked is ctx's note as an error: nil when every function it was served
-// through is unchanged.
-func unchecked(ctx context.Context) error {
+// uncheckedOf is ctx's note: the changed functions it was served through,
+// sorted, each once; nil when none.
+func uncheckedOf(ctx context.Context) uncheckedRead {
 	n, ok := ctx.Value(uncheckedKey{}).(*uncheckedNote)
 	if !ok {
 		return nil
@@ -157,29 +155,37 @@ func unchecked(ctx context.Context) error {
 	return uncheckedRead(slices.Sorted(maps.Keys(n.methods)))
 }
 
+// unchecked is ctx's note as an error: nil when every function it was served
+// through is unchanged.
+func unchecked(ctx context.Context) error {
+	if u := uncheckedOf(ctx); u != nil {
+		return u
+	}
+	return nil
+}
+
 // heldUnchecked is ctx's note as a version hold (versionHeld), nil when every
 // function it was served through is unchanged: for a read that something is
 // decided from outside the fresher (a mapping's values, a home folder's
 // place), which refuses rather than offering what nobody checked.
 func (s *server) heldUnchecked(ctx context.Context) error {
-	if u, ok := unchecked(ctx).(uncheckedRead); ok {
+	if u := uncheckedOf(ctx); u != nil {
 		return &versionHeld{version: s.nas.Version(), functions: u, verdict: compat.Changed}
 	}
 	return nil
 }
 
 // marked is o, for a value read through changed functions (why, from
-// unchecked): never current, stale `unchecked`, whatever else it is a copy
-// for, keeping a cooldown's wait. A value read through none is o.
-func (o Observed) marked(why error) Observed {
-	if why == nil {
+// uncheckedOf): never current, stale `unchecked`, whatever else it is a copy
+// for, naming the functions. Its wait is always a version hold's
+// (versionHoldRetryAfter), longer than any cooldown's or busy wait: a hold ends
+// on a new connection or the probe, so asking sooner reads the NAS again for
+// the same answer. A value read through none is o.
+func (o Observed) marked(why uncheckedRead) Observed {
+	if len(why) == 0 {
 		return o
 	}
-	retry := 0
-	if o.Stale != nil {
-		retry = o.Stale.RetryAfter
-	}
-	o.Current, o.Stale = false, &Stale{Reason: "unchecked", RetryAfter: retry, Note: why.Error()}
+	o.Current, o.Stale = false, &Stale{Reason: "unchecked", RetryAfter: versionHoldRetryAfter, Note: why.Error(), Functions: why}
 	return o
 }
 
@@ -202,12 +208,12 @@ type opFailure struct {
 func (e opFailure) Error() string { return e.err.Error() }
 func (e opFailure) Unwrap() error { return e.err }
 
-// keptRead and flight carry unchecked, the value's own (unchecked's error),
+// keptRead and flight carry unchecked, the value's own (uncheckedOf's list),
 // so every copy of it says so.
 type keptRead struct {
 	val       any
 	at        time.Time
-	unchecked error
+	unchecked uncheckedRead
 }
 
 type flight struct {
@@ -215,7 +221,7 @@ type flight struct {
 	val       any
 	at        time.Time
 	err       error
-	unchecked error
+	unchecked uncheckedRead
 }
 
 // fresher keeps the last read of each thing. Its zero value is ready.
@@ -304,7 +310,7 @@ func (f *fresher) read(ctx context.Context, key string, fresh bool, live func(co
 
 	own := withUnchecked(ctx)
 	fl.val, fl.at, fl.err = live(own)
-	fl.unchecked = unchecked(own)
+	fl.unchecked = uncheckedOf(own)
 
 	f.mu.Lock()
 	if f.flights[key] == fl { // a write may have forgotten it already

@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -314,8 +315,11 @@ func Plan(ctx context.Context, target string, subjects []PlanSubject) PlanResult
 		out.Current = out.Current && part.Current
 		out.Truncated = out.Truncated || part.Truncated
 		// Unchecked wins: one chunk read through a changed function makes the
-		// whole plan one.
+		// whole plan one, naming every chunk's functions.
 		if part.Stale != nil && (out.Stale == nil || part.Stale.Reason == ReasonUnchecked) {
+			if out.Stale != nil && out.Stale.Reason == ReasonUnchecked {
+				part.Stale.Functions = boundFunctions(append(slices.Clone(out.Stale.Functions), part.Stale.Functions...))
+			}
 			out.Stale = part.Stale
 		}
 		if part.TakenAt.Before(out.TakenAt) {
@@ -355,7 +359,18 @@ func planChunk(ctx context.Context, a *Addon, target string, subjects []PlanSubj
 		}
 		out.Current = decoded.Current != nil && *decoded.Current
 		out.Truncated = decoded.Truncated == nil || *decoded.Truncated
+		// functions travels only with unchecked, and is required with it
+		// (common/stale.json): decoded as the schema reads it. An unchecked
+		// plan naming no function is a broken reply, never a hold on nothing.
 		out.Stale = decoded.Stale
+		if s := out.Stale; s != nil && s.Reason != ReasonUnchecked {
+			s.Functions = nil
+		} else if s != nil {
+			if s.Functions = boundFunctions(s.Functions); len(s.Functions) == 0 {
+				out.Outcome, out.Err = OutcomeIndeterminate, fmt.Errorf("addon %s: an unchecked plan names no function", target)
+				return out
+			}
+		}
 		if err := staleInvariant(resp.Body); err != nil {
 			// Two answers about one read, as on /subjects: never a live plan.
 			log.Printf("[ADDON] %s/plan: %v; the plan is not current", target, err)
@@ -463,8 +478,9 @@ type SubjectsResult struct {
 	// Stale is why the read is not current, as the add-on said it (present
 	// exactly when Current is false on a reply that kept the invariant).
 	Stale *Stale
-	// RetryAfter is the add-on's Retry-After on a refusal, as sent (as
-	// ReadReply's); CooledDown reads it with Code through Unread.
+	// RetryAfter is the add-on's Retry-After on a refusal, as ReadReply's (a
+	// cooldown with no header carries the declared one); CooledDown returns it
+	// when Unread says cooldown.
 	RetryAfter int
 	// Code and Detail are the add-on's own answer to a read it refused (a
 	// problem's `code` and `detail`, RFC 9457 §3.1): STORE_UNREADABLE says the
@@ -595,16 +611,23 @@ func Attribution(ctx context.Context, target string) (outdated bool, why string)
 
 // CooledDown reports a fresh read the add-on would not make yet, inside its
 // cooldown: refused with nothing to serve, or answered with its last read
-// (stale.reason cooldown). retryAfter is the seconds until it may.
+// (stale.reason cooldown). retryAfter is the seconds until it may, 0 only
+// when a stale body has no retry_after (CooldownWait is what a person is told
+// then; a refusal with no Retry-After already carries the declared cooldown,
+// Addon.send). Never for
+// an outdated add-on: no wait helps it.
 func (r SubjectsResult) CooledDown() (retryAfter int, ok bool) {
-	if why := Unread(r.reply()); why.Reason == ReasonCooldown {
-		return why.RetryAfter, true
+	if r.Outdated {
+		return 0, false
+	}
+	if Unread(r.reply()).Reason == ReasonCooldown {
+		return r.RetryAfter, true
 	}
 	if r.Stale != nil && r.Stale.Reason == StaleCooldown {
-		if r.Stale.RetryAfter != nil {
-			return *r.Stale.RetryAfter, true
+		if r.Stale.RetryAfter == nil {
+			return 0, true
 		}
-		return 0, true
+		return boundRetryAfter(int64(*r.Stale.RetryAfter)), true
 	}
 	return 0, false
 }

@@ -469,6 +469,9 @@ type Stale struct {
 	Reason     string `json:"reason"`
 	RetryAfter int    `json:"retry_after,omitempty"`
 	Note       string `json:"note,omitempty"`
+	// Functions are the changed functions an unchecked read went through,
+	// sorted, each once; present exactly with reason unchecked (marked).
+	Functions []string `json:"functions,omitempty"`
 }
 
 // staleSince is the last read, at, served because the live read failed

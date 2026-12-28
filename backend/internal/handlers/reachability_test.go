@@ -188,6 +188,13 @@ func ways() []way {
 			}},
 		{name: "no key", reason: addons.ReasonAddonUnreachable, cause: addons.CauseNoKey, noKey: true,
 			serve: func(t *testing.T, secret string) string { return stubServer(t, secret, http.NotFoundHandler()).URL }},
+		{name: "cooldown, no Retry-After", reason: addons.ReasonCooldown, wait: "30", serve: func(t *testing.T, secret string) string {
+			return stubServer(t, secret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusTooManyRequests)
+				fmt.Fprint(w, `{"type":"urn:syndra:addon:error:FRESH_READ_COOLDOWN","title":"Read moments ago","status":429,"code":"FRESH_READ_COOLDOWN","retry":"after"}`)
+			})).URL
+		}},
 		{name: "cooldown, nothing kept", reason: addons.ReasonCooldown, wait: "9", serve: func(t *testing.T, secret string) string {
 			return stubServer(t, secret, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/problem+json")
@@ -656,7 +663,11 @@ func keptCopiesHandler(t *testing.T, stale string) http.Handler {
 			r = doc["result"].(map[string]any)
 		}
 		if stale != "" {
-			r["current"], r["taken_at"], r["stale"] = false, keptAt.Format(time.RFC3339), map[string]any{"reason": stale}
+			why := map[string]any{"reason": stale}
+			if stale == addons.ReasonUnchecked {
+				why["functions"] = []string{"user.query"} // required with unchecked (common/stale.json)
+			}
+			r["current"], r["taken_at"], r["stale"] = false, keptAt.Format(time.RFC3339), why
 		}
 		b, _ := json.Marshal(doc)
 		return b

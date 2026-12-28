@@ -237,13 +237,16 @@ func reconcileAddon(ctx context.Context, target string, patient bool) (AddonReco
 	// inside the cooldown is its read_stale, with the wait.
 	wait, cooled := read.CooledDown()
 	res.Read = read.Read()
+	if cooled {
+		wait = addons.CooldownWait(target, wait)
+		res.Read.RetryAfter = wait
+	}
 	if reason, detail, halted := read.Halt(); halted {
 		res.Detail = detail
 		return halt(ctx, res, reason, fmt.Sprintf("the target's read concludes nothing (%s): %v", reason, read.Err))
 	}
 	if cooled {
-		// Answered with its copy inside the cooldown: the wait is the read's.
-		res.Read.RetryAfter = max(1, wait)
+		// Answered with its copy inside the cooldown.
 		return halt(ctx, res, db.UnreconciledStaleRead,
 			fmt.Sprintf("skipped: the target was read moments ago and can be read again in %d s", wait))
 	}

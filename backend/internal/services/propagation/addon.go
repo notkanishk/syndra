@@ -178,7 +178,7 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		return false
 	}
 
-	fingerprint, halt := res.fingerprintFor(ctx, intent)
+	fingerprint, halt := res.fingerprintFor(ctx, row, intent)
 	if halt {
 		return false
 	}
@@ -488,15 +488,21 @@ func unreachedWhy(system string, row models.PendingPropagation, resp addons.Appl
 		return system + " was busy; nothing was sent. " + busyNext(system, row)
 	}
 	if resp.Code == addons.CodeTargetVersionUnsupported {
-		// The add-on is behind its app: held, nothing sent, until it is updated.
-		return system + " changed something this needs; nothing was sent. Update the add-on. " +
-			sendsAgain(row, "Then press Send on Pending changes.")
+		return versionHeldWhy(system, row)
 	}
 	if resp.Code == addons.CodeTargetChanged {
 		// The add-on read the target and it changed underneath: reached, and still nothing sent.
 		return system + " changed while Syndra was reading it"
 	}
 	return system + " could not be reached"
+}
+
+// versionHeldWhy is a version hold's sentence: the add-on is behind its app,
+// so it held the change, nothing sent, until it is updated. One sentence for
+// an apply's hold and a re-plan's (fingerprintFor).
+func versionHeldWhy(system string, row models.PendingPropagation) string {
+	return system + " changed something this needs; nothing was sent. Update the add-on. " +
+		sendsAgain(row, "Then press Send on Pending changes.")
 }
 
 // refusalReason is the add-on's own answer, never its response body.
@@ -616,7 +622,7 @@ func bindingsConflict(ctx context.Context, target, subject string, c *addons.Bin
 // The re-read is a `/plan` for one subject: the same call the rehearsal makes,
 // so the fingerprint is produced by the same code that verifies it. A value the
 // two sides computed differently verifies nothing.
-func (res *DrainResult) fingerprintFor(ctx context.Context, intent db.EntitlementIntent) (string, bool) {
+func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPropagation, intent db.EntitlementIntent) (string, bool) {
 	if intent.Surface != db.SystemConvergenceSurface {
 		return intent.Fingerprint, false
 	}
@@ -644,12 +650,20 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, intent db.Entitlemen
 	// changed: not the mirror, and named apart from it, whatever `current`
 	// says (9g). Read is the one judge of a plan, as the drift sweep asks it.
 	// Unchecked is the only refusal reachable past a succeeded outcome:
-	// planChunk turns a plan with no read time into a failed one.
-	_, unread := answer.Read()
+	// planChunk turns a plan with no read time into a failed one. It is a
+	// version hold, as an apply's: nothing sent, no attempt spent, held by the
+	// functions the plan named (stale.functions, design-version-check §14).
+	read, unread := answer.Read()
 	switch {
 	case unread != nil:
-		res.persistErr(intent.OutboxID, "re-read state",
-			fmt.Errorf("the app changed how it answers a function this plan reads; an unchecked fingerprint cannot gate an apply"))
+		var held []string
+		if answer.Stale != nil {
+			held = answer.Stale.Functions
+		}
+		// It waits the add-on's retry_after (stale.retry_after), as an apply
+		// hold its Retry-After: each ask sooner is a full read of the target
+		// for the same answer.
+		res.deferUnsent(ctx, row, versionHeldWhy(systemName(ctx, row.Target), row), read.RetryAfter, held)
 		return "", true
 	case !answer.Current:
 		res.persistErr(intent.OutboxID, "re-read state",
