@@ -39,11 +39,12 @@ func (s ReadState) None() bool { return s.State != ReadNow && s.State != ReadKep
 
 // Why is the state's account of why it is not a reading now. An unchecked
 // copy is not one because the add-on is behind its app: addon_outdated, the
-// reason with the next step (design-version-check §6.1), and its note is not
-// a function list, so it is not the detail.
+// reason with the next step (design-version-check §6.1), with the cause
+// unchecked so it is said in its own sentence (9h), and its note is not a
+// function list, so it is not the detail.
 func (s ReadState) Why() Why {
 	if s.Reason == ReasonUnchecked {
-		return Why{Reason: ReasonAddonOutdated}
+		return Why{Reason: ReasonAddonOutdated, Cause: CauseUnchecked}
 	}
 	return Why{Reason: s.Reason, Cause: s.Cause, Detail: s.Detail, RetryAfter: s.RetryAfter}
 }
@@ -172,8 +173,13 @@ func (e NotRead) Error() string {
 // Why: the same words as Unread's, but a cooldown, which the row calls
 // read_stale.
 func whyOfUnreconciled(reason string) Why {
-	if reason == db.UnreconciledStaleRead {
+	switch reason {
+	case db.UnreconciledStaleRead:
 		return Why{Reason: ReasonCooldown}
+	case db.UnreconciledAddonHeld:
+		// A version hold is addon_outdated on the wire, with its own cause:
+		// the reconciliation row's word never reaches a read.
+		return Why{Reason: ReasonAddonOutdated, Cause: CauseUnchecked}
 	}
 	return Why{Reason: reason}
 }

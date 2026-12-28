@@ -13,6 +13,7 @@ import (
 	"syndra/internal/db"
 	"syndra/internal/services"
 	"syndra/internal/services/addonop"
+	"syndra/internal/services/propagation"
 )
 
 // 6.17/6.18 — revocation composed out of the two things this target can do,
@@ -439,5 +440,54 @@ func TestTheRecordedTimeComesWithTheRecord(t *testing.T) {
 	rr := revoke(`{"reason":"under investigation","confirmed":true}`)
 	if rr.Code != http.StatusAccepted || len(h.dispatched) != 1 || !strings.Contains(rr.Body.String(), `"recorded_at":"2026-11-21T09:00:00Z"`) {
 		t.Fatalf("want 202 with the row's time and the rotation sent, got %d, %d sent, %s", rr.Code, len(h.dispatched), rr.Body)
+	}
+}
+
+// A removal is never sent before its reply, so it carries no held_by yet: the
+// target's version report is the fact there is (PR 282 fix round 3). While
+// it is changed the reply says the removal may wait for an add-on update,
+// naming no function; an unchanged or unread report keeps the ordinary
+// ending, and "when {system} answers" is never said during a changed report
+// (the promise PR 273 removed).
+func TestARevocationDuringAChangedReportMayWaitForTheAddOn(t *testing.T) {
+	stubRevocation(t)
+	healthOf := addonsHealthOf
+	t.Cleanup(func() { addonsHealthOf = healthOf })
+	for _, state := range []string{"", "unchanged", "unread"} {
+		addonsHealthOf = func(string) addons.HealthState {
+			return addons.HealthState{VersionCheck: addons.VersionCheck{State: state}}
+		}
+		body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
+		if strings.Contains(body, "add-on") || !strings.Contains(body, " answers.") {
+			t.Errorf("report %q keeps the ordinary ending: %s", state, body)
+		}
+	}
+
+	addonsHealthOf = func(string) addons.HealthState {
+		return addons.HealthState{VersionCheck: addons.VersionCheck{State: addons.CheckChanged,
+			Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "changed", Holds: []string{"user.update"}}}}}
+	}
+	body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
+	if !strings.Contains(body, "Not yet applied on ") || !strings.Contains(body, " changed functions Syndra uses, so this may wait until its add-on is updated. Until it is applied, the account there still works. Syndra applies it by itself as soon as it can; if it waits, update the add-on.") {
+		t.Errorf("want the changed report's ending: %s", body)
+	}
+	if strings.Contains(body, " answers.") || strings.Contains(body, "user.update") {
+		t.Errorf("no answer lifts a version hold, and no function is named: %s", body)
+	}
+
+	propagation.SetDrainEvery(0)
+	t.Cleanup(func() { propagation.SetDrainEvery(time.Minute) })
+	for _, state := range []string{addons.CheckChanged, "unchanged"} {
+		addonsHealthOf = func(string) addons.HealthState {
+			return addons.HealthState{VersionCheck: addons.VersionCheck{State: state}}
+		}
+		body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
+		until := " Until it is, the account there still works."
+		if state == addons.CheckChanged {
+			until = " Until it is applied, the account there still works."
+		}
+		if strings.Contains(body, "by itself") || !strings.Contains(body, until+" It waits in Pending changes until you press Send.") {
+			t.Errorf("drain off, report %q: want the Send step: %s", state, body)
+		}
 	}
 }

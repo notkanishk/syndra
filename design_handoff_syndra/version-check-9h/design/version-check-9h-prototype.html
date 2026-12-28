@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-motion="full">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Version check 9h · the notice, the function list, an unchecked read</title>
+<meta name="claude:search" content="An interactive design prototype comparing four ways to show a TrueNAS version-check notice in an admin console. Switches choose the option, state, view, place, theme and motion, and the page redraws the console screen in place. Dark and light themes, calm cards, one notice when changes are held.">
+<!-- Slice 9h prototype, 25 Dec 2026. Proposed; nothing here is built. Throwaway: it answers "what should
+     the version notice, its revocations line and its function list look like, at rest and while held".
+     Tokens copied from ui/src/app/globals.css (branch feat/addon-contract, lines 95-294 and 656-819).
+     One file, no scripts from elsewhere; the fonts are the only request.
+     Every switch is also a URL parameter, so a capture can be driven without a click:
+       o=A|B|C|D  s=rest|held|removals|unread|cleared  v=basic|advanced  w=system|elsewhere|member
+       t=dark|light  m=full|reduced  u=0|1 (the add-on was updated)  bar=0 (no switches)
+       open=1 (the list open: B's dialog, A's and D's fold)
+     28 Dec 2026: in option B the function list is a dialog (owner, Q7, 27 Dec: "B, but the modal can have
+     all the information about the functions"). It acts out components/ui/Modal.tsx at size md: a centred
+     card above 900px here (the app's tablet breakpoint in the build), a sheet from the bottom edge below it.
+     The sheet's drag is not acted out; its grabber closes on a tap.
+     People are WWE ring names. The function names are illustrative: the real list is the add-on's deps table. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..700&family=Figtree:wght@400..700&family=JetBrains+Mono:wght@400..600&display=swap">
+<style>
+/* ── Tokens, as globals.css has them ─────────────────────────────────────── */
+:root {
+  --violet-600: #6f4ae0; --violet-500: #7f5af0; --violet-400: #9b7bff; --violet-300: #c9b6ff; --on-violet: #f7f4ff;
+  --lime-400: #a3e635; --lime-700: #4d7c0f;
+  --ease-tint: cubic-bezier(0.4, 0, 0.6, 1); --ease-press: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-settle: cubic-bezier(0.16, 1, 0.3, 1); --ease-flash: cubic-bezier(0.33, 1, 0.68, 1);
+  --duration-tint: 120ms; --duration-press: 180ms; --duration-settle: 260ms; --duration-fold: 200ms;
+  --duration-flash: 900ms; --travel-lift: 6px; --light-lead: 40ms; --layer-dialog: 50;
+  --radius-card: 20px; --radius-panel: 18px; --radius-inner: 14px; --radius-nav: 12px; --radius-pill: 999px;
+  --text-page: 28px; --text-heading: 22px; --text-title: 17px; --text-body: 14px; --text-small: 13px; --text-fine: 12.5px;
+  --control-sm: 30px; --tap: 44px; --page-max: 1280px; --measure: 60ch; --page-x: 26px;
+  --card-x: 20px; --row-y: 10px; --region-gap: 40px; --dot-indent: 14px;
+  --font-sans: "Figtree", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque", "Figtree", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+:root, [data-theme="dark"] {
+  --ground: #080906; --canvas: #0b0c0a; --surface-1: #141612; --surface-2: #1b1e19; --rail: #101210;
+  --line: rgba(255,255,255,.06); --line-strong: rgba(255,255,255,.14);
+  --ink: #f3f5ef; --muted: rgba(243,245,239,.7); --faint: rgba(243,245,239,.56);
+  --accent: var(--violet-500); --accent-text: var(--violet-400); --accent-ink: var(--on-violet);
+  --accent-soft: rgba(155,123,255,.15); --accent-line: rgba(155,123,255,.28); --focus-ring: var(--violet-300);
+  --healthy: var(--lime-400);
+  --warn: #f5a524; --warn-text: #f7b955; --warn-soft: rgba(245,165,36,.12); --warn-line: rgba(245,165,36,.3);
+  --danger: #ff5c4d; --danger-text: #ff8d82; --danger-soft: rgba(255,92,77,.1); --danger-line: rgba(255,92,77,.4);
+  --tint-1: rgba(243,245,239,.04); --tint-2: rgba(243,245,239,.07); --tint-3: rgba(243,245,239,.09);
+  --hover: rgba(243,245,239,.05); --divider: rgba(255,255,255,.05);
+  --chart-hatch: rgba(243,245,239,.45);
+  --shadow-popover: 0 18px 40px rgba(0,0,0,.5); --shadow-card: none;
+  --shadow-dialog: 0 22px 50px rgba(0,0,0,.55); --scrim: rgba(0,0,0,.55);
+  --hour-weight: 1; color-scheme: dark;
+}
+[data-theme="light"] {
+  --ground: #f4f1fb; --canvas: #f4f1fb; --surface-1: #ffffff; --surface-2: #ffffff; --rail: #ffffff;
+  --line: rgba(37,28,66,.08); --line-strong: rgba(37,28,66,.16);
+  --ink: #1d1830; --muted: rgba(29,24,48,.78); --faint: rgba(29,24,48,.66);
+  --accent: #7a5af8; --accent-text: #5b3fd6; --accent-ink: #ffffff;
+  --accent-soft: rgba(122,90,248,.12); --accent-line: rgba(122,90,248,.32); --focus-ring: var(--accent-text);
+  --healthy: var(--lime-700);
+  --warn: #a86a00; --warn-text: #805000; --warn-soft: rgba(168,106,0,.1); --warn-line: rgba(168,106,0,.3);
+  --danger: #d5382a; --danger-text: #b32b20; --danger-soft: rgba(213,56,42,.08); --danger-line: rgba(213,56,42,.35);
+  --tint-1: rgba(37,28,66,.03); --tint-2: rgba(37,28,66,.06); --tint-3: rgba(37,28,66,.08);
+  --hover: rgba(37,28,66,.04); --divider: rgba(37,28,66,.06);
+  --chart-hatch: rgba(29,24,48,.5);
+  --shadow-popover: 0 18px 40px rgba(60,40,120,.14); --shadow-card: 0 2px 10px rgba(60,40,120,.05);
+  --shadow-dialog: 0 22px 50px rgba(60,40,120,.18); --scrim: rgba(60,40,120,.35);
+  --hour-weight: .75; color-scheme: light;
+}
+
+/* ── The page, as AppShell lays it: a rail, a bar, one column ─────────────── */
+* { box-sizing: border-box; }
+html { font-family: var(--font-sans); font-size: var(--text-body); line-height: 1.5; color: var(--ink); background: var(--ground); -webkit-text-size-adjust: 100%; }
+body { margin: 0; }
+h1, h2, h3, p, ul { margin: 0; padding: 0; }
+ul { list-style: none; }
+.app { display: flex; min-height: 100vh; }
+.rail { width: 232px; flex: none; display: flex; flex-direction: column; gap: 2px; padding: 16px 12px; background: var(--rail); border-right: 1px solid var(--line); }
+.rail .brand { display: flex; align-items: center; gap: 10px; padding: 6px 10px 18px; font-family: var(--font-display); font-size: var(--text-title); font-weight: 600; }
+.rail .brand i { width: 9px; height: 9px; border-radius: 50%; background: var(--accent-text); }
+.rail .grp { padding: 14px 10px 6px; font-size: var(--text-fine); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+.rail span.nav { display: block; padding: 7px 10px; border-radius: var(--radius-nav); font-size: var(--text-small); color: var(--muted); }
+.rail span.nav.on { background: var(--tint-2); color: var(--ink); font-weight: 600; }
+.col { display: flex; min-width: 0; flex: 1; flex-direction: column; background: var(--canvas); }
+.top { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 var(--page-x); border-bottom: 1px solid var(--line); font-size: var(--text-small); color: var(--faint); }
+.top b { font-weight: 600; color: var(--ink); }
+.page { width: 100%; max-width: var(--page-max); margin: 0 auto; padding: 28px var(--page-x) 220px; }
+.ph h1 { font-family: var(--font-display); font-size: var(--text-page); line-height: 1.15; font-weight: 600; letter-spacing: -.01em; }
+.ph .meta { margin-top: 6px; font-size: var(--text-small); color: var(--faint); font-variant-numeric: tabular-nums; }
+.ph .lede { margin-top: 10px; max-width: var(--measure); color: var(--muted); text-wrap: pretty; }
+.strip { display: flex; align-items: flex-start; gap: 8px; font-size: var(--text-fine); color: var(--faint); }
+.strip.page-read { margin: 18px 0 0; padding-left: var(--card-x); }
+.strip.warn > span:last-child { color: var(--warn-text); }
+.region { margin-top: var(--region-gap); }
+.region > h2 { margin-bottom: 14px; font-family: var(--font-display); font-size: var(--text-heading); line-height: 1.2; font-weight: 600; }
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
+
+/* ── Parts, drawn as the design system draws them ─────────────────────────── */
+.card { border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface-1); box-shadow: var(--shadow-card); }
+.card.stale { background: var(--canvas); border-color: var(--line-strong); box-shadow: none; }
+.card-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 16px var(--card-x) 8px; }
+.card-h h3 { font-family: var(--font-display); font-size: var(--text-title); line-height: 1.3; font-weight: 600; }
+.card-h .note { font-size: var(--text-small); color: var(--faint); }
+.card-h .count { font-size: var(--text-small); font-weight: 600; font-variant-numeric: tabular-nums; }
+.card-h .count.warn { color: var(--warn-text); } .card-h .count.danger { color: var(--danger-text); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 41px; padding: var(--row-y) var(--card-x); border-top: 1px solid var(--divider); }
+.card-h + .row, .card-h + .reading { border-top: 0; }
+.row .k { width: 170px; flex: none; color: var(--muted); }
+.row .v { min-width: 0; flex: 1; }
+.row .grow { min-width: 0; flex: 1 1 220px; }
+.row .num { width: 110px; flex: none; margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
+/* A row with a button in its action seat (CardRow `action` + `seat`, `top`): the row itself is not a button.
+   The seat keeps its width with no button in it, and every part's first line sits on the button's. */
+.row.top { align-items: flex-start; }
+.row.top > .grow, .row.top > .num, .row.top > .seat { margin-top: 4px; }
+.row .act { display: flex; flex: none; justify-content: flex-end; width: 112px; }
+.row .sub { flex-basis: 100%; font-size: var(--text-small); color: var(--warn-text); }
+.card > :last-child { padding-bottom: 14px; }
+.reading { display: flex; align-items: flex-start; gap: 8px; padding: var(--row-y) var(--card-x); border-top: 1px solid var(--divider); }
+.reading .w { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-weight: 600; }
+.reading .w .faint { font-size: var(--text-small); font-weight: 400; }
+.reading p { margin-top: 2px; max-width: var(--measure); color: var(--muted); text-wrap: pretty; }
+.reading.danger .w { color: var(--danger-text); } .reading.warn .w { color: var(--warn-text); }
+.dot { position: relative; width: 6px; height: 6px; flex: none; margin-top: .58em; border-radius: 50%; }
+.dot.healthy { background: var(--healthy); color: var(--healthy); } .dot.warn { background: var(--warn); } .dot.danger { background: var(--danger); }
+.dot.neutral { border: 1px solid var(--muted); }
+.dot.ring { background: transparent; border: 1.5px solid var(--warn); }
+.pips { display: inline-flex; gap: 3px; align-self: center; }
+.pips i { width: 5px; height: 5px; border-radius: 50%; background: var(--healthy); }
+.seat { display: inline-flex; align-items: flex-start; gap: 8px; margin-left: auto; font-size: var(--text-small); font-weight: 600; white-space: nowrap; }
+.seat.warn { color: var(--warn-text); } .seat.quiet { font-weight: 400; color: var(--faint); }
+.seat .dot { margin-top: .52em; }
+.faint { color: var(--faint); } .muted { color: var(--muted); }
+.mono { font-family: var(--font-mono); font-size: var(--text-fine); overflow-wrap: anywhere; }
+.btn { position: relative; display: inline-flex; align-items: center; justify-content: center; height: var(--control-sm); padding: 0 13px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: transparent; color: var(--ink); font: 600 var(--text-small)/1 var(--font-sans); white-space: nowrap; cursor: pointer; transition: background-color var(--duration-tint) var(--ease-tint), transform var(--duration-press) var(--ease-press); }
+.btn:hover { background: var(--hover); }
+.btn:active { transform: scale(.97); }
+.btn[disabled] { color: var(--faint); cursor: default; }
+.btn[disabled]:active { transform: none; }
+@media (pointer: coarse) { .btn::before { content: ""; position: absolute; inset: -7px 0; } }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* The Notice (components/ui/Notice.tsx): box, 8px dot, display title, body in ink, the next line semibold. */
+.notice { display: flex; align-items: flex-start; gap: 14px; padding: 16px 20px; border: 1px solid; border-radius: var(--radius-panel); }
+.notice > .nd { width: 8px; height: 8px; flex: none; margin-top: 7px; border-radius: 50%; }
+.notice.warn { border-color: var(--warn-line); background: var(--warn-soft); } .notice.warn > .nd { background: var(--warn); } .notice.warn h3 { color: var(--warn-text); }
+.notice.danger { border-color: var(--danger-line); background: var(--danger-soft); } .notice.danger > .nd { background: var(--danger); } .notice.danger h3 { color: var(--danger-text); }
+.notice > div { min-width: 0; flex: 1; }
+.notice h3 { font-family: var(--font-display); font-size: var(--text-title); line-height: 1.3; font-weight: 600; text-wrap: balance; }
+.notice p { margin-top: 4px; max-width: var(--measure); text-wrap: pretty; }
+.notice p.next { font-weight: 600; }
+/* A button is never inside the Notice's sentence: its own block (HealthTryAgain, TargetOverview.tsx:882). */
+.again { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; }
+.again .btn.read { min-width: 104px; } /* "Read again" and "Reading" share one width: the control never moves */
+.again .btn.show { min-width: 162px; }
+.again .said { flex: 1 1 240px; min-width: 0; font-size: var(--text-small); color: var(--muted); }
+.card > .again.lone { margin: 0; padding: 12px var(--card-x) 14px; border-top: 1px solid var(--divider); }
+
+.row .names { display: block; margin-top: 2px; color: var(--muted); }
+/* The fold under a button (Unfold, 200ms): options A and D only. */
+.fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--duration-fold) var(--ease-settle); }
+.fold > div { min-height: 0; overflow: hidden; opacity: 0; transition: opacity var(--duration-tint) var(--ease-tint); }
+.fold[data-open="true"] { grid-template-rows: 1fr; }
+.fold[data-open="true"] > div { opacity: 1; transition-delay: 40ms; }
+.card > .fold { padding-bottom: 0; }
+.card > .fold[data-open="true"] { padding-bottom: 14px; }
+
+/* The function list: a name in mono, what Syndra does through it, and what the check found. */
+.fns li { display: grid; grid-template-columns: minmax(0, 1fr) 64px 150px; align-items: baseline; gap: 2px 16px; padding: 8px var(--card-x); border-top: 1px solid var(--divider); }
+.fns .use { font-size: var(--text-small); color: var(--faint); }
+.fns .res { display: inline-flex; align-items: flex-start; gap: 8px; font-size: var(--text-small); color: var(--faint); }
+.fns .res.warn { font-weight: 600; color: var(--warn-text); }
+.fns .res .dot { margin-top: .52em; }
+.fns .more { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 2px; padding: 2px 0 4px; font-size: var(--text-small); color: var(--muted); }
+.fns .more .lab { color: var(--faint); }
+.fns .more .num { color: var(--ink); font-variant-numeric: tabular-nums; }
+.fns-cap { padding: 10px var(--card-x) 0; max-width: calc(var(--measure) + 2 * var(--card-x)); font-size: var(--text-fine); color: var(--faint); text-wrap: pretty; }
+.notice .fns li, .notice .fns-cap { padding-left: 0; padding-right: 0; }
+.notice .fns { margin-top: 12px; }
+
+/* The dialog (components/ui/Modal.tsx, size md; ModalHeader, ModalFooter). The scrim tints, then the card
+   rises 8px from 98%, 40ms behind it. Closing, the card fades and sinks 4px, then the scrim follows. */
+.scrim { position: fixed; inset: 0; z-index: var(--layer-dialog); display: flex; align-items: center; justify-content: center; padding: 0 16px; background: var(--scrim); animation: fade var(--duration-tint) var(--ease-tint) both; }
+.dlg { display: flex; flex-direction: column; width: 100%; max-width: 520px; max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; border: 1px solid var(--line-strong); border-radius: 22px; background: var(--surface-2); box-shadow: var(--shadow-dialog); animation: settle-in var(--duration-settle) var(--ease-settle) var(--light-lead) both; }
+.dlg-h { padding: 22px 24px 0; }
+.dlg-h h2 { margin-bottom: 10px; font-family: var(--font-display); font-size: var(--text-heading); line-height: 1.2; font-weight: 600; letter-spacing: -.01em; }
+.dlg-h p { margin-bottom: 16px; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+.dlg .fns li { padding-left: 24px; padding-right: 24px; }
+.dlg .fns-cap { padding: 10px 24px 0; }
+.dlg-f { position: sticky; bottom: 0; display: flex; flex: none; flex-direction: column; gap: 10px; margin-top: 8px; padding: 20px 24px 22px; background: var(--surface-2); }
+.dlg-f p { font-size: var(--text-fine); color: var(--faint); }
+.grab { display: none; flex: none; align-items: center; justify-content: center; width: 100%; max-width: 120px; height: var(--tap); margin: 0 auto -18px; border: 0; background: transparent; cursor: pointer; }
+.grab span { width: 38px; height: 4px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--ink) 20%, transparent); }
+.scrim.leaving { animation: fade-out var(--duration-tint) var(--ease-tint) var(--light-lead) both; }
+.scrim.leaving .dlg { animation: sink-out var(--duration-tint) var(--ease-tint) both; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes settle-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes sink-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px); } }
+@keyframes sheet-rise { from { transform: translateY(100%); } to { transform: none; } }
+
+/* What you did (ActionOutcome, block): no box. Success lifts 6px and its dot answers once. */
+.outcome { display: flex; align-items: flex-start; gap: 10px; padding: 2px var(--card-x); }
+.outcome:focus { outline: none; }
+.outcome h3 { font-family: var(--font-display); font-size: var(--text-title); line-height: 1.3; font-weight: 600; }
+.outcome p { margin-top: 2px; max-width: var(--measure); text-wrap: pretty; }
+.outcome p + p { font-size: var(--text-small); color: var(--faint); }
+.outcome .dot { margin-top: .72em; }
+.outcome.fresh { animation: lift var(--duration-settle) var(--ease-settle) both; }
+/* A-25: the light has no edge and is spent before any box that holds it; six eased stops, no mask. */
+.outcome.fresh .dot::before { content: ""; position: absolute; inset: -15px; border-radius: 50%; pointer-events: none; opacity: 0;
+  --k: calc(44% * var(--hour-weight));
+  background: radial-gradient(closest-side, color-mix(in srgb, currentColor var(--k), transparent), color-mix(in srgb, currentColor calc(var(--k) * .74), transparent) 20%, color-mix(in srgb, currentColor calc(var(--k) * .44), transparent) 42%, color-mix(in srgb, currentColor calc(var(--k) * .2), transparent) 62%, color-mix(in srgb, currentColor calc(var(--k) * .06), transparent) 82%, transparent);
+  animation: answer var(--duration-flash) var(--ease-flash) 40ms both; }
+@keyframes lift { from { opacity: 0; transform: translateY(var(--travel-lift)); } to { opacity: 1; transform: none; } }
+@keyframes answer { 0% { opacity: 0; transform: scale(.5); } 28% { opacity: 1; } 100% { opacity: 0; transform: scale(1); } }
+
+/* What has been used: one band, the days nobody could count hatched, never a zero. */
+.band { display: flex; align-items: flex-end; gap: 2px; height: 44px; padding: 0 var(--card-x); }
+.band i { flex: 1; min-width: 0; border-radius: 2px 2px 0 0; background: var(--accent); }
+.band i.gap { height: 100%; background: repeating-linear-gradient(135deg, var(--chart-hatch) 0 1.5px, transparent 1.5px 5px); }
+.fig { padding: 0 var(--card-x) 10px; font-family: var(--font-display); font-size: var(--text-heading); font-weight: 600; font-variant-numeric: tabular-nums; }
+.fig small { font-family: var(--font-sans); font-size: var(--text-small); font-weight: 400; color: var(--faint); }
+.line { padding: 10px var(--card-x) 0; max-width: calc(var(--measure) + 2 * var(--card-x)); font-size: var(--text-small); color: var(--muted); text-wrap: pretty; }
+.who { width: 170px; flex: none; font-weight: 600; }
+
+/* ── Prototype chrome. Not product UI; do not build. ──────────────────────── */
+.pcap { margin: 28px 0 10px; padding-left: 10px; border-left: 1px dashed var(--line-strong); font-family: var(--font-mono); font-size: var(--text-fine); color: var(--faint); }
+.proto { position: fixed; left: 50%; bottom: 14px; z-index: 20; display: flex; flex-direction: column; gap: 8px; width: max-content; max-width: calc(100vw - 20px); padding: 10px 12px; transform: translateX(-50%); border: 1px solid var(--line-strong); border-radius: var(--radius-panel); background: color-mix(in srgb, var(--surface-2) 94%, transparent); backdrop-filter: blur(14px); box-shadow: var(--shadow-popover); font-size: var(--text-fine); }
+.proto .sw { display: flex; align-items: center; gap: 6px 14px; overflow-x: auto; scrollbar-width: none; }
+.proto .g { display: flex; flex: none; align-items: center; gap: 6px; }
+.proto .g > span { color: var(--faint); }
+.proto .seg { display: flex; padding: 2px; border-radius: var(--radius-pill); background: var(--tint-2); }
+.proto .seg button { height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--muted); font: 600 var(--text-fine)/1 var(--font-sans); white-space: nowrap; cursor: pointer; }
+.proto .seg button[aria-pressed="true"] { background: var(--surface-1); color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
+.proto .seg button em { font-style: normal; color: var(--accent-text); }
+.proto output { display: block; font-family: var(--font-mono); color: var(--faint); white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+.proto .about { max-width: 86ch; padding: 4px 2px 2px; color: var(--muted); text-wrap: pretty; }
+.proto .about b { color: var(--ink); }
+[data-bar="0"] .proto { display: none; }
+[data-bar="0"] .page { padding-bottom: 60px; }
+
+@media (max-width: 900px) {
+  .rail { display: none; }
+  :root { --page-x: 16px; --row-y: 14px; --region-gap: 32px; --text-page: 26px; --text-title: 19px; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .row .k { width: auto; flex: 1 1 100%; }
+  .fns li { grid-template-columns: minmax(0, 1fr) auto; }
+  .fns .use { display: none; }
+  /* The dialog is a sheet: it rises from the bottom edge, takes its content's height, and stops 96px short
+     of the top (Modal md). Its list keeps Read and Write: a sheet has the width a half card did not. */
+  .scrim { align-items: flex-end; padding: 0; }
+  .dlg { max-width: none; max-height: calc(100dvh - 96px); border-radius: 24px 24px 0 0; padding-bottom: env(safe-area-inset-bottom); animation-name: sheet-rise; }
+  .grab { display: flex; }
+  .dlg .fns li { grid-template-columns: minmax(0, 1fr) 44px 96px; column-gap: 12px; }
+  .dlg .fns .use { display: inline; }
+  .who { width: auto; flex: 1 1 100%; }
+  .proto { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; transform: none; }
+  .proto .about { display: none; }
+}
+
+/* Reduced motion is a designed form: colour and opacity stay, travel and the light go. */
+[data-motion="reduced"] .fold, [data-motion="reduced"] .btn { transition-duration: .01ms; }
+[data-motion="reduced"] .scrim, [data-motion="reduced"] .dlg { animation: none; } /* appears and leaves at once: no rise, no sink */
+[data-motion="reduced"] .btn:active { transform: none; }
+[data-motion="reduced"] .outcome.fresh { animation: tint-in var(--duration-tint) var(--ease-tint) both; }
+[data-motion="reduced"] .outcome.fresh .dot::before { display: none; }
+@keyframes tint-in { from { opacity: 0; } to { opacity: 1; } }
+@media (forced-colors: active) {
+  .outcome .dot::before { display: none; }
+  .dot, .notice > .nd { forced-color-adjust: none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail" aria-hidden="true">
+    <div class="brand"><i></i>Syndra</div>
+    <span class="nav">Home</span><span class="nav">People</span><span class="nav">Requests</span><span class="nav">Bundles</span>
+    <div class="grp">Changes</div>
+    <span class="nav">Pending changes</span><span class="nav">Change history</span>
+    <div class="grp">System</div>
+    <span class="nav on" id="rail-here">TrueNAS</span><span class="nav">Zitadel</span>
+  </aside>
+  <div class="col">
+    <div class="top" id="top"></div>
+    <main class="page" id="stage"></main>
+  </div>
+</div>
+
+<div class="proto" role="region" aria-label="Prototype switches">
+  <div class="sw">
+    <div class="g"><span>Option</span><div class="seg" data-key="o">
+      <button data-val="A">A · One Notice</button><button data-val="B">B · Notice and a row <em>Recommended</em></button><button data-val="C">C · A ledger card</button><button data-val="D">D · In the reach card</button></div></div>
+    <div class="g"><span>State</span><div class="seg" data-key="s">
+      <button data-val="rest">At rest</button><button data-val="held">Held</button><button data-val="removals">Held, 3 revocations wait</button><button data-val="unread">Still checking</button><button data-val="cleared">Cleared</button></div></div>
+  </div>
+  <div class="sw">
+    <div class="g"><span>View</span><div class="seg" data-key="v"><button data-val="basic">Basic</button><button data-val="advanced">Advanced</button></div></div>
+    <div class="g"><span>Where</span><div class="seg" data-key="w"><button data-val="system">System page</button><button data-val="elsewhere">Where reads show</button><button data-val="member">A member</button></div></div>
+    <div class="g"><span>Add-on</span><div class="seg" data-key="u"><button data-val="0">Not updated</button><button data-val="1">Updated</button></div></div>
+    <div class="g"><span>Theme</span><div class="seg" data-key="t"><button data-val="dark">Dark</button><button data-val="light">Light</button></div></div>
+    <div class="g"><span>Motion</span><div class="seg" data-key="m"><button data-val="full">Full</button><button data-val="reduced">Reduced</button></div></div>
+  </div>
+  <p class="about" id="about"></p>
+  <output id="readout" aria-live="off"></output>
+</div>
+
+<!-- Where overlays go (ToBody): under <body>, never inside the card that opened them. -->
+<div id="overlay"></div>
+
+<script>
+// ── State: every switch, and nothing else. In memory and in the URL only. ───────────────────────
+const P = new URLSearchParams(location.search);
+const pick = (k, d, ok) => { const v = P.get(k); return v && ok.includes(v) ? v : d; };
+const S = {
+  o: pick("o", "B", ["A", "B", "C", "D"]),
+  s: pick("s", "rest", ["rest", "held", "removals", "unread", "cleared"]),
+  v: pick("v", "basic", ["basic", "advanced"]),
+  w: pick("w", "system", ["system", "elsewhere", "member"]),
+  t: pick("t", "dark", ["dark", "light"]),
+  m: pick("m", matchMedia("(prefers-reduced-motion: reduce)").matches ? "reduced" : "full", ["full", "reduced"]),
+  u: pick("u", "0", ["0", "1"]),
+};
+let listOpen = P.get("open") === "1";
+let fresh = false; // the outcome lifts only when a press on this page caused it
+document.documentElement.dataset.bar = P.get("bar") === "0" ? "0" : "1";
+
+const PRODUCT = "TrueNAS", SYSTEM = "TrueNAS", VERSION = "26.04.0", K = 3;
+// Illustrative. The real list is the add-on's deps table, as health's version_check.functions sends it.
+const FNS = [["audit.query", "Read"], ["filesystem.getacl", "Read"], ["group.create", "Write"], ["group.delete", "Write"], ["group.query", "Read"], ["pool.dataset.query", "Read"], ["pool.dataset.set_quota", "Write"], ["pool.query", "Read"], ["sharing.smb.query", "Read"], ["user.create", "Write"], ["user.query", "Read"], ["user.update", "Write"]];
+const CHANGED = {
+  "audit.query": { word: "Missing", detail: PRODUCT + " no longer lists it for Syndra's key.", holds: [] },
+  "user.update": { word: "Changed", detail: "smb: was boolean, now string", holds: ["Lets a member set their own storage password, never logged", "Sends account changes"] },
+};
+const T = FNS.length, M = Object.keys(CHANGED).length;
+const held = () => S.s === "held" || S.s === "removals";
+const adv = () => S.v === "advanced";
+// Option B's list is a dialog. It exists only where its row does: Advanced, the system page, a report read.
+const dialogFits = () => S.o === "B" && adv() && S.w === "system" && S.s !== "unread";
+
+// ── The parts ─────────────────────────────────────────────────────────────────────────────────
+// waiting_by_function (owner, Q13, 28 Dec; proposed hold rule, Q14): per function, the waiting changes the
+// add-on last refused naming that function. Each function has its own number; a change that needs two is in
+// both; a function nothing waits on has no line, never "0". With the hold decided per change, the send as a
+// whole is not held, so the dialog's held-work line names whole operations only and the count says the rest.
+const waitingByFunction = () => held() ? { "user.update": S.s === "removals" ? 5 : 2 } : {};
+function fnList(inDialog) {
+  const h = held(), waiting = waitingByFunction();
+  return '<ul class="fns" aria-label="Functions Syndra uses on ' + PRODUCT + '">' + FNS.map(([name, use]) => {
+    const c = h ? CHANGED[name] : null;
+    if (!c) return '<li><span class="mono">' + name + '</span><span class="use">' + use + '</span><span class="res">Checked fine</span></li>';
+    const holds = inDialog ? c.holds.filter((label) => label !== "Sends account changes") : c.holds;
+    const n = inDialog ? waiting[name] : 0;
+    const waits = n ? '<span class="num">' + (n === 1 ? "1 change waits on it." : n + " changes wait on it.") + '</span>' : "";
+    return '<li><span class="mono">' + name + '</span><span class="use">' + use + '</span><span class="res warn"><span class="dot warn"></span>' + c.word + '</span>'
+      + '<span class="more"><span class="' + (c.word === "Changed" ? "mono" : "") + '">' + c.detail + '</span>'
+      + (holds.length ? '<span><span class="lab">Held because of it: </span>' + holds.join("; ") + '.</span>' : "") + waits + '</span></li>';
+  }).join("") + '</ul><p class="fns-cap">The add-on compares these with the ' + PRODUCT + ' it was built for, every time it connects.</p>';
+}
+
+// The dialog: every function, A to Z, the changed ones marked in place, and everything the health read says
+// about each (name, effect, verdict, detail, holds). Nothing else is drawn, because nothing else is sent:
+// no purpose for an unchanged function, no count of changes per function, no time a function was checked.
+// The lede is sentences the page already says, so the people line is never hidden behind the scrim.
+function dialogHtml() {
+  const h = held(), danger = S.s === "removals";
+  const lede = h
+    ? (danger ? K + " people whose access was revoked still have it on " + SYSTEM + ". " : "") + PRODUCT + " " + VERSION + " changed " + M + " functions Syndra uses. Update the add-on."
+    : PRODUCT + " " + VERSION + " answers every function Syndra uses the way its add-on expects. Nothing for you to do.";
+  return '<div class="scrim" data-scrim role="dialog" aria-modal="true" aria-labelledby="dlg-t"><div class="dlg">'
+    + '<button class="grab" tabindex="-1" aria-label="Close this sheet" data-close><span aria-hidden="true"></span></button>'
+    + '<div class="dlg-h"><h2 id="dlg-t">Functions Syndra uses</h2><p>' + lede + '</p></div>'
+    + fnList(true)
+    // One time for the whole list (version_check.checked_at): the add-on compares every function at the same
+    // moment, when it connects. No row carries a time until a row's time can differ (9j).
+    + '<div class="dlg-f"><div><button class="btn" data-close>Close</button></div><p>Checked 14:05 on 23 Dec. ' + SYSTEM + ' was read 2 min ago.</p></div>'
+    + '</div></div>';
+}
+
+function againBlock(extra, lone) {
+  return '<div class="again' + (lone ? " lone" : "") + '"><button class="btn read" data-act="read">Read again</button>' + (extra || "") + '<span class="said" data-said aria-live="polite"></span></div>';
+}
+
+function notice(withList) {
+  const danger = S.s === "removals";
+  const title = danger ? K + " people whose access was revoked still have it on " + SYSTEM + "." : PRODUCT + " " + VERSION + " changed " + M + " functions Syndra uses.";
+  const body = danger
+    ? PRODUCT + " " + VERSION + " changed " + M + " functions Syndra uses, so their revocations wait unsent. They are listed under Withdrawn access. Everything else works."
+    : "Changes that need them wait unsent. Everything else works.";
+  const next = danger ? "Update the add-on. Syndra then sends their revocations by itself." : "Update the add-on. What waited is then sent, or waits for you in Pending changes.";
+  const show = withList && adv() ? '<button class="btn show" data-toggle="nfold" data-show="Show what changed" data-hide="Hide what changed" aria-expanded="' + listOpen + '">' + (listOpen ? "Hide" : "Show") + ' what changed</button>' : "";
+  const fold = withList && adv() ? '<div class="fold" id="nfold" data-open="' + listOpen + '"' + (listOpen ? "" : " inert") + '><div>' + fnList() + '</div></div>' : "";
+  return '<div class="notice ' + (danger ? "danger" : "warn") + '" role="status"><span class="nd"></span><div><h3>' + title + '</h3><p>' + body + '</p><p class="next">' + next + '</p>' + againBlock(show) + fold + '</div></div>';
+}
+
+function outcome() {
+  const cls = fresh ? "outcome fresh" : "outcome";
+  return '<div class="' + cls + '" tabindex="-1" id="outcome" role="status"><span class="dot healthy"></span><div><h3>Checked fine</h3>'
+    + '<p>' + PRODUCT + ' ' + VERSION + ' answers every function Syndra uses the way its add-on expects.</p>'
+    + '<p>Syndra sends what waited, or it waits for you in Pending changes.</p></div></div>';
+}
+
+function ledger() { // Option C: no Notice. The card is the message, one row per thing that stopped.
+  const danger = S.s === "removals", a = adv();
+  const rows = [];
+  if (danger) rows.push('<div class="reading danger"><span class="dot danger"></span><div><div class="w">' + K + ' people whose access was revoked still have it</div><p>Their revocations wait unsent. They are listed under Withdrawn access.</p></div></div>');
+  const item = (label, word, fn) => '<div class="row"><span class="grow">' + label + (a ? '<span class="mono muted" style="display:block">' + fn + '</span>' : "") + '</span><span class="seat warn"><span class="dot warn"></span>' + word + '</span></div>';
+  rows.push(item("Lets a member set their own storage password, never logged", "Held", "user.update · smb: was boolean, now string"));
+  rows.push(item("Reads SMB activity", "Not available", "audit.query · missing"));
+  rows.push(item("Sends account changes", "Held", "user.update · smb: was boolean, now string"));
+  return '<div class="card"><div class="card-h"><h3>Held for an add-on update</h3><span class="count ' + (danger ? "danger" : "warn") + '">' + M + ' functions changed</span><span class="note">' + PRODUCT + ' ' + VERSION + '. Everything else works. Update the add-on.</span></div>'
+    + rows.join("") + againBlock("", true) + '</div>';
+}
+
+function reachCard() {
+  const h = held(), quiet = h || S.s === "unread";
+  let out = '<div class="card"><div class="card-h"><h3>Syndra\'s reach</h3></div>'
+    + '<div class="reading"><span class="dot healthy"></span><div><div class="w">Answering<span class="pips" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="faint">Answered 1 min ago</span></div>'
+    + (quiet ? "" : '<p>Accepting changes. Nothing is in flight.</p>') + '</div></div>';
+  if (S.s === "unread") out += '<div class="reading"><span class="dot neutral"></span><div><div class="w">Still checking ' + PRODUCT + '</div><p>Syndra\'s add-on hasn\'t finished checking ' + PRODUCT + ' yet. Changes wait, and it checks again by itself. Nothing for you to do.</p></div></div>';
+  if (S.o === "D" && h) { // Option D: today's seat, reworded. Names inline in Advanced; the list under a button.
+    if (S.s === "removals") out += '<div class="reading danger"><span class="dot danger"></span><div><div class="w">' + K + ' people whose access was revoked still have it</div><p>Their revocations wait unsent until the add-on is updated. They are listed under Withdrawn access.</p></div></div>';
+    const names = adv() ? ': <span class="mono">audit.query</span> (missing), <span class="mono">user.update</span> (changed)' : "";
+    const show = adv() ? '<button class="btn show" data-toggle="dfold" data-show="Show the ' + T + ' functions" data-hide="Hide the ' + T + ' functions" aria-expanded="' + listOpen + '">' + (listOpen ? "Hide" : "Show") + ' the ' + T + ' functions</button>' : "";
+    out += '<div class="reading warn"><span class="dot warn"></span><div><div class="w">Held for an add-on update</div><p>' + PRODUCT + ' ' + VERSION + ' changed ' + M + ' functions Syndra uses' + names + '. They stay off; everything else works. Update the add-on.</p>' + againBlock(show) + '</div></div>';
+    if (adv()) out += '<div class="fold" id="dfold" data-open="' + listOpen + '"' + (listOpen ? "" : " inert") + '><div>' + fnList() + '</div></div>';
+  }
+  return out + '</div>';
+}
+
+function healthCard() {
+  let out = '<div class="card"><div class="card-h"><h3>What ' + SYSTEM + ' reports</h3></div>'
+    + '<div class="row"><span class="k">Version</span><span class="v">' + PRODUCT + ' ' + VERSION + '</span></div>'
+    + '<div class="row"><span class="k">Storage pools</span><span class="v">1 pool, healthy</span></div>'
+    + '<div class="row"><span class="k">API key</span><span class="v">Expires 14 Mar 2027</span></div>';
+  if (S.o === "B" && adv()) { // Option B: the evidence is a row of the report it came from. Always here in Advanced.
+    // The row is not a button: its action seat holds one (CardRow `action`), and the seat keeps its width
+    // when there is nothing to open, so the words beside it never move.
+    if (S.s === "unread") {
+      out += '<div class="row top"><span class="grow">Functions Syndra uses</span><span class="seat quiet">Not checked yet</span><span class="act"></span></div>';
+    } else {
+      const h = held();
+      const names = h ? '<span class="names mono">' + Object.keys(CHANGED).join(", ") + '</span>' : "";
+      const seat = h ? '<span class="seat warn"><span class="dot warn"></span>' + M + ' of ' + T + ' changed</span>' : '<span class="num">' + T + '</span>';
+      out += '<div class="row top"><span class="grow">Functions Syndra uses' + names + '</span>' + seat
+        + '<span class="act"><button class="btn" data-dialog aria-haspopup="dialog">Show the list</button></span></div>';
+    }
+  }
+  return out + '</div>';
+}
+
+function canDo() {
+  const h = held();
+  const op = (label, word, tone, why) => '<div class="row"><span class="grow">' + label + '</span><span class="seat ' + (tone === "warn" ? "warn" : "") + '"><span class="dot ' + tone + '"></span>' + word + '</span>' + (h && why ? '<span class="sub">Not available: ' + why + '</span>' : "") + '</div>';
+  return '<div class="card"><div class="card-h"><h3>What it can do</h3><span class="note">As reported by the connection to ' + SYSTEM + '</span></div>'
+    + op("Creates an account", "Runs by itself", "neutral")
+    + op("Deletes an account", "Stops and asks", "warn")
+    + op("Lets a member set their own storage password, never logged", "Runs by itself", "neutral", PRODUCT + " changed user.update, which this needs. Update the add-on.")
+    + op("Reads SMB activity", "Runs by itself", "neutral", PRODUCT + " no longer offers audit.query, which this needs. Update the add-on.")
+    + op("Reads space used and quota", "Runs by itself", "neutral")
+    + '</div>';
+}
+
+function seat() {
+  if (S.s === "cleared") return outcome();
+  if (!held()) return "";
+  if (S.o === "A") return notice(true);
+  if (S.o === "B") return notice(false);
+  if (S.o === "C") return ledger();
+  return "";
+}
+
+function systemPage() {
+  return '<div class="ph"><h1>' + SYSTEM + '</h1><p class="meta">' + PRODUCT + ' ' + VERSION + '</p><p class="lede">Whether Syndra can reach ' + SYSTEM + ', what waits on you there, and who has an account on it.</p></div>'
+    + '<div class="strip page-read"><span class="dot healthy"></span><span>' + SYSTEM + ' was read 2 min ago</span></div>'
+    + '<section class="region" id="land"><h2>Whether changes can land</h2><div class="stack">' + seat() + '<div class="grid">' + reachCard() + healthCard() + '</div></div></section>'
+    + '<section class="region" id="runs"><h2>What runs here</h2><div class="stack">' + canDo() + '</div></section>';
+}
+
+// Where reads show. The unchecked read is a kept copy (design-version-check §6.1), so it wears the
+// stale card and the provisional dot the strip already has: an amber ring, and no Read again.
+function elsewhere() {
+  const u = held();
+  const line = u
+    ? '<div class="strip warn" style="padding:0 var(--card-x) 10px"><span class="dot ring"></span><span>' + PRODUCT + ' changed how it answers this. Syndra shows it but doesn\'t act on it or count it. Update the add-on.</span></div>'
+    : '<div class="strip" style="padding:0 var(--card-x) 10px"><span class="dot healthy"></span><span>Storage was read 2 min ago</span></div>';
+  const bars = Array.from({ length: 30 }, (_, i) => u && i > 26 ? '<i class="gap"></i>' : '<i style="height:' + (24 + ((i * 37) % 60)) + '%"></i>').join("");
+  return '<div class="ph"><h1>Where reads show</h1><p class="lede">Five places outside the system page that read ' + SYSTEM + '. Switch the state to Held to see each one unchecked.</p></div>'
+    + '<p class="pcap">1 · a person\'s storage card, to an operator (ReadFreshness, kept, reason unchecked)</p>'
+    + '<div class="card' + (u ? " stale" : "") + '"><div class="card-h"><h3>Storage on ' + SYSTEM + '</h3></div>' + line
+    + '<div class="row"><span class="k">Home folder</span><span class="v">12.4 GB of 50 GB</span></div><div class="row"><span class="k">Groups</span><span class="v">laser-lab, wood-shop</span></div></div>'
+    + '<p class="pcap">2 · what has been used (UsageCard)</p>'
+    + '<div class="card"><div class="card-h"><h3>Sessions</h3><span class="note">Last 30 days</span></div><div class="fig">412 <small>sessions</small></div><div class="band" role="img" aria-label="Sessions per day, last 30 days' + (u ? "; the last 3 days were not counted" : "") + '">' + bars + '</div>'
+    + (u ? '<p class="line">Not counted since 23 Dec: ' + PRODUCT + ' changed how it reports this. Update the add-on.</p>' : '<p class="line faint">Counted through today.</p>') + '</div>'
+    + '<p class="pcap">3 · a read with nothing to give: Rehearse, the dormant list (NotReadLine)</p>'
+    + (u ? '<div class="strip warn"><span class="dot ring"></span><span>' + PRODUCT + ' changed how it answers this, so Syndra won\'t use it. Update the add-on.</span></div>' : '<div class="strip"><span class="dot healthy"></span><span>Read 2 min ago</span></div>')
+    + '<p class="pcap">4 · Withdrawn access, a row still on its way</p>'
+    + '<div class="card"><div class="row" style="border-top:0"><span class="who">Bianca Belair</span><span class="grow muted">' + (u
+      ? 'Recorded 23 Dec. Not yet applied on ' + SYSTEM + ': it waits for an add-on update. Until it is, the account there still works. Syndra applies it by itself once the add-on is updated.'
+      : 'Recorded 23 Dec. Applied on ' + SYSTEM + ' 23 Dec.') + '</span></div></div>'
+    + '<p class="pcap">5 · Pending changes, after Send (drain-outcome)</p>'
+    + (u ? '<div class="outcome"><span class="dot warn"></span><div><h3>Sent 4 of 7.</h3><p>' + SYSTEM + ' is waiting for an add-on update, so 3 changes were not sent.</p><p>Once the add-on is updated, revocations go on their own; send the rest again.</p></div></div>'
+         : '<div class="outcome"><span class="dot healthy"></span><div><h3>Sent 7 of 7.</h3><p>Every change reached ' + SYSTEM + '.</p><p>Nothing for you to do.</p></div></div>');
+}
+
+function member() {
+  const u = held();
+  return '<div class="ph"><h1>Network storage</h1><p class="lede">Your space on ' + SYSTEM + ', and how to reach it.</p></div>'
+    + '<div class="stack" style="margin-top:24px"><div class="card' + (u ? " stale" : "") + '"><div class="card-h"><h3>Your space</h3></div>'
+    + (u ? '<div class="strip warn" style="padding:0 var(--card-x) 10px"><span class="dot ring"></span><span>' + SYSTEM + ' was updated, so this may be incomplete. Makerspace staff know. Nothing for you to do.</span></div>'
+         : '<div class="strip" style="padding:0 var(--card-x) 10px"><span class="dot healthy"></span><span>' + SYSTEM + ' was read 2 min ago</span></div>')
+    + '<div class="row"><span class="k">Used</span><span class="v">12.4 GB of 50 GB</span></div><div class="row"><span class="k">Address</span><span class="v mono">smb://storage.example.edu/cody.rhodes</span></div></div>'
+    + (u ? '<p class="pcap">a member\'s own action while it is held (set a storage password)</p><div class="outcome"><span class="dot warn"></span><div><h3>Not sent</h3><p>Nothing went out. ' + SYSTEM + ' was updated and makerspace staff need to update Syndra first.</p><p>Ask makerspace staff.</p></div></div>' : "")
+    + '</div>';
+}
+
+const ABOUT = {
+  A: "<b>A · One Notice, the list folds inside it.</b> Everything in one place, in the part every dysfunction already uses. The cost: a table inside a tinted box, two buttons side by side, and nothing for Advanced to open at rest. After Carbon's inline notification with its details link.",
+  B: "<b>B · The Notice says who and what to do; the report's own row holds the list. Recommended.</b> People first, in one sentence, with one control. The evidence is a row of What TrueNAS reports, in Advanced, always in its seat; its button opens a dialog with every function and all the health read says about each (owner, 27 Dec). The cost: while the dialog is open it covers the notice, so its first lines say the notice's again. After Terraform's plan (the gist, then the evidence).",
+  C: "<b>C · A ledger card, no Notice.</b> One row per thing that stopped, the reason beside it. The richest read. The cost: a card that appears with data, no Notice for a dysfunction, and Basic loses the reasons. After 1Password Watchtower: problems by cause, one fix each.",
+  D: "<b>D · In the reach card, where it is today.</b> No new part, the calmest. The cost: people still holding revoked access read at the weight of a missing key date, and the rows only draw while the add-on answers. After Primer's degraded experiences: say it inline, beside the part it affects.",
+};
+
+// ── Render ────────────────────────────────────────────────────────────────────────────────────
+function render() {
+  const root = document.documentElement;
+  root.dataset.theme = S.t; root.dataset.motion = S.m;
+  document.querySelectorAll(".proto .seg").forEach((seg) => seg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(S[seg.dataset.key] === b.dataset.val))));
+  document.getElementById("top").innerHTML = S.w === "member" ? "<b>Network storage</b>" : S.w === "elsewhere" ? "People <span>/</span> <b>Liv Morgan</b>" : "System <span>/</span> <b>" + SYSTEM + "</b>";
+  document.getElementById("rail-here").textContent = S.w === "member" ? "Network storage" : SYSTEM;
+  document.getElementById("stage").innerHTML = S.w === "system" ? systemPage() : S.w === "elsewhere" ? elsewhere() : member();
+  document.getElementById("about").innerHTML = ABOUT[S.o];
+  const state = S.s === "unread" ? "unread" : held() ? "changed" : "unchanged";
+  document.getElementById("readout").textContent = "version_check.state: " + state + " · functions changed: " + (held() ? M : 0) + " of " + (S.s === "unread" ? "?" : T)
+    + " · waiting_removals: " + (S.s === "removals" ? K : "absent") + " · waiting_by_function: " + (held() ? JSON.stringify(waitingByFunction()) : "absent") + " · view: " + S.v + " · option " + S.o + " · list: " + (listOpen ? "open" : "closed");
+  const q = new URLSearchParams(S); if (listOpen) q.set("open", "1"); if (root.dataset.bar === "0") q.set("bar", "0");
+  try { history.replaceState(null, "", "?" + q.toString()); } catch { /* sandboxed or file preview: the URL just doesn't follow */ }
+  if (fresh) { const o = document.getElementById("outcome"); if (o) o.focus({ preventScroll: true }); fresh = false; }
+  drawDialog();
+}
+
+// ── The dialog's behaviour, as useDialogFocusTrap has it: focus lands on the safe control (Close, the only
+// one), Tab stays inside, Esc and the scrim close it, the page behind is inert, focus goes back to the opener.
+const overlay = document.getElementById("overlay");
+function drawDialog() {
+  const on = listOpen && dialogFits(), was = !!overlay.firstElementChild;
+  if (on && !was) overlay.innerHTML = dialogHtml();
+  if (!on) overlay.innerHTML = "";
+  document.querySelector(".app").toggleAttribute("inert", on);
+  document.querySelector(".proto").toggleAttribute("inert", on);
+  if (on && !was) overlay.querySelector(".btn[data-close]").focus({ preventScroll: true });
+}
+function closeDialog() {
+  const scrim = overlay.firstElementChild;
+  if (!scrim || scrim.classList.contains("leaving")) return;
+  const done = () => { listOpen = false; render(); const b = document.querySelector("[data-dialog]"); if (b) b.focus({ preventScroll: true }); };
+  if (S.m === "reduced") return done();
+  scrim.classList.add("leaving");
+  setTimeout(done, 170); // tint (120ms), the scrim 40ms behind the card
+}
+overlay.addEventListener("click", (e) => { if (e.target.closest("[data-close]") || e.target.matches("[data-scrim]")) closeDialog(); });
+document.addEventListener("keydown", (e) => {
+  if (!overlay.firstElementChild) return;
+  if (e.key === "Escape") { e.preventDefault(); closeDialog(); }
+  if (e.key === "Tab") { e.preventDefault(); overlay.querySelector(".btn[data-close]").focus(); }
+});
+
+document.querySelector(".proto").addEventListener("click", (e) => {
+  const b = e.target.closest(".seg button"); if (!b) return;
+  S[b.parentElement.dataset.key] = b.dataset.val;
+  if (b.parentElement.dataset.key === "o") listOpen = false; // an open fold in A is not an open dialog in B
+  render();
+});
+
+document.getElementById("stage").addEventListener("click", (e) => {
+  if (e.target.closest("[data-dialog]")) { listOpen = true; render(); return; }
+  const t = e.target.closest("[data-toggle]");
+  if (t) { // open in place: the control keeps its seat, the list opens on its own line
+    listOpen = t.getAttribute("aria-expanded") !== "true";
+    t.setAttribute("aria-expanded", String(listOpen));
+    if (t.dataset.show) t.textContent = listOpen ? t.dataset.hide : t.dataset.show;
+    const fold = document.getElementById(t.dataset.toggle);
+    fold.dataset.open = String(listOpen); fold.toggleAttribute("inert", !listOpen);
+    return;
+  }
+  const r = e.target.closest('[data-act="read"]');
+  if (r && !r.disabled) { // the fresh health read (GET /targets/{t}/health?fresh=true), acted out
+    const said = r.parentElement.querySelector("[data-said]");
+    r.disabled = true; r.textContent = "Reading"; said.textContent = "Reading " + SYSTEM + " now.";
+    setTimeout(() => {
+      if (S.u === "1") { S.s = "cleared"; fresh = true; render(); return; }
+      r.disabled = false; r.textContent = "Read again";
+      said.textContent = "Read just now: " + PRODUCT + " still answers them differently. Update the add-on, then read again.";
+    }, 900);
+  }
+});
+
+render();
+</script>
+</body>
+</html>

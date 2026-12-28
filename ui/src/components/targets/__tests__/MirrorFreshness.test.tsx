@@ -108,10 +108,10 @@ describe("how old the add-on's mirror is", () => {
   });
 });
 
-// Slice 9c: a write on an untested version is held, not refused (TARGET_VERSION_UNSUPPORTED is
-// 503, the row waits unspent), and the notice ends with the one step that releases it (copy guide §19).
-describe("the untested-version notice", () => {
-  it("says changes are held, and to update the add-on", () => {
+// Slice 9c held a write on an untested version; 9h draws the hold's own notice (copy guide §19). An add-on
+// whose report names no function says so without making up a number, and never "refused".
+describe("the version hold's notice", () => {
+  it("says changes that need it wait, and to update the add-on", () => {
     currentHealth = {
       read: NOW(),
       reachable: true,
@@ -123,11 +123,8 @@ describe("the untested-version notice", () => {
     };
     renderTarget();
 
-    expect(
-      screen.getByText(
-        /This version of Truenas has not been tested with Syndra\. Reads keep working; changes are held\. Update the add-on\.$/,
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/refused/)).toBeNull();
+    expect(screen.getByText("truenas_scale 26.04.0 changed functions Syndra uses.")).toBeInTheDocument();
+    expect(screen.getByText(/Update the add-on\. What waited is then sent/)).toBeInTheDocument();
+    expect(screen.queryByText(/Untested|refused/)).toBeNull();
   });
 });

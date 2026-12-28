@@ -147,6 +147,25 @@ describe("a revocation recorded and not yet applied", () => {
     expect(line.match(/Syndra applies it by itself/g)).toHaveLength(1);
   });
 
+  // A removal the add-on held for its version check (its row's held_by, §14): an update lifts it, and no
+  // function is named (PR 282 fix round 2).
+  it("says a held removal waits for an add-on update, naming no function", () => {
+    const row = { target: "truenas", recorded_at: "2026-11-20T09:00:00Z", created_at: "", held_by: ["user.update"] };
+    expect(notYetAppliedLine(row, "TrueNAS")).toBe(
+      "Recorded 20 Nov. Not yet applied on TrueNAS: it waits for an add-on update. Until it is, the account there still works. Syndra applies it by itself once the add-on is updated.",
+    );
+    expect(notYetAppliedLine(row, "TrueNAS", undefined, false)).toMatch(/Press Send on Pending changes once the add-on is updated\.$/);
+    expect(notYetAppliedLine(row, "TrueNAS")).not.toMatch(/user\.update/);
+  });
+
+  // Not known yet whether the background drain is on: no promise, and a next step (PR 282 fix round 3).
+  it("promises nothing for a held removal while the drain is not known", () => {
+    const row = { target: "truenas", recorded_at: "2026-11-20T09:00:00Z", created_at: "", held_by: ["user.update"] };
+    const line = notYetAppliedLine(row, "TrueNAS", undefined, null);
+    expect(line).toMatch(/Once the add-on is updated, open Pending changes to see what still waits\.$/);
+    expect(line).not.toMatch(/by itself/);
+  });
+
   it("says the role is kept in Zitadel until it lands", async () => {
     await renderPage();
     expect(screen.getByText(/Not yet applied in Zitadel; until it is, they keep the role there/)).toBeInTheDocument();

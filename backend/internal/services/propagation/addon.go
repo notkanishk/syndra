@@ -337,6 +337,9 @@ func (res *DrainResult) deferUnsent(ctx context.Context, row models.PendingPropa
 	}
 	res.Requeued++
 	res.Deferred++
+	if len(heldBy) > 0 {
+		res.Held++
+	}
 }
 
 // unsentDelay is how long a send where nothing went out waits: the add-on's

@@ -57,6 +57,11 @@ export interface PendingRow {
    * rule (db.sendsOnItsOwn); never worked out from op_type here.
    */
   sends_on_its_own?: boolean;
+  /**
+   * The functions the add-on named when it last held this change for its version check (design-version-check
+   * §14): present means it waits for an add-on update. The app's own words, never said in Basic.
+   */
+  held_by?: string[];
   /** When a row Zitadel didn't take is tried again. Absent on a row never tried. */
   not_before?: string;
   /** Where it stands under the one retry model, when Syndra sends it again on its own. */
@@ -72,6 +77,8 @@ export interface DrainResult {
   applied: number;
   failed: number;
   requeued: number;
+  /** Of `requeued`, the changes the add-on held for its version check (their rows' `held_by`, design-version-check §14). */
+  held?: number;
   /**
    * Rows whose Zitadel outcome was decided but whose state could NOT be
    * persisted (mark/requeue/ledger-reconcile failed). Such a row stays in_flight
@@ -112,6 +119,8 @@ export interface DrainPass {
   applied: number;
   failed: number;
   requeued: number;
+  /** As DrainResult's. */
+  held?: number;
   abandoned: number;
   errored: number;
   exhausted?: number;

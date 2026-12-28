@@ -110,8 +110,8 @@ func TestAnUncheckedReadIsKeptAndOutdated(t *testing.T) {
 	if s.State != ReadKept || s.Reason != ReasonUnchecked || s.TakenAt == nil || s.Detail != "TrueNAS changed user.query." {
 		t.Fatalf("want kept, unchecked, dated, the add-on's note: %+v", s)
 	}
-	if why := s.Why(); why.Reason != ReasonAddonOutdated || why.Detail != "" {
-		t.Fatalf("an unchecked copy is not a reading because the add-on is behind: %+v", why)
+	if why := s.Why(); why.Reason != ReasonAddonOutdated || why.Cause != CauseUnchecked || why.Detail != "" {
+		t.Fatalf("an unchecked copy is not a reading because the add-on is behind, said as unchecked (9h): %+v", why)
 	}
 }
 

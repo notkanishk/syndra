@@ -20,7 +20,10 @@ const rows = section
   .map(([reader, reasons, cause, wait, says]) => ({ reader, reasons: reasons.split(", "), cause, wait, says }));
 
 const OPERATOR: Reader = { audience: "operator", person: "" };
-const fill = (s: string) => s.replaceAll("{system}", "Ringside NAS").replaceAll("{product}", "TrueNAS").replaceAll("{n}", "9");
+const fill = (s: string) =>
+  s.replaceAll("{system}", "Ringside NAS").replaceAll("{product}", "TrueNAS").replaceAll("{n}", "9");
+/** "functions named" is not a cause on the wire: it is a detail naming them (TARGET_VERSION_UNSUPPORTED). */
+const causeOf = (cause: string) => (cause === "—" ? {} : cause === "functions named" ? { detail: "user.update" } : { cause });
 
 describe("why a system was not read, as the guide's section 19 says it", () => {
   it("finds the table", () => {
@@ -30,7 +33,7 @@ describe("why a system was not read, as the guide's section 19 says it", () => {
   // The UI composes the read sentences; a member's write sentence and `unusable` only come inside a 503's message.
   const said = rows.filter((r) => r.reader !== "member write" && r.cause !== "unusable");
   it.each(said.flatMap((r) => r.reasons.map((reason) => [r.reader, reason, r.cause, r] as const)))("%s, %s, %s", (reader, reason, cause, row) => {
-    const why = { reason, ...(cause !== "—" ? { cause } : {}), ...(row.wait !== "—" ? { retryAfter: 9 } : {}) };
+    const why = { reason, ...causeOf(cause), ...(row.wait !== "—" ? { retryAfter: 9 } : {}) };
     expect(whyLine(why, "Ringside NAS", reader === "operator" ? OPERATOR : MEMBER, "TrueNAS")).toBe(fill(row.says));
   });
 
@@ -48,4 +51,10 @@ describe("why a system was not read, as the guide's section 19 says it", () => {
     expect(section).toContain(`| ${UNCONFIRMED_WORD} · This may have been applied. · ${UNCONFIRMED_NEXT} |`);
     expect(section).toContain(`| ${NOTHING_SENT_WORD} |`);
   });
+});
+
+// Owner, Q6 (27 Dec 2026): function names appear in Advanced's list only, never in a sentence Syndra writes.
+it("never names the functions in the sentence it writes for them", () => {
+  const line = whyLine({ reason: "addon_outdated", detail: "user.update, user.query" }, "Ringside NAS", OPERATOR, "TrueNAS");
+  expect(line).not.toMatch(/user\.update|user\.query/);
 });

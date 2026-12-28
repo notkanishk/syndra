@@ -275,8 +275,8 @@ func TestAPlanNothingMayConcludeFromQueuesNothing(t *testing.T) {
 		want       string
 		unrecorded bool
 	}{
-		"unchecked":                       {addons.PlanResult{Current: false, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}}, db.UnreconciledAddonOutdated, false},
-		"current but unchecked":           {addons.PlanResult{Current: true, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}}, db.UnreconciledAddonOutdated, false},
+		"unchecked":                       {addons.PlanResult{Current: false, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}}, db.UnreconciledAddonHeld, false},
+		"current but unchecked":           {addons.PlanResult{Current: true, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}}, db.UnreconciledAddonHeld, false},
 		"kept, app unreachable":           {addons.PlanResult{Current: false, Stale: &addons.Stale{Reason: "unreachable"}}, db.UnreconciledStaleRead, false},
 		"unchecked, a finding unrecorded": {addons.PlanResult{Current: false, Stale: &addons.Stale{Reason: addons.ReasonUnchecked}}, db.UnreconciledFindingsUnrecorded, true},
 	} {

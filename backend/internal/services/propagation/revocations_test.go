@@ -393,7 +393,7 @@ func TestAVersionHoldHoldsTheRowAndSendsTheOneBehindIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Halted || len(h.dispatched) != 2 || !slices.Equal(h.applied, []string{"sent"}) {
+	if res.Halted || len(h.dispatched) != 2 || !slices.Equal(h.applied, []string{"sent"}) || res.Held != 1 || res.Requeued != 1 {
 		t.Fatalf("the pass goes on past a held row: %+v, sent %d, applied %v", res, len(h.dispatched), h.applied)
 	}
 	if !slices.Equal(h.released, []string{"held"}) || len(h.heldBy) != 1 || !slices.Equal(h.heldBy[0], []string{"user.update"}) ||
@@ -411,8 +411,12 @@ func TestAnOutageDefersARowHeldByNothing(t *testing.T) {
 	h := stubAddonDrain(t, addonRow("o1"))
 	closed := addons.CallResponse{Outcome: addons.OutcomeUnreached, Err: errors.New("dial tcp: connection refused")}
 	h.resp = addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Err: closed.Err, Why: addons.Unread(closed)}
-	if _, err := DrainAddon(context.Background(), "truenas"); err != nil {
+	res, err := DrainAddon(context.Background(), "truenas")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if res.Held != 0 {
+		t.Fatalf("an outage is not counted as held: %+v", res)
 	}
 	if len(h.heldBy) != 1 || h.heldBy[0] != nil {
 		t.Fatalf("an outage holds by no function, got %v", h.heldBy)
