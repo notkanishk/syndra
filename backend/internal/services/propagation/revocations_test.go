@@ -505,3 +505,45 @@ func TestWaitingCountsANarrowedAccountsRemoval(t *testing.T) {
 		t.Fatalf("counted under %v and %v, want no function and the narrowed accounts", functions, narrowed)
 	}
 }
+
+// A function the add-on stopped keeps its schema's verdict, unchanged, and
+// its report's state with it (design-version-check §12.2): the report halts
+// all the same (VersionCheck.Halts), so what it holds is waiting, counted
+// under the stopped function, beside a narrowed account's removal.
+func TestWaitingCountsAStoppedFunctionsHeldChanges(t *testing.T) {
+	stubAddonDrain(t)
+	var functions, narrowed []string
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, f, n []string) (int, error) {
+		functions, narrowed = f, n
+		return 2, nil
+	}))
+	t.Cleanup(swap(&countByFunction, func(context.Context, string) (map[string]int, error) {
+		return map[string]int{"user.update": 4, "user.query": 1}, nil
+	}))
+	report := addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{
+		{Name: "user.update", Verdict: "unchanged", Observed: []addons.ObservedRecord{{Subject: "kane"}, {Subject: "edge", Narrowed: true}}},
+		{Name: "user.query", Verdict: "unchanged"},
+	}}
+	removals, byFunction, err := Waiting(context.Background(), "truenas", report)
+	if err != nil || removals != 2 || !maps.Equal(byFunction, map[string]int{"user.update": 4}) {
+		t.Fatalf("got %d %v (%v), want 2 and user.update's 4", removals, byFunction, err)
+	}
+	if !slices.Equal(functions, []string{"user.update"}) || !slices.Equal(narrowed, []string{"edge"}) {
+		t.Fatalf("counted under %v and %v, want user.update and the narrowed account", functions, narrowed)
+	}
+}
+
+// A halt while checking carries the last miss's cause and wait, so Try again
+// and the one-row pass word it as the monitor saw it (HaltWhy).
+func TestACheckingHaltCarriesTheLastMissesCause(t *testing.T) {
+	st := addons.HealthState{State: addons.StateChecking, LastMiss: addons.StateAddonUnreachable, LastMissCause: addons.CauseTimeout, RetryAfter: 30}
+	want := addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseTimeout, RetryAfter: 30}
+	if got := haltWhy(st); got == nil || *got != want {
+		t.Fatalf("haltWhy = %+v, want %+v", got, want)
+	}
+	t.Cleanup(swap(&addonState, func(string) addons.HealthState { return st }))
+	res, err := SendAddonRow(context.Background(), "truenas", "o1")
+	if err != nil || !res.Halted || res.Unsent == nil || *res.Unsent != want {
+		t.Fatalf("SendAddonRow = %+v %v, want halted with %+v", res, err, want)
+	}
+}

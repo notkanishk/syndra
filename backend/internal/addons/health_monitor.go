@@ -70,8 +70,10 @@ type HealthState struct {
 	// (design-version-check §14). Never sent: health carries version_check.
 	VersionCheck VersionCheck `json:"-"`
 	// LastMiss is the class of the last probe when it missed (missOf), empty
-	// when none has. It is never sent: the drain's halt reason reads it.
-	LastMiss ReachState `json:"-"`
+	// when none has, and LastMissCause its cause. Never sent: the drain's
+	// halt reads them.
+	LastMiss      ReachState `json:"-"`
+	LastMissCause string     `json:"-"`
 }
 
 // Answering says the target is reachable: the one test every reader makes.
@@ -114,7 +116,7 @@ func newHealthMonitor() *healthMonitor {
 var monitor = newHealthMonitor()
 
 // writer takes target's one writer: the read, observe and releaseIfChanged
-// run under it as one step, in probe and Recheck alike, so an older read
+// run under it as one step (lockedRead), in probe and Recheck alike, so an older read
 // never lands after a newer one and what follows a changed report runs once
 // per change. A one-slot channel, not a mutex, so the wait ends with ctx;
 // false when it does.
@@ -257,7 +259,7 @@ func (m *healthMonitor) state(target string, now time.Time) HealthState {
 	if r.misses > 0 {
 		missed := r.firstMissAt
 		st.MissedSince = &missed
-		st.LastMiss, _ = missOf(r.last)
+		st.LastMiss, st.LastMissCause = missOf(r.last)
 	}
 	if !st.Answering() && r.retryAt.After(now) {
 		st.RetryAfter = int(math.Ceil(r.retryAt.Sub(now).Seconds()))
@@ -278,16 +280,13 @@ func (m *healthMonitor) last(target string) TargetHealth {
 func HealthOf(target string) HealthState { return monitor.state(target, timeNow().UTC()) }
 
 // ProbeAll reads every registered target's health once, in parallel, each
-// bounded by probeTimeout: one dead add-on costs its own 5 s, not everyone's.
-// main runs it once before the listener serves, then every probeInterval.
+// read bounded by probeTimeout (lockedRead): one dead add-on costs its own
+// 5 s, not everyone's. main runs it once before the listener serves, then
+// every probeInterval.
 func ProbeAll(ctx context.Context) error {
 	var wg sync.WaitGroup
 	for _, reg := range Registered() {
-		wg.Go(func() {
-			ctx, cancel := context.WithTimeout(ctx, probeTimeout)
-			defer cancel()
-			probe(ctx, reg.Target)
-		})
+		wg.Go(func() { probe(ctx, reg.Target) })
 	}
 	wg.Wait()
 	return nil

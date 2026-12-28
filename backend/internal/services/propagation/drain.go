@@ -306,27 +306,36 @@ func unanswered(ctx context.Context, target, reason string) DrainResult {
 	return DrainResult{Halted: true, Reason: reason, Waiting: n}
 }
 
-// haltReason is why an add-on pass does not send, "" when it may, first match
-// wins: checking, as the last miss's class (addon_unreachable before any
-// probe, design §13.1); not answering, as the monitor's state; then the
-// lifecycle switch, empty or active sends, draining, and any other word
-// read_only. A version hold never halts a pass: the add-on holds each change
-// that needs a changed function, and every other is sent
+// haltWhy is why an add-on pass does not send, nil when it may, first match
+// wins: checking, as the last miss's class and cause (addon_unreachable
+// before any probe, design §13.1); not answering, as the monitor's state, its
+// wait kept; then the lifecycle switch, empty or active sends, draining, and
+// any other word read_only. A version hold never halts a pass: the add-on
+// holds each change that needs a held function, and every other is sent
 // (design-version-check §14).
-func haltReason(st addons.HealthState) string {
+func haltWhy(st addons.HealthState) *addons.Why {
 	switch {
 	case st.State == addons.StateChecking && st.LastMiss != "":
-		return string(st.LastMiss) // the class the last probe saw, never one it did not
+		// The class the last probe saw, never one it did not.
+		return &addons.Why{Reason: string(st.LastMiss), Cause: st.LastMissCause, RetryAfter: st.RetryAfter}
 	case st.State == addons.StateChecking:
-		return addons.ReasonAddonUnreachable
+		return &addons.Why{Reason: addons.ReasonAddonUnreachable}
 	case !st.Answering():
-		return string(st.State)
+		return &addons.Why{Reason: string(st.State), Cause: st.Cause, RetryAfter: st.RetryAfter}
 	case st.Lifecycle == "", st.Lifecycle == "active":
-		return ""
+		return nil
 	case st.Lifecycle == "draining":
-		return "draining"
+		return &addons.Why{Reason: "draining"}
 	}
-	return "read_only"
+	return &addons.Why{Reason: "read_only"}
+}
+
+// haltReason is haltWhy's reason, "" when the pass may send.
+func haltReason(st addons.HealthState) string {
+	if why := haltWhy(st); why != nil {
+		return why.Reason
+	}
+	return ""
 }
 
 // pruneAfterDrain is the retention work, run once per drain rather than once

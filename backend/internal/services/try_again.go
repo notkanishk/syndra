@@ -16,7 +16,7 @@ var (
 	addonRegistered   = addons.Get
 	tryDrainLock      = db.TryAcquireDrainLock
 	readAddonHealth   = addons.Recheck
-	addonHaltReason   = propagation.HaltReason
+	addonHaltWhy      = propagation.HaltWhy
 	firstWaitingRow   = db.FirstWaitingRow
 	dispatchOperation = addonop.Dispatch
 	sendAddonRow      = propagation.SendAddonRow
@@ -75,8 +75,10 @@ func TryAgain(ctx context.Context, target, function, subject, seenAt, actor stri
 	}
 	defer release()
 
+	// Answered, or nothing is picked, armed or sent: an add-on that cannot
+	// read its app (reachable false) answers app_unreachable.
 	before := readAddonHealth(ctx, target)
-	if before.Outcome != addons.OutcomeSucceeded {
+	if !before.Answered() {
 		return TryAgainAnswer{Ending: EndingUnsent, Subject: subject, Why: &before.Why}, nil
 	}
 	records := observedOf(before.VersionCheck, function)
@@ -86,8 +88,8 @@ func TryAgain(ctx context.Context, target, function, subject, seenAt, actor stri
 	}
 	answer := TryAgainAnswer{Narrowed: r.Narrowed, Subject: r.Subject}
 	// A pass that would halt sends nothing, so nothing is queued or armed.
-	if reason := addonHaltReason(target); reason != "" {
-		answer.Ending, answer.Why = EndingUnsent, &addons.Why{Reason: reason}
+	if why := addonHaltWhy(target); why != nil {
+		answer.Ending, answer.Why = EndingUnsent, why
 		return answer, nil
 	}
 

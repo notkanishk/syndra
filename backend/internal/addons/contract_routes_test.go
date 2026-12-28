@@ -675,4 +675,9 @@ func TestHealthCarriesObservedRecords(t *testing.T) {
 	if fs := h.VersionCheck.Functions; len(fs) != 2 || !slices.Equal(fs[0].Observed, want) || fs[1].Observed != nil {
 		t.Errorf("observed did not land: %+v", fs)
 	}
+	// One field, one fact (§12.2): the schema is unchanged and the function's
+	// own record alone stops it, which halts the report.
+	if vc := h.VersionCheck; vc.State != "unchanged" || vc.Functions[0].Verdict != VerdictUnchanged || !vc.Halts() {
+		t.Errorf("a stopped function's report: state %q, verdict %q, halts %t; want unchanged, unchanged, true", vc.State, vc.Functions[0].Verdict, vc.Halts())
+	}
 }

@@ -114,7 +114,7 @@
   "$defs": {
     "VersionCheck": {
       "type": "object",
-      "description": "The add-on's check of the functions it uses on its app. unchanged: every function it uses answers as on the version it was tested on, on any version. changed: at least one changed or is missing. unread: it has not finished asking, and functions is empty.",
+      "description": "The add-on's check of the functions it uses on its app, by their schema alone. unchanged: every function it uses answers as on the version it was tested on, on any version. changed: at least one changed or is missing. unread: it has not finished asking, and functions is empty. A function stopped after it misbehaved changes no state; its observed records say it.",
       "properties": {
         "state": {
           "type": "string",
@@ -170,7 +170,8 @@
             "unchanged",
             "changed",
             "missing"
-          ]
+          ],
+          "description": "The function's schema against the recording, and nothing else. A function the add-on stopped after it misbehaved says so in observed, never here: one field, one fact (design-version-check §12.2)."
         },
         "detail": {
           "type": "string",
@@ -192,7 +193,7 @@
             "$ref": "#/$defs/ObservedRecord"
           },
           "minItems": 1,
-          "description": "The add-on's stored records of this function seen misbehaving in use: a write it accepted twice and did not make (design-version-check §12). Absent when there is none. At most one record is the function's own (narrowed false); any number are one account's each (narrowed true). The order carries no meaning. Only a write function has records."
+          "description": "The add-on's stored records of this function seen misbehaving in use: a write it accepted twice and did not make (design-version-check §12). Absent when there is none. At most one record is the function's own (narrowed false): it stops the function, whatever its verdict; any number are one account's each (narrowed true). The order carries no meaning. Only a write function has records."
         }
       },
       "required": [
@@ -201,35 +202,6 @@
         "verdict"
       ],
       "allOf": [
-        {
-          "description": "A function holding its own record (narrowed false) is stopped, so its verdict is never unchanged.",
-          "if": {
-            "required": [
-              "observed"
-            ],
-            "properties": {
-              "observed": {
-                "contains": {
-                  "properties": {
-                    "narrowed": {
-                      "const": false
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "then": {
-            "properties": {
-              "verdict": {
-                "enum": [
-                  "changed",
-                  "missing"
-                ]
-              }
-            }
-          }
-        },
         {
           "description": "At most one record is the function's own: it is keyed by the function.",
           "properties": {

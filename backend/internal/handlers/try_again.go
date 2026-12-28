@@ -11,7 +11,7 @@ import (
 const tryAgainConfirmation = "Send one change to see if it works now? Syndra sends one waiting change and nothing else."
 
 // retryRefused is Syndra's 409 when the add-on gave no sentence (copy guide §19).
-const retryRefused = "Nothing was sent. What Syndra stopped has changed since this page was read, so there was nothing to try. Press Read again."
+const retryRefused = "Nothing was sent. What Syndra stopped changed since this page was read; it's shown below as it is now."
 
 type tryAgainRequest struct {
 	// Subject names the pressed record: a subject has at most one per

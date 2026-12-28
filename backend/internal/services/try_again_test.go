@@ -17,7 +17,7 @@ import (
 type tryHarness struct {
 	unknown  bool                  // the target is not registered
 	locked   bool                  // another send holds the drain lock
-	halt     string                // the reason the pass would halt
+	halt     *addons.Why           // why the pass would halt
 	reads    []addons.TargetHealth // the before read, then the after read
 	read     int
 	waiting  map[string]string // the first waiting row: id -> subject
@@ -37,10 +37,10 @@ func stubTryAgain(t *testing.T) *tryHarness {
 	h := &tryHarness{retry: addonop.Result{OperationID: "op-1", Outcome: addons.OutcomeSucceeded}}
 	restore := []func(){}
 	swapIn := func(f func()) { restore = append(restore, f) }
-	origRegistered, origLock, origHealth, origFirst, origDispatch, origSend, origHalt := addonRegistered, tryDrainLock, readAddonHealth, firstWaitingRow, dispatchOperation, sendAddonRow, addonHaltReason
+	origRegistered, origLock, origHealth, origFirst, origDispatch, origSend, origHalt := addonRegistered, tryDrainLock, readAddonHealth, firstWaitingRow, dispatchOperation, sendAddonRow, addonHaltWhy
 	origTx, origResolve, origRecord := svcInTxLockingAccess, svcResolveEntitlements, dbRecordSystemConvergence
 	swapIn(func() {
-		addonRegistered, tryDrainLock, readAddonHealth, firstWaitingRow, dispatchOperation, sendAddonRow, addonHaltReason = origRegistered, origLock, origHealth, origFirst, origDispatch, origSend, origHalt
+		addonRegistered, tryDrainLock, readAddonHealth, firstWaitingRow, dispatchOperation, sendAddonRow, addonHaltWhy = origRegistered, origLock, origHealth, origFirst, origDispatch, origSend, origHalt
 		svcInTxLockingAccess, svcResolveEntitlements, dbRecordSystemConvergence = origTx, origResolve, origRecord
 	})
 	t.Cleanup(func() {
@@ -67,7 +67,7 @@ func stubTryAgain(t *testing.T) *tryHarness {
 		h.read++
 		return h.reads[h.read-1]
 	}
-	addonHaltReason = func(string) string { return h.halt }
+	addonHaltWhy = func(string) *addons.Why { return h.halt }
 	firstWaitingRow = func(_ context.Context, target string, except []string) (string, string, bool, error) {
 		h.asked, h.except = true, except
 		for id, subject := range h.waiting {
@@ -99,11 +99,12 @@ func stubTryAgain(t *testing.T) *tryHarness {
 
 const seen = "2026-12-27T08:35:12Z"
 
-// held is a health answer whose user.update carries these records.
+// held is a health answer whose user.update carries these records: its
+// schema unchanged, so the records alone say it is stopped (§12.2).
 func held(version string, records ...addons.ObservedRecord) addons.TargetHealth {
 	return addons.TargetHealth{Outcome: addons.OutcomeSucceeded, Reachable: true, VersionCheck: addons.VersionCheck{
-		State: "changed", Version: version,
-		Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "changed", Observed: records}},
+		State: "unchanged", Version: version,
+		Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged", Observed: records}},
 	}}
 }
 
@@ -217,7 +218,7 @@ func TestTryAgainRefusesWhatChangedSinceThePageWasRead(t *testing.T) {
 	for name, before := range map[string]addons.TargetHealth{
 		"rewritten":   held("26.04", own("kane", "2026-12-28T04:10:47Z")),
 		"gone":        held("26.04", own("mankind", seen)),
-		"no function": {Outcome: addons.OutcomeSucceeded, VersionCheck: addons.VersionCheck{State: "unchanged"}},
+		"no function": {Outcome: addons.OutcomeSucceeded, Reachable: true, VersionCheck: addons.VersionCheck{State: "unchanged"}},
 	} {
 		h := stubTryAgain(t)
 		h.reads = []addons.TargetHealth{before}
@@ -254,6 +255,24 @@ func TestTryAgainWhenTheBeforeReadFailsIsUnsent(t *testing.T) {
 	got, err := tryAgain(t)
 	if err != nil || got.Ending != EndingUnsent || got.Why == nil || *got.Why != down || len(h.retried) != 0 {
 		t.Fatalf("got %+v %v, want unsent with the read's why", got, err)
+	}
+}
+
+// An answered before read that says the add-on cannot read its app
+// (reachable false) is unsent with app_unreachable: nothing is picked,
+// armed or sent.
+func TestTryAgainWhenTheAddonCannotReadItsAppIsUnsent(t *testing.T) {
+	h := stubTryAgain(t)
+	r := held("26.04", own("kane", seen))
+	r.Reachable, r.Why = false, addons.Why{Reason: addons.ReasonAppUnreachable}
+	h.reads = []addons.TargetHealth{r}
+	h.waiting = map[string]string{"row-1": "mankind"}
+	got, err := tryAgain(t)
+	if err != nil || got.Ending != EndingUnsent || got.Why == nil || got.Why.Reason != addons.ReasonAppUnreachable {
+		t.Fatalf("got %+v %v, want unsent, app_unreachable", got, err)
+	}
+	if h.asked || len(h.queued) != 0 || len(h.retried) != 0 || len(h.sent) != 0 {
+		t.Fatalf("asked %t, queued %d, armed %d, sent %v; want nothing", h.asked, len(h.queued), len(h.retried), h.sent)
 	}
 }
 
@@ -337,14 +356,16 @@ func TestTryAgainEndings(t *testing.T) {
 }
 
 // A pass that would halt is unsent before the pick: nothing is queued, armed
-// or sent (§12.4 step 3; HaltReason, the pass's own).
+// or sent (§12.4 step 3; HaltWhy, the pass's own), and its why is the
+// pass's whole: cause and wait kept.
 func TestTryAgainOnAHaltedTargetDoesNothing(t *testing.T) {
 	h := stubTryAgain(t)
-	h.halt = "read_only"
+	halt := addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseTimeout, RetryAfter: 30}
+	h.halt = &halt
 	h.reads = []addons.TargetHealth{held("26.04", narrowed("kane", seen))}
 	got, err := tryAgain(t)
-	if err != nil || got.Ending != EndingUnsent || got.Why == nil || got.Why.Reason != "read_only" || !got.Narrowed {
-		t.Fatalf("got %+v %v, want unsent, read_only", got, err)
+	if err != nil || got.Ending != EndingUnsent || got.Why == nil || *got.Why != halt || !got.Narrowed {
+		t.Fatalf("got %+v %v, want unsent with the halt's why %+v", got, err, halt)
 	}
 	if h.asked || len(h.queued) != 0 || len(h.retried) != 0 || len(h.sent) != 0 {
 		t.Fatalf("asked %t, queued %d, armed %d, sent %v; want nothing", h.asked, len(h.queued), len(h.retried), h.sent)
