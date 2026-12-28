@@ -379,6 +379,7 @@ func NewRouter() http.Handler {
 	// account name, because the row it acts on is the binding — whose account
 	// may no longer exist to be named.
 	mux.HandleFunc("POST /api/v1/targets/{target}/bindings/{subject}/release", withCORS(withOperatorAuth(handleReleaseBinding)))
+	mux.HandleFunc("POST /api/v1/targets/{target}/functions/{function}/retry", withCORS(withOperatorAuth(handleTryAgain)))
 	// The differences a reconciliation could not resolve, and the operator's
 	// answer to one. On the target rather than under a global queue: the three
 	// values in a finding mean nothing without the target they were read from.

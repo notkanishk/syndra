@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -58,7 +59,7 @@ func TestPutSettingLeavesTheSameTraceAsOtherMutations(t *testing.T) {
 			t.Fatalf("resp %+v ok %v", resp, ok)
 		}
 		want := db.AddonOperationParams{Target: "truenas", Operation: "setting.put", ActorID: "op-1", SubjectID: "home_root", About: "/mnt/p/home"}
-		if len(*began) != 1 || (*began)[0] != want {
+		if len(*began) != 1 || !reflect.DeepEqual((*began)[0], want) {
 			t.Fatalf("record begun = %+v, want %+v", *began, want)
 		}
 		if len(*settled) != 1 || (*settled)[0] != db.AddonOpSucceeded {

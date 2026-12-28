@@ -307,9 +307,10 @@ type targetHealthWithAnchor struct {
 	// add-on, and Health and Status are still the monitor's.
 	Live bool `json:"live,omitempty"`
 	// WaitingRemovals is how many people's removals the add-on's version
-	// check holds, and WaitingByFunction per function the report says is not
-	// unchanged, how many changes it holds naming it (propagation.Waiting);
-	// each absent when none.
+	// check holds, and WaitingByFunction per function the report holds
+	// (VersionFunction.Held, while the report halts: VersionCheck.Halts), how
+	// many changes it holds naming it (propagation.Waiting); each absent when
+	// none.
 	WaitingRemovals   int            `json:"waiting_removals,omitempty"`
 	WaitingByFunction map[string]int `json:"waiting_by_function,omitempty"`
 }

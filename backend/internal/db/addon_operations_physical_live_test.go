@@ -340,3 +340,23 @@ func TestLiveMigration92RunsDownAndUp(t *testing.T) {
 		t.Errorf("after up the CHECK refuses no_change: %v", err)
 	}
 }
+
+// A first send's audit details land on its dispatched line as given
+// (function.retry's function, row and version, design-version-check §12.4).
+func TestTheDispatchedLineCarriesItsAuditDetailsLive(t *testing.T) {
+	ctx := physicalLive(t)
+	id, err := BeginAddonOperation(ctx, AddonOperationParams{Target: physTarget, Operation: "function.retry", ActorID: "op-1", SubjectID: "kane",
+		Audit: map[string]any{"function": "user.update", "trial_call_id": "row-1", "version": "26.04"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = PG.Exec(ctx, `DELETE FROM audit_logs WHERE resource_id = $1`, id) })
+	var function, row, version string
+	if err := PG.QueryRow(ctx, `SELECT details->>'function', details->>'trial_call_id', details->>'version' FROM audit_logs
+		WHERE resource_id = $1 AND action = $2`, id, "addon."+physTarget+".function.retry.dispatched").Scan(&function, &row, &version); err != nil {
+		t.Fatal(err)
+	}
+	if function != "user.update" || row != "row-1" || version != "26.04" {
+		t.Fatalf("details %q %q %q", function, row, version)
+	}
+}
