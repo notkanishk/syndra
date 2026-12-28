@@ -745,7 +745,7 @@ function UnexplainedRoles({
         ) : undefined
       }
     >
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[180px] flex-1 [overflow-wrap:anywhere]">
         {/* A member is told nothing more: an unknown source is not theirs to read about (G17). */}
         {isOperator && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -1131,7 +1131,7 @@ function RoleGroup({
                 </Button>
               }
             >
-              <span className="min-w-0 flex-1 text-small text-muted">This came from an automatic rule.</span>
+              <span className="min-w-[180px] flex-1 text-small text-muted">This came from an automatic rule.</span>
             </CardRow>
           </Unfold>
           </div>

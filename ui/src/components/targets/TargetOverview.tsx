@@ -680,7 +680,7 @@ function ReconcileControl({ target, addonNotRead }: { target: string; addonNotRe
           </Button>
         }
       >
-        <Crossfade id={long ? "long" : waiting ? "waiting" : skipped ? "skipped" : resultKey} className="flex-1 text-body text-muted">
+        <Crossfade id={long ? "long" : waiting ? "waiting" : skipped ? "skipped" : resultKey} className="min-w-[180px] flex-1 text-body text-muted [overflow-wrap:anywhere]">
           {long ? (
             `Still reading ${name}.`
           ) : waiting ? null : skipped ? (

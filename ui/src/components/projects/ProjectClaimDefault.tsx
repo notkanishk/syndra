@@ -170,7 +170,7 @@ function ProfileForm({
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2.5">
-          <Crossfade id={String(reverted.name ?? 0)} className="min-w-[240px] flex-1">
+          <Crossfade id={String(reverted.name ?? 0)} className="min-w-[min(240px,100%)] flex-1">
             <Input
               id="claim-name"
               value={claimName}

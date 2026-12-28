@@ -555,7 +555,7 @@ export function RetryWait({ name, retry, onStop }: {
             </Button>
           }
         >
-          <span id={lineId} className="flex-1 text-body text-warn-text">
+          <span id={lineId} className="min-w-[180px] flex-1 text-body text-warn-text [overflow-wrap:anywhere]">
             {retryingLine(name, retry.left)}
           </span>
         </CardRow>
