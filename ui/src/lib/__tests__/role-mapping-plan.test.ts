@@ -64,7 +64,7 @@ describe("limits in words", () => {
   it("reads GB the way the dialog takes it", () => {
     expect(gbToBytes("20")).toBe("21474836480");
     expect(bytesToGb("21474836480")).toBe("20");
-    expect(limitWords("21474836480")).toBe("up to 20 GB");
+    expect(limitWords("21474836480")).toBe("up to 20 GiB");
     expect(limitWords("0")).toBe("no limit");
     expect(gbToBytes("0")).toBe("");
   });

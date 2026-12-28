@@ -1,7 +1,6 @@
 "use client";
 
 import { notRead } from "@/lib/queries/read";
-import { formatDecimal } from "@/lib/locale";
 import type { ReactNode } from "react";
 
 import { Reads } from "@/components/results/ReadResult";
@@ -27,6 +26,7 @@ import { StatusDot } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { NextStep } from "@/components/ui/NextStep";
 import { NotOpenYet } from "@/components/ui/NotOpenYet";
+import { formatLimit } from "@/lib/fields";
 import { formatList, formatShortDate } from "@/lib/format";
 import { Meter } from "@/components/ui/Meter";
 import { HomeMonth } from "@/components/usage/UsageCard";
@@ -45,12 +45,9 @@ import { useIsAdvanced } from "@/lib/ui-view";
  * the person sets their password, so that row links nowhere.
  */
 
-const GB = 1024 ** 3;
-
-/** "18.4 GB", "50 GB": the card speaks in the limits' own unit. */
+/** "18.4 GiB", "50 GiB": the card speaks as its limits do, used figure included. */
 function size(bytes: number): string {
-  const n = bytes / GB;
-  return `${Number.isInteger(n) ? n : formatDecimal(n)} GB`;
+  return formatLimit(bytes, "bytes");
 }
 
 function gbWords(bytes: number | undefined): string {

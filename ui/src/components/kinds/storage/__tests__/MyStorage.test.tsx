@@ -186,10 +186,10 @@ describe("usage", () => {
     state.targets = [view()];
     renderStorage();
     expect(screen.getByText("Nothing saved here yet")).toBeTruthy();
-    expect(screen.getByText("46.0 GiB of 50.0 GiB")).toBeTruthy();
+    expect(screen.getByText("46.0 GiB of 50 GiB")).toBeTruthy();
     // The word is the shared meter's, beside the bar, at 90% and over.
     expect(screen.getByText("nearly full")).toBeTruthy();
-    const row = screen.getByText("46.0 GiB of 50.0 GiB").closest(".row-divider") as HTMLElement;
+    const row = screen.getByText("46.0 GiB of 50 GiB").closest(".row-divider") as HTMLElement;
     expect(within(row).getByRole("meter").firstElementChild).toHaveClass("bg-warn");
     // A-24 Q18: one sentence under the meter, from the same read: what is left, said as a person asks it.
     const room = within(row).getByText("4.0 GiB left.");
@@ -491,7 +491,7 @@ describe("a folder over its limit", () => {
       view({ storage: { ...STORE, places: [place({ path: "main/home_dir/charlotte", home: true, usage: { used_bytes: 34 * 2 ** 30, quota_bytes: 20 * 2 ** 30 } })] } }),
     ];
     renderStorage();
-    expect(screen.getByText(/^Full\. You can open and delete files here, but not save new ones until you're under 20\.0 GiB\.$/)).toBeTruthy();
+    expect(screen.getByText(/^Full\. You can open and delete files here, but not save new ones until you're under 20 GiB\.$/)).toBeTruthy();
   });
 });
 

@@ -1,4 +1,4 @@
-import { formatDecimal } from "@/lib/locale";
+import { formatLimit } from "@/lib/fields";
 
 import { ApiError } from "@/lib/api-client";
 import { fieldNoun, type EntitlementField, type MappingFields } from "@/lib/fields";
@@ -212,11 +212,10 @@ export function asQueued(plan: BulkPlan, queued: number): BulkPlan {
 
 const GB = 1024 ** 3;
 
-/** "20 GB", "no limit". */
+/** "up to 20 GiB", "no limit". */
 export function limitWords(quota: string | undefined | null): string {
   if (!quota || quota === "0") return "no limit";
-  const n = Number(quota) / GB;
-  return `up to ${Number.isInteger(n) ? n : formatDecimal(n)} GB`;
+  return `up to ${formatLimit(quota, "bytes")}`;
 }
 
 export function gbToBytes(gb: string): string {

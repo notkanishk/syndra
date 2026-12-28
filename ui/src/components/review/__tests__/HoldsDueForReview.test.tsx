@@ -45,10 +45,10 @@ describe("holds due", () => {
   it("lists an own limit read-only, with the way to where it's decided", () => {
     render(<HoldsDueForReview />);
     expect(screen.getByRole("button", { name: /Lift the hold on their TrueNAS account/ })).toBeTruthy();
-    expect(screen.getByText("their own home folder limit, 50 GB")).toBeTruthy();
+    expect(screen.getByText("their own home folder limit, 50 GiB")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Review it on TrueNAS's page" }).getAttribute("href")).toBe("/system/targets/truenas");
     expect(screen.getAllByRole("button")).toHaveLength(1);
-    expect(screen.getByText(/It stays at 50 GB until it is kept or ended/)).toBeTruthy();
+    expect(screen.getByText(/It stays at 50 GiB until it is kept or ended/)).toBeTruthy();
   });
 
   it("puts each row's one action in the table's one seat, and the reason in the detail line (D-1)", () => {
@@ -66,7 +66,7 @@ describe("holds due", () => {
     expect(details).toHaveLength(2);
     expect(details[0].textContent).toContain("safety review");
     expect(details[1].textContent).toContain("thesis data");
-    expect(details[1].textContent).toMatch(/It stays at 50 GB until it is kept or ended/);
+    expect(details[1].textContent).toMatch(/It stays at 50 GiB until it is kept or ended/);
   });
 
   it("reads the list's age under the title, not inside the card", () => {

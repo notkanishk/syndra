@@ -61,11 +61,30 @@ describe("fields are read by role", () => {
 });
 
 describe("formatLimit", () => {
+  // The add-on's edges (addons/truenas/home.go humanBytes): the plan's detail
+  // and this screen say the same limit in the same words.
+  const KiB = 1024;
+  const MiB = 1024 ** 2;
+  const GiB = 1024 ** 3;
+  it.each([
+    [0, "0 B"],
+    [1, "1 B"],
+    [1023, "1023 B"],
+    [KiB, "1 KiB"],
+    [MiB - 1, "1.0 MiB"],
+    [MiB, "1 MiB"],
+    [GiB - 1, "1.0 GiB"],
+    [GiB, "1 GiB"],
+    [1.5 * GiB, "1.5 GiB"],
+    [50 * GiB, "50 GiB"],
+    [50 * GiB + 1, "50.0 GiB"],
+    [1024 * GiB, "1024 GiB"],
+  ])("says a limit of %d bytes as %s", (bytes, said) => {
+    expect(formatLimit(bytes, "bytes")).toBe(said);
+    expect(formatLimit(String(bytes), "bytes")).toBe(said);
+  });
+
   it("says each unit in its own words", () => {
-    expect(formatLimit("5368709120", "bytes")).toBe("5 GB");
-    expect(formatLimit(1.5 * 1024 ** 3, "bytes")).toBe("1.5 GB");
-    expect(formatLimit(10 * 1024 ** 2, "bytes")).toBe("10 MB");
-    expect(formatLimit("512", "bytes")).toBe("512 bytes");
     expect(formatLimit(5400, "seconds")).toBe("90 minutes");
     expect(formatLimit(5461, "seconds")).toBe("5461 seconds");
     expect(formatLimit(7200, "seconds")).toBe("2 hours");
@@ -85,7 +104,7 @@ describe("formatLimit", () => {
     const quota = TRUENAS_SCHEMA[2];
     expect(limitWordsFor(quota, "0")).toBe("no limit");
     expect(limitWordsFor(quota, undefined)).toBe("no limit");
-    expect(limitWordsFor(quota, "21474836480")).toBe("20 GB");
+    expect(limitWordsFor(quota, "21474836480")).toBe("20 GiB");
     expect(limitWordsFor(ACCESS[3], "-1")).toBe("no limit");
     expect(limitWordsFor(ACCESS[3], "0")).toBe("0");
   });

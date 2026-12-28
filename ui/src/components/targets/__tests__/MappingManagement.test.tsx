@@ -571,7 +571,7 @@ describe("a role's home line", () => {
       ],
     };
     renderMappings();
-    expect(screen.getByText(/Home folder, up to 20 GB/).textContent).toBe("Home folder, up to 20 GB, in main › home_dir");
+    expect(screen.getByText(/Home folder, up to 20 GiB/).textContent).toBe("Home folder, up to 20 GiB, in main › home_dir");
     expect(screen.queryByText(/home_quota →/)).toBeNull();
     expect(screen.getAllByRole("button", { name: "Change" })).toHaveLength(1);
     state.mappings = [mapping];

@@ -47,14 +47,14 @@ beforeEach(() => {
 describe("the home line", () => {
   it("says the roles' limit and where it comes from", () => {
     wrap(<HomeLine home={base} />);
-    expect(screen.getByText("Home folder up to 20 GB, from Fabrication lead")).toBeTruthy();
+    expect(screen.getByText("Home folder up to 20 GiB, from Fabrication lead")).toBeTruthy();
     expect(limitVerb(base)).toBe("Set a limit");
   });
 
   it("says a person's own limit, and when it ends", () => {
     const home = { ...base, own: { allowance_id: "a1", bytes: 50 * GB, reason: "thesis data", actor_id: "op", set_at: "", expires_at: "2026-11-30T12:00:00Z" } };
     wrap(<HomeLine home={home} />);
-    expect(screen.getByText("Home folder up to 50 GB, their own")).toBeTruthy();
+    expect(screen.getByText("Home folder up to 50 GiB, their own")).toBeTruthy();
     expect(screen.getByText(/Ends 30 Nov · “thesis data”/)).toBeTruthy();
     expect(limitVerb(home)).toBe("Change limit");
   });
@@ -62,14 +62,14 @@ describe("the home line", () => {
   it("turns amber when its review is due, and nothing ends by itself", () => {
     const home = { ...base, own: { allowance_id: "a1", bytes: 50 * GB, reason: "r", actor_id: "op", set_at: "", review_date: "2026-11-30T00:00:00Z", review_due: true } };
     wrap(<HomeLine home={home} />);
-    expect(screen.getByText(/Review was due 30 Nov\. It stays at 50 GB until you keep it or end it\./)).toBeTruthy();
+    expect(screen.getByText(/Review was due 30 Nov\. It stays at 50 GiB until you keep it or end it\./)).toBeTruthy();
     expect(limitVerb(home)).toBe("Review limit");
   });
 
   it("says an ended own limit left the folder over, and that nothing was deleted", () => {
     wrap(<HomeLine home={{ ...base, used_bytes: 34 * GB, own_ended: { bytes: 50 * GB, ended_at: "2026-11-30T12:00:00Z" } }} />);
-    expect(screen.getByText(/Their own 50 GB ended on 30 Nov with 34\.0 GiB in their folder\./)).toBeTruthy();
-    expect(screen.getByText(/can't save new ones until they're under 20 GB\. Nothing was deleted\./)).toBeTruthy();
+    expect(screen.getByText(/Their own 50 GiB ended on 30 Nov with 34\.0 GiB in their folder\./)).toBeTruthy();
+    expect(screen.getByText(/can't save new ones until they're under 20 GiB\. Nothing was deleted\./)).toBeTruthy();
   });
 
   it("is nothing for an account no role gives a home", () => {
@@ -84,15 +84,15 @@ describe("giving one person their own limit", () => {
     const onClose = vi.fn();
     wrap(<LimitDialog target="truenas" name="Charlotte Flair" home={base} onClose={onClose} />);
     expect(screen.getByText("Give Charlotte Flair their own home folder limit")).toBeTruthy();
-    expect(screen.getByText(/Their roles give them up to 20 GB, from Fabrication lead/)).toBeTruthy();
+    expect(screen.getByText(/Their roles give them up to 20 GiB, from Fabrication lead/)).toBeTruthy();
     expect(screen.getByText(/They have 18\.4 GiB in their home folder now/)).toBeTruthy();
 
     const give = () => screen.getByRole("button", { name: /^Give them/ });
     expect(give().hasAttribute("disabled")).toBe(true);
-    fireEvent.change(screen.getByLabelText("Limit in GB"), { target: { value: "50" } });
+    fireEvent.change(screen.getByLabelText("Limit in GiB"), { target: { value: "50" } });
     fireEvent.change(screen.getByLabelText("Why"), { target: { value: "thesis data" } });
     fireEvent.change(screen.getByLabelText("Ends on"), { target: { value: "2026-11-30" } });
-    fireEvent.click(screen.getByRole("button", { name: "Give them 50 GB" }));
+    fireEvent.click(screen.getByRole("button", { name: "Give them 50 GiB" }));
 
     // The dialog ends on its result, and closes only on Close.
     await waitFor(() => expect(screen.getByText("Given")).toBeTruthy());
@@ -117,8 +117,8 @@ describe("giving one person their own limit", () => {
     fireEvent.change(screen.getByLabelText("Why"), { target: { value: "thesis data" } });
     expect(screen.getByText("Pick the day it ends or is reviewed.")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Ends on"), { target: { value: "2026-11-30" } });
-    expect(screen.getByText("Say how large the limit is, in GB.")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Limit in GB"), { target: { value: "50" } });
+    expect(screen.getByText("Say how large the limit is, in GiB.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Limit in GiB"), { target: { value: "50" } });
     expect(screen.queryByText(/Say why|Pick the day|Say how large/)).toBeNull();
   });
 
@@ -148,7 +148,7 @@ describe("giving one person their own limit", () => {
   // dense, it is never taller than the Segmented, so the choice stays put.
   it("draws the GB field no taller than the choice beside it", () => {
     wrap(<LimitDialog target="truenas" name="Charlotte Flair" home={base} onClose={vi.fn()} />);
-    expect(screen.getByLabelText("Limit in GB").className).toContain(DENSE_FIELD);
+    expect(screen.getByLabelText("Limit in GiB").className).toContain(DENSE_FIELD);
   });
 });
 

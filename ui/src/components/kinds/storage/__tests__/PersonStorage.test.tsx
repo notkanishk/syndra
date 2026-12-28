@@ -106,9 +106,9 @@ describe("a person's network storage (A-10 Part 1)", () => {
     // Nobody but the person sets it, so the row links nowhere.
     expect(within(rowOf("Password")).queryByRole("link")).toBeNull();
     const home = rowOf("Home folder");
-    expect(within(home).getByText("18.4 GB of 50 GB")).toBeInTheDocument();
-    expect(within(home).getByText(/Up to 50 GB, their own · ends 28 Nov/)).toBeInTheDocument();
-    expect(within(home).getByText("In place of the 20 GB their Fabrication lead role gives.")).toBeInTheDocument();
+    expect(within(home).getByText("18.4 GiB of 50 GiB")).toBeInTheDocument();
+    expect(within(home).getByText(/Up to 50 GiB, their own · ends 28 Nov/)).toBeInTheDocument();
+    expect(within(home).getByText("In place of the 20 GiB their Fabrication lead role gives.")).toBeInTheDocument();
     expect(within(home).getByRole("link", { name: /Set on TrueNAS's page/ })).toHaveAttribute(
       "href",
       "/system/targets/truenas?person=u1#accounts",
@@ -169,7 +169,7 @@ describe("a person's network storage (A-10 Part 1)", () => {
     show(view({ account: undefined, storage: undefined, home: { subject_id: "u1", username: "", gives_home: true, roles_limit: 20 * GB, roles_limit_from: lead }, preview: [renders] }));
     expect(screen.getByRole("link", { name: /Waiting for you to send/ })).toHaveAttribute("href", "/governance/pending?person=u1");
     expect(screen.getByText("Opens once their account is made")).toBeInTheDocument();
-    expect(screen.getByText("Up to 20 GB, from their Fabrication lead role")).toBeInTheDocument();
+    expect(screen.getByText("Up to 20 GiB, from their Fabrication lead role")).toBeInTheDocument();
     expect(screen.getByText("renders")).toBeInTheDocument();
   });
 

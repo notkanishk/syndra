@@ -534,7 +534,7 @@ function PlaceBlock({
       use = !usage.used_bytes
         ? "Nothing saved here yet"
         : quota > 0
-          ? `${formatBytes(usage.used_bytes)} of ${formatBytes(quota)}`
+          ? `${formatBytes(usage.used_bytes)} of ${formatBytes(quota, { limit: true })}`
           : `${formatBytes(usage.used_bytes)} used · no limit set`;
     } else if (place.not_counted) use = PLACE_NOT_COUNTED[place.not_counted] ?? null;
   }
@@ -558,7 +558,7 @@ function PlaceBlock({
       </div>
       {can && over && (
         <span className="measure text-body leading-[1.55] text-warn-text [text-wrap:pretty]">
-          Full. You can open and delete files here, but not save new ones until you&apos;re under {formatBytes(quota)}.
+          Full. You can open and delete files here, but not save new ones until you&apos;re under {formatBytes(quota, { limit: true })}.
         </span>
       )}
       {homeKept && (
