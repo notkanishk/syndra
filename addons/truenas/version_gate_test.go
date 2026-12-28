@@ -365,6 +365,9 @@ func TestALockThatOwesALimitSendsItOnlyOnAnUnchangedVersion(t *testing.T) {
 		if lands := len(m.updates) == 1 && m.updates[0]["locked"] == true; lands != (f != "user.update") {
 			t.Fatalf("%q changed: lock landed %v, want it held only by its own write: %d %s", f, lands, rr.Code, rr.Body.String())
 		}
+		if f == "" && !strings.Contains(decodeOutcome(t, rr).Detail, "Home folder limit set to 10 GiB.") {
+			t.Fatalf("unchanged: the outcome does not say the limit was set: %s", rr.Body.String())
+		}
 		// Skipped, not tried: a changed limit function leaves the limit as
 		// TrueNAS holds it and the outcome says nothing about it.
 		if f != "" && f != "user.update" && strings.Contains(decodeOutcome(t, rr).Detail, "limit") {

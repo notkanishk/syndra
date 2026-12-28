@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/gorilla/websocket"
 	truenas "github.com/truenas/api_client_golang/truenas_api"
+
+	"syndra/addons/truenas/compat"
 )
 
 // droppingNAS is a WebSocket endpoint that reads one request and drops the
@@ -206,8 +209,8 @@ func TestALimitFailureAfterAWriteNeverSaysNothingWasSent(t *testing.T) {
 					t.Fatalf("want the %s, then the limit's failed read, got %d %v %s", tc.write, rr.Code, m.calls, rr.Body.String())
 				}
 				out := decodeOutcome(t, rr)
-				if !strings.Contains(out.Detail, "could not be set yet") || strings.Contains(out.Detail, "nothing was sent") {
-					t.Fatalf("the limit's failure after a write never says nothing was sent, got %q", out.Detail)
+				if !strings.Contains(out.Detail, limitLine) || strings.Contains(out.Detail, "nothing was sent") {
+					t.Fatalf("want %q and never nothing was sent, got %q", limitLine, out.Detail)
 				}
 			})
 		}
@@ -348,5 +351,70 @@ func TestAReadDroppedBeforeACreateOrAdoptionIsNothingSent(t *testing.T) {
 				t.Fatal("nothing may be bound")
 			}
 		})
+	}
+}
+
+const limitLine = "Home folder limit not set: TrueNAS could not be reached, so the limit was not sent. The account change above was made. The next apply sets the limit."
+
+// deadWire is a session that dies under whatever is asked of it.
+type deadWire struct{}
+
+func (deadWire) Call(string, int64, any) (json.RawMessage, error) {
+	return nil, errors.New("websocket: close 1006")
+}
+func (deadWire) Close() error { return nil }
+
+// A home stat that dropped after the create made its personal group: a read,
+// so the rest of the change was not sent, said in the plain line, never the
+// raw read error.
+func TestAStatDroppedAfterTheCreatesGroupSaysTheRestWasNotSent(t *testing.T) {
+	s, m := homeServer(t, `[]`, nil, noSuchPath)
+	var seen int
+	watched(t, s, dropsNth{rpc: m, method: "filesystem.stat", n: 1, seen: &seen, wire: deadWire{}})
+	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-9","email":"zoe@example.org","desired":{"enabled":true,"home":["true"]}}`)
+	if rr.Code != http.StatusServiceUnavailable || problemCode(t, rr) != CodeApplyFailed || !slices.Contains(m.calls, "group.create") || seen < 1 {
+		t.Fatalf("want a 503 APPLY_FAILED after group.create, got %d %s (calls %v)", rr.Code, rr.Body.String(), m.calls)
+	}
+	if want := `"detail":"TrueNAS could not be reached, so the rest of this change was not sent."`; !strings.Contains(rr.Body.String(), want) {
+		t.Fatalf("want %s, got %s", want, rr.Body.String())
+	}
+}
+
+// A later call that never went out, after a write, is said in plain words.
+func TestACallNotSentAfterAWriteSaysTheRestWasNotSent(t *testing.T) {
+	s, m := applyServer(t, `[]`)
+	m.after = map[string]func(){"group.create": func() {
+		s.nas.mu.Lock()
+		defer s.nas.mu.Unlock()
+		s.nas.client, s.nas.openUntil = nil, s.nas.now().Add(time.Hour)
+	}}
+	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-9","email":"zoe@example.org","desired":{"enabled":true}}`)
+	want := `"detail":"TrueNAS could not be reached, so the rest of this change was not sent."`
+	if rr.Code != http.StatusServiceUnavailable || !strings.Contains(rr.Body.String(), want) {
+		t.Fatalf("want 503 with %s, got %d %s (calls %v)", want, rr.Code, rr.Body.String(), m.calls)
+	}
+}
+
+// A limit set that went out and got no answer may have landed: it is never
+// said to be not sent.
+func TestALimitSetDroppedAfterAWriteNeverSaysNotSent(t *testing.T) {
+	s, m := postWriteServer(t, `[]`, noSuchPath)
+	var seen int
+	watched(t, s, dropsNth{rpc: m, method: "pool.dataset.set_quota", n: 1, seen: &seen, wire: deadWire{}})
+	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-9","email":"zoe@example.org","desired":{"enabled":true,"home":["true"],"home_quota":["10737418240"]}}`)
+	out := decodeOutcome(t, rr)
+	if seen < 1 || !strings.Contains(out.Detail, "Home folder limit may not be set: it was sent") || strings.Contains(out.Detail, "not sent") {
+		t.Fatalf("got %d %q (calls %v)", seen, out.Detail, m.calls)
+	}
+}
+
+// A function the version check holds is not an unreachable NAS.
+func TestAHeldFunctionIsNeverSaidAsUnreachable(t *testing.T) {
+	held := &versionHeld{version: "25.10.7", functions: []string{"pool.dataset.set_quota"}, verdict: compat.Changed}
+	_, _, err := acted(held)
+	for _, got := range []string{err.Error(), limitNotSet(held)} {
+		if strings.Contains(got, "could not be reached") {
+			t.Fatalf("got %q", got)
+		}
 	}
 }
