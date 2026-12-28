@@ -577,7 +577,7 @@ function VersionRow({
           </>
         }
       >
-        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-2 text-body">
+        <span className="flex min-w-[180px] flex-1 flex-wrap items-baseline gap-2 text-body [overflow-wrap:anywhere]">
           <span className="font-semibold">Version {version.version}</span>
           {current && <span className="text-small text-accent-text">current</span>}
           <span className="text-faint">

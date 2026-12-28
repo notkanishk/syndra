@@ -124,7 +124,7 @@ function CascadeCard({ group, rules, one }: { group: CascadeGroupRow; rules?: Ma
         seat="narrow"
         action={group.waiting + group.failed > 0 ? <ArrowLink href="/governance/pending">Pending changes</ArrowLink> : undefined}
       >
-        <p className="min-w-0 flex-1 text-body leading-[1.55] text-muted">{consequenceFor(group)}</p>
+        <p className="min-w-[180px] flex-1 text-body leading-[1.55] text-muted">{consequenceFor(group)}</p>
       </CardRow>
 
       {group.said && <p className="row-divider px-5 py-3 text-body leading-[1.55] text-ink">“{group.said}”</p>}

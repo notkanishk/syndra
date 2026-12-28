@@ -12,10 +12,12 @@ const row = (classes: string) => {
 describe("starvedShares", () => {
   it.each([
     "flex-1",
-    "grow",
+    "grow basis-0",
+    "flex-1 min-w-[8px]",
+    "flex-1 min-w-4",
     "min-w-0 flex-1",
     "tablet:flex-1",
-    "desktop:grow",
+    "desktop:grow desktop:basis-0",
     "flex-1 min-w-auto",
     "flex-1 tablet:min-w-[180px]",
     "flex-1 max-tablet:min-w-[180px]",
@@ -33,10 +35,15 @@ describe("starvedShares", () => {
 
   it.each([
     "min-w-0",
+    "grow",
+    "desktop:grow-2",
+    "flex-1 min-w-[90px]",
+    "flex-1 min-w-25",
+    "flex-1 min-w-[min(160px,100%)]",
     "grow-0",
     "flex-none",
     "flex-1 min-w-[180px]",
-    "flex-1 min-w-[0.5rem]",
+    "flex-1 min-w-[7rem]",
     "flex-1 min-w-40",
     "flex-1 min-w-fit",
     "min-w-0 flex-1 truncate",
@@ -48,4 +55,10 @@ describe("starvedShares", () => {
     "w-full min-w-0 tablet:min-w-[140px] tablet:flex-1",
     "hidden tablet:block tablet:min-w-[160px] tablet:flex-[1_1_0%]",
   ])("passes %s", (classes) => expect(starvedShares(row(classes))).toEqual([]));
+
+  it("passes an empty spacer, which has no words to starve", () => {
+    const root = row("flex-1");
+    root.querySelector("[data-card-row] > *")!.textContent = "";
+    expect(starvedShares(root)).toEqual([]);
+  });
 });

@@ -395,7 +395,7 @@ function StoppedRow({ row, conflicts }: { row: PendingPropagationRow; conflicts:
               <span className="w-full text-body font-semibold tablet:w-[130px] tablet:shrink-0">
                 <UserName id={row.user_id} />
               </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+              <span className="flex min-w-[180px] flex-1 flex-col gap-[3px] [overflow-wrap:anywhere]">
                 <span className="text-body">
                   {row.op_type === "apply" ? (
                     <SystemChange row={row} />
@@ -483,7 +483,7 @@ function PendingGroups({
                 >
                   <FoldChevron open={open} />
                 </button>
-                <p className="min-w-0 flex-1 text-small leading-[1.5] text-muted">
+                <p className="min-w-[180px] flex-1 [overflow-wrap:anywhere] text-small leading-[1.5] text-muted">
                   These {count} changes come from one edit. {shared ? `${shared}. ` : ""}They are sent together or not at all.
                   {shown < count && ` ${shown} of ${count} shown.`}
                 </p>
