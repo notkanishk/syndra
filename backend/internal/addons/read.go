@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"net/url"
-	"slices"
 	"sync"
 	"time"
 
@@ -264,7 +263,8 @@ func ahead(target string, ts time.Time, c Clock) time.Time {
 	return ts.UTC()
 }
 
-// dated is a health timestamp (snapshot_taken_at, last_read_at) held to this
+// dated is a health timestamp (snapshot_taken_at, last_read_at,
+// version_check.checked_at) held to this
 // clock like a taken_at; "" or one that is not RFC 3339 is served as sent.
 func dated(target, raw string, c Clock) string {
 	ts, err := time.Parse(time.RFC3339, raw)
@@ -825,25 +825,23 @@ func readHealth(ctx context.Context, target string) TargetHealth {
 }
 
 // VersionCheck is health.json's version_check: unchanged, changed or unread,
-// and per function its verdict and the writes it holds (holds names operation
-// ids and "apply").
+// when the add-on checked (one moment for the whole report, held to this
+// clock), and per function its verdict and the operations it holds (never an
+// apply, which the add-on judges per change: design-version-check §14).
 type VersionCheck struct {
 	State     string            `json:"state"`
 	Version   string            `json:"version,omitempty"`
 	Note      string            `json:"note,omitempty"`
+	CheckedAt string            `json:"checked_at,omitempty"`
 	Functions []VersionFunction `json:"functions"`
 }
 
-// Holds says a function the add-on checked holds op (an operation id, or
-// "apply").
-func (v VersionCheck) Holds(op string) bool {
-	for _, f := range v.Functions {
-		if slices.Contains(f.Holds, op) {
-			return true
-		}
-	}
-	return false
-}
+// VerdictUnchanged is a function the add-on's app answers as it was built
+// for; CheckChanged a report with at least one function changed or missing.
+const (
+	VerdictUnchanged = "unchanged"
+	CheckChanged     = "changed"
+)
 
 // VersionFunction is one app function the add-on checked.
 type VersionFunction struct {
@@ -878,6 +876,7 @@ type healthWire struct {
 }
 
 func (w healthWire) view(target string, status int, c Clock) TargetHealth {
+	w.VersionCheck.CheckedAt = dated(target, w.VersionCheck.CheckedAt, c)
 	return TargetHealth{
 		Reachable: w.Reachable, Product: w.Product, ProductVersion: w.ProductVersion,
 		VersionCheck: w.VersionCheck, CircuitOpen: w.CircuitOpen,

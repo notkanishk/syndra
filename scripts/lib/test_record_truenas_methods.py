@@ -22,7 +22,7 @@ methods = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(methods)
 
 
-def stand_in():
+def shipped():
     return json.loads(CAPTURE.read_text())
 
 
@@ -30,7 +30,7 @@ def rich_reply():
     """The shipped capture's entries as the NAS sends them: docstrings at every
     depth, the other entry keys, and methods outside the tables."""
     out = {}
-    for name, entry in stand_in()["methods"].items():
+    for name, entry in shipped()["methods"].items():
         e = copy.deepcopy(entry)
         e.update(description="Docs for " + name, cli_description="cli", examples={"websocket": ["x"]},
                  roles=["READONLY_ADMIN"], filterable=False, item_method=False)
@@ -49,7 +49,7 @@ class Projection(unittest.TestCase):
         deps, elevated = methods.wanted(DEPS.read_text())
         self.assertEqual(elevated, ["user.delete"])
         self.assertNotIn("user.delete", deps)
-        self.assertEqual(sorted(deps + elevated), sorted(stand_in()["methods"]))
+        self.assertEqual(sorted(deps + elevated), sorted(shipped()["methods"]))
 
     def test_wanted_refuses_a_file_without_the_tables(self):
         with self.assertRaises(SystemExit):
@@ -303,11 +303,10 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual({k: v for k, v in after.items() if k != rel}, before)
 
         doc = json.loads(self.out().read_text())
-        want = stand_in()
-        self.assertNotIn("_synthetic", doc)
+        want = shipped()
         self.assertEqual(doc["version"], want["version"])
-        # The shipped capture is this projection plus `_synthetic`, so what the
-        # recorder writes is a file compat.Baselines() loads, entry for entry.
+        # The shipped capture is this projection, so what the recorder writes
+        # is a file compat.Baselines() loads, entry for entry.
         self.assertEqual(doc["methods"], want["methods"])
 
         said = r.stdout + r.stderr

@@ -303,7 +303,7 @@ func TestAnUnreadableNASAnswersTheCopyNotAnError(t *testing.T) {
 // TARGET_UNREACHABLE with Retry-After (B3).
 func TestNothingToServeAndNothingSentIsTargetUnreachable(t *testing.T) {
 	s := testServer(t, &fakeRPC{})
-	s.nas = newNAS(func() (rpc, error) { return nil, errors.New("connection refused") }, []string{"25.04"})
+	s.nas = newNAS(func() (rpc, error) { return nil, errors.New("connection refused") })
 	rr, _ := getSubjects(t, s, true)
 	if rr.Code != http.StatusServiceUnavailable || !strings.Contains(rr.Body.String(), CodeTargetUnreachable) || rr.Header().Get("Retry-After") == "" {
 		t.Fatalf("want 503 %s with Retry-After, got %d %q %s", CodeTargetUnreachable, rr.Code, rr.Header().Get("Retry-After"), rr.Body)
@@ -340,7 +340,7 @@ func TestEveryReadWithNothingToServeAnswersOneOfTwoCodes(t *testing.T) {
 		skip   string
 	}{
 		{"nothing sent", func(s *server, _ *fakeRPC) {
-			s.nas = newNAS(func() (rpc, error) { return nil, errors.New("dial tcp: connect: connection refused") }, []string{"25.04"})
+			s.nas = newNAS(func() (rpc, error) { return nil, errors.New("dial tcp: connect: connection refused") })
 		}, CodeTargetUnreachable, ""},
 		{"the socket died", func(_ *server, f *fakeRPC) {
 			f.err = errors.New("websocket: close 1006 (abnormal closure): unexpected EOF")
@@ -358,6 +358,7 @@ func TestEveryReadWithNothingToServeAnswersOneOfTwoCodes(t *testing.T) {
 				if err := s.store.PutBinding(Binding{SubjectID: "sub-1", Username: "charlotte", UID: 3001, UIDKind: uidKindAccount}); err != nil {
 					t.Fatal(err)
 				}
+				connect(t, s.nas) // checked already: what breaks is the read, not the check
 				tc.breaks(s, fake)
 				rr := read(s)
 				var p struct{ Code string }

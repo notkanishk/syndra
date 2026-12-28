@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"slices"
 	"strings"
 	"time"
 )
@@ -140,7 +141,7 @@ func Unread(r CallResponse) Why {
 	case r.Code == CodeTargetVersionUnsupported:
 		// The add-on behind its app: the functions it names are the detail, and
 		// it says when to ask again (design-version-check §7).
-		return Why{Reason: ReasonAddonOutdated, Detail: heldFunctions(r.Body), RetryAfter: r.RetryAfter}
+		return Why{Reason: ReasonAddonOutdated, Detail: strings.Join(heldFunctions(r.Body), ", "), RetryAfter: r.RetryAfter}
 	case r.Code == codeTargetBusy:
 		return Why{Reason: ReasonBusy, Detail: problemDetail(r.Body), RetryAfter: max(1, r.RetryAfter)}
 	case r.Code == codeTargetUnreachable, r.Code == codeNoCurrentRead, r.Code == codeTargetUnreadable:
@@ -171,19 +172,34 @@ func Unread(r CallResponse) Why {
 	return Why{Reason: ReasonReadRefused, Detail: problemDetail(r.Body)}
 }
 
-// heldFunctions is a TARGET_VERSION_UNSUPPORTED refusal's details.functions,
-// joined: the app functions the add-on is behind on. Empty when it names none.
-func heldFunctions(body []byte) string {
+// heldFunctions is a TARGET_VERSION_UNSUPPORTED refusal's details.functions:
+// the app functions the add-on is behind on, nil when it names none. The
+// add-on's text, so held to a bound: the first maxHeldFunctions distinct
+// names, each non-empty and at most maxFunctionName bytes.
+func heldFunctions(body []byte) []string {
 	var p struct {
 		Details struct {
 			Functions []string `json:"functions"`
 		} `json:"details"`
 	}
 	if DecodeReply(body, &p) != nil {
-		return ""
+		return nil
 	}
-	return strings.Join(p.Details.Functions, ", ")
+	var out []string
+	for _, f := range p.Details.Functions {
+		if f = strings.TrimSpace(f); f != "" && len(f) <= maxFunctionName && !slices.Contains(out, f) && len(out) < maxHeldFunctions {
+			out = append(out, f)
+		}
+	}
+	return out
 }
+
+// The bound on what a refusal may record (heldFunctions). ponytail: far past
+// the TrueNAS add-on's twenty functions; raise it if an add-on ever needs more.
+const (
+	maxHeldFunctions = 64
+	maxFunctionName  = 128
+)
 
 // unsent is a reply with no status: nothing came back.
 func unsent(r CallResponse) Why {

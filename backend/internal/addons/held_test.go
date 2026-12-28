@@ -113,12 +113,9 @@ func TestAVersionHoldIsNotExemptFromEscalation(t *testing.T) {
 	t.Cleanup(func() { monitor = m })
 	h := probeOK
 	h.VersionCheck = VersionCheck{State: "changed", Functions: []VersionFunction{
-		{Name: "user.update", Effect: "write", Verdict: "changed", Holds: []string{"apply"}},
+		{Name: "user.update", Effect: "write", Verdict: "changed", Holds: []string{"password.set"}},
 	}}
 	monitor.observe("truenas", h, timeNow().UTC())
-	if st := HealthOf("truenas"); !st.HoldsApply {
-		t.Fatalf("the probe holds apply: %+v", st)
-	}
 	if got := HeldTargets(); len(got) != 0 {
 		t.Fatalf("a version-held system escalates: held = %v", got)
 	}

@@ -106,6 +106,9 @@ func (c idCase) server(t *testing.T) (*server, *mutatingRPC) {
 type deleteRecorder struct{ deleted []any }
 
 func (d *deleteRecorder) Call(method string, _ int64, params any) (json.RawMessage, error) {
+	if method == "core.get_methods" {
+		return envelope(listing(elevatedListing(), params)), nil
+	}
 	if method == "user.delete" {
 		args, _ := params.([]any)
 		d.deleted = append(d.deleted, args[0])

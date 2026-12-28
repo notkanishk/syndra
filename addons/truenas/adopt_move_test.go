@@ -222,7 +222,7 @@ func TestAReleaseOfALegacyBindingNeverNeedsTheNAS(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, _ := applyServer(t, nas)
 			if nas == "" {
-				s.nas = newNAS(func() (rpc, error) { return nil, errors.New("unreachable") }, []string{"25.04"})
+				s.nas = newNAS(func() (rpc, error) { return nil, errors.New("unreachable") })
 			}
 			if err := s.store.PutBinding(Binding{SubjectID: "sub-1", Username: "bob", UID: 11}); err != nil {
 				t.Fatal(err)

@@ -312,8 +312,9 @@ func TestAUserCreateAnsweredWithItsRecordIsApplied(t *testing.T) {
 		t.Skip("the recording holds no user.create answer")
 	}
 	s, m := applyServer(t, `[]`)
-	s.nas = newNAS(func() (rpc, error) { return recordedCreate{m, keys}, nil }, []string{"25.04"})
-	s.nas.version, s.nas.probed = "25.04.2", true
+	s.nas = newNAS(func() (rpc, error) { return recordedCreate{m, keys}, nil })
+	s.nas.version = "25.04.2"
+	checked(s.nas)
 	s.nas.selfName, s.nas.selfUID = "syndra", 3001
 	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.org","desired":{"enabled":true}}`)
 	if rr.Code != http.StatusOK || decodeOutcome(t, rr).Effect != EffectApplied || len(m.creates) != 1 {

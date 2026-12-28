@@ -40,8 +40,10 @@ type addonHarness struct {
 	stale    []string
 	requeued []string
 	released []string
-	// deferredFor is how long each deferred row waits before it is due.
+	// deferredFor is how long each deferred row waits before it is due, and
+	// heldBy the functions each was held for (held_by).
 	deferredFor []time.Duration
+	heldBy      [][]string
 	attempts    int
 	// bases is what the drain recorded as the target's observed state. The
 	// assertions on it are mostly negative: an apply the add-on could not read
@@ -128,9 +130,10 @@ func stubAddonDrain(t *testing.T, rows ...models.PendingPropagation) *addonHarne
 		h.attempts++
 		return h.attempts, nil
 	}
-	t.Cleanup(swap(&deferRow, func(_ context.Context, id, _ string, after time.Duration) error {
+	t.Cleanup(swap(&deferRow, func(_ context.Context, id, _ string, after time.Duration, heldBy []string) error {
 		h.released = append(h.released, id)
 		h.deferredFor = append(h.deferredFor, after)
+		h.heldBy = append(h.heldBy, heldBy)
 		return nil
 	}))
 	return h
@@ -965,7 +968,7 @@ func TestABusyApplySpendsNoAttemptAndIsDeferred(t *testing.T) {
 	h := stubAddonDrain(t, addonRow("o1"))
 	h.resp = busyResp()
 	var why string
-	t.Cleanup(swap(&deferRow, func(_ context.Context, id, w string, after time.Duration) error {
+	t.Cleanup(swap(&deferRow, func(_ context.Context, id, w string, after time.Duration, _ []string) error {
 		h.released, why = append(h.released, id), w
 		h.deferredFor = append(h.deferredFor, after)
 		return nil
@@ -987,7 +990,7 @@ func TestABusyTargetHaltsAfterHalfAnHourAndClearsOnAnotherAnswer(t *testing.T) {
 	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
 	t.Cleanup(swap(&busyClock, func() time.Time { return now }))
 	var why string
-	t.Cleanup(swap(&deferRow, func(_ context.Context, id, w string, _ time.Duration) error {
+	t.Cleanup(swap(&deferRow, func(_ context.Context, id, w string, _ time.Duration, _ []string) error {
 		h.released, why = append(h.released, id), w
 		return nil
 	}))
@@ -1046,7 +1049,7 @@ func TestABusyRunGoesStaleAfterAQuietGap(t *testing.T) {
 	h := stubAddonDrain(t, addonRow("o1"))
 	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
 	t.Cleanup(swap(&busyClock, func() time.Time { return now }))
-	t.Cleanup(swap(&deferRow, func(context.Context, string, string, time.Duration) error { return nil }))
+	t.Cleanup(swap(&deferRow, func(context.Context, string, string, time.Duration, []string) error { return nil }))
 	h.resp = busyResp()
 	start := now
 	for now.Sub(start) <= busyHaltAfter+addons.ProbeInterval() {
@@ -1086,7 +1089,7 @@ func TestABusyHaltIsDecidedFromTheAnswerNotALaterClock(t *testing.T) {
 	start := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
 	now := start
 	t.Cleanup(swap(&busyClock, func() time.Time { return now }))
-	t.Cleanup(swap(&deferRow, func(context.Context, string, string, time.Duration) error { return nil }))
+	t.Cleanup(swap(&deferRow, func(context.Context, string, string, time.Duration, []string) error { return nil }))
 	t.Cleanup(swap(&systemName, func(context.Context, string) string {
 		now = now.Add(time.Second)
 		return "TrueNAS"
@@ -1127,7 +1130,7 @@ func busyAtCadence(t *testing.T, d time.Duration, retryAfter int, late func(k in
 	tick, now := start, start
 	var due time.Time
 	t.Cleanup(swap(&busyClock, func() time.Time { return now }))
-	t.Cleanup(swap(&deferRow, func(_ context.Context, _, _ string, after time.Duration) error {
+	t.Cleanup(swap(&deferRow, func(_ context.Context, _, _ string, after time.Duration, _ []string) error {
 		due = now.Add(after)
 		return nil
 	}))
@@ -1249,7 +1252,7 @@ func TestAHeldRevocationSpendsNoAttemptAndWaits(t *testing.T) {
 	h := stubAddonDrain(t, row)
 	h.intent.WithdrawsOnly = true
 	var why string
-	t.Cleanup(swap(&deferRow, func(_ context.Context, id, w string, after time.Duration) error {
+	t.Cleanup(swap(&deferRow, func(_ context.Context, id, w string, after time.Duration, _ []string) error {
 		h.released, why = append(h.released, id), w
 		h.deferredFor = append(h.deferredFor, after)
 		return nil

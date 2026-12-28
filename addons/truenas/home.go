@@ -138,7 +138,14 @@ func homeFields(p string) map[string]any {
 // convergeQuota sets the account's limit on the dataset holding its home, when
 // one is wanted and it differs. A limit nobody gives any more is left as it
 // is: removing it would make the folder unlimited, which no one decided.
+//
+// Within an apply whose gate left any of its functions unjudged (a lock, which
+// its limit never holds: applyFunctions), it is skipped, and the limit stays
+// as TrueNAS holds it.
 func (s *server) convergeQuota(ctx context.Context, who caller, desired desiredState, home string, uid int64) (string, error) {
+	if !judgedAll(ctx, limitFunctions...) {
+		return "", nil
+	}
 	dataset, want, owed, err := s.quotaOwed(ctx, desired, home, uid)
 	if err != nil || !owed {
 		return "", err

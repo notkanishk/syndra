@@ -292,9 +292,11 @@ func unanswered(ctx context.Context, target, reason string) DrainResult {
 
 // haltReason is why an add-on pass does not send, "" when it may, first match
 // wins: checking, as the last miss's class (addon_unreachable before any
-// probe, design §13.1); not answering, as the monitor's state; a version hold,
-// addon_outdated (design-version-check §7); then the lifecycle switch, empty
-// or active sends, draining, and any other word read_only.
+// probe, design §13.1); not answering, as the monitor's state; then the
+// lifecycle switch, empty or active sends, draining, and any other word
+// read_only. A version hold never halts a pass: the add-on holds each change
+// that needs a changed function, and every other is sent
+// (design-version-check §14).
 func haltReason(st addons.HealthState) string {
 	switch {
 	case st.State == addons.StateChecking && st.LastMiss != "":
@@ -303,8 +305,6 @@ func haltReason(st addons.HealthState) string {
 		return addons.ReasonAddonUnreachable
 	case !st.Answering():
 		return string(st.State)
-	case st.HoldsApply:
-		return addons.ReasonAddonOutdated
 	case st.Lifecycle == "", st.Lifecycle == "active":
 		return ""
 	case st.Lifecycle == "draining":

@@ -246,7 +246,7 @@ func TestDeferPropagation_SpendsNoAttemptAndIsTheBackgroundDrains(t *testing.T) 
 	if err != nil {
 		t.Fatalf("CountRetries: %v", err)
 	}
-	if err := DeferPropagation(ctx, id, "TrueNAS could not be reached", 0); err != nil {
+	if err := DeferPropagation(ctx, id, "TrueNAS could not be reached", 0, nil); err != nil {
 		t.Fatalf("DeferPropagation: %v", err)
 	}
 	after, _, err := CountRetries(ctx, "op-a@example.org")
@@ -273,7 +273,7 @@ func TestDeferPropagation_TheLongestRetryAfterSettles(t *testing.T) {
 	if _, err := PG.Exec(ctx, `UPDATE propagation_outbox SET status='in_flight', started_at=NOW() WHERE id=$1`, id); err != nil {
 		t.Fatalf("send it: %v", err)
 	}
-	if err := DeferPropagation(ctx, id, "TrueNAS is not taking changes right now", time.Hour); err != nil {
+	if err := DeferPropagation(ctx, id, "TrueNAS is not taking changes right now", time.Hour, nil); err != nil {
 		t.Fatalf("DeferPropagation: %v", err)
 	}
 	var status string

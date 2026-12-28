@@ -72,9 +72,12 @@ type PlaceUsage struct {
 }
 
 // aclEntry is one NFS4 ACE, read unsimplified so every permission is explicit.
+// ID is the uid or gid of a USER or GROUP entry; the schema allows null
+// (`int | null`, in the NFS4 and POSIX1E branches alike). A USER or GROUP
+// entry without one is a read error (readACL): who it opens to is unknown.
 type aclEntry struct {
 	Tag   string          `json:"tag"`
-	ID    int64           `json:"id"`
+	ID    *int64          `json:"id"`
 	Type  string          `json:"type"`
 	Perms map[string]bool `json:"perms"`
 	Flags map[string]bool `json:"flags"`
@@ -100,7 +103,7 @@ func (p aclPlace) allowed(who principals, perm string) bool {
 		if e.Flags["INHERIT_ONLY"] || !e.Perms[perm] {
 			continue
 		}
-		if e.Tag == "everyone@" || (e.Tag == "GROUP" && who[e.ID]) || (e.Tag == "group@" && p.ownerGID != nil && who[*p.ownerGID]) {
+		if e.Tag == "everyone@" || (e.Tag == "GROUP" && e.ID != nil && who[*e.ID]) || (e.Tag == "group@" && p.ownerGID != nil && who[*p.ownerGID]) {
 			return e.Type == "ALLOW"
 		}
 	}
@@ -289,6 +292,11 @@ func (s *server) readACL(ctx context.Context, at string) (aclPlace, error) {
 	var entries nfs4ACL
 	if err == nil && got.ACLType == "NFS4" {
 		err = s.nas.require(method, raw, &entries)
+	}
+	for _, e := range entries.ACL {
+		if err == nil && (e.Tag == "USER" || e.Tag == "GROUP") && e.ID == nil {
+			err = fmt.Errorf("a %s entry has no id", e.Tag)
+		}
 	}
 	if err != nil {
 		return aclPlace{}, fmt.Errorf("read the permissions of %s: %w", at, err)

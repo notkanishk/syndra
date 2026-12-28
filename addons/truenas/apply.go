@@ -129,7 +129,8 @@ func smbWaiting(current *Subject) string {
 // A managed limit is the effective limit the target now holds, read back from
 // its quota table exactly as /subjects state reports it (homeLimits), so the
 // backend's merge base has the limit straight after an apply; left out when
-// the table could not be read (unknown, never "no limit").
+// the table could not be read, or the gate skipped its reads (judgedAll):
+// unknown, never "no limit".
 func (srv *server) observedFields(ctx context.Context, desired desiredState, s *Subject) map[string]any {
 	state := entitlementState(s)
 	if state == nil {
@@ -141,7 +142,7 @@ func (srv *server) observedFields(ctx context.Context, desired desiredState, s *
 			out[field] = value
 		}
 	}
-	if desired.managed[FieldHomeQuota] {
+	if desired.managed[FieldHomeQuota] && judgedAll(ctx, homeLimitReads...) {
 		if limit, read := srv.homeLimits(ctx, []Subject{*s})[s.UID]; read {
 			out[FieldHomeQuota] = []string{limit}
 		}
@@ -635,20 +636,15 @@ func (s *server) handleApply(w http.ResponseWriter, r *http.Request, body []byte
 // applyNow is one apply that was not a replay, admitted by the lifecycle gate
 // and alone for its subject (once).
 func (s *server) applyNow(ctx context.Context, w http.ResponseWriter, req ApplyRequest) {
-	if supported, why := s.nas.MajorSupported(); !supported {
-		// A mutation against an untested major is held, not attempted: 503 with
-		// Retry-After, so it waits for the add-on update (design-version-check
-		// §7). Reads continue; this is the half that could break something.
-		writeError(w, http.StatusServiceUnavailable, CodeTargetVersionUnsupported, why, nil)
-		return
-	}
-
 	outcome, status, err := s.applyOne(ctx, req)
 	switch {
 	case writeUnsupported(w, err, true):
-		// A read before the first write failed its decode: nothing was sent,
-		// and it waits for the add-on update without spending an attempt.
-		// A failure after a write never carries one (acted, sendWrite).
+		// A function this change needs is not unchanged (gate, sendWrite's
+		// backstop), or a read before the first write failed its decode:
+		// nothing was sent, 503 with Retry-After and the functions it needs,
+		// so it waits for the add-on update without spending an attempt
+		// (design-version-check §14). A failure after a write never carries
+		// one (acted, sendWrite).
 	case errors.Is(err, errStaleFingerprint):
 		// Its own code, because it is its own operator action. Every other
 		// refusal here means "fix something and try again"; this one means
@@ -702,6 +698,13 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 
 	current, binding, conflict, truncated, adopt, err := s.locate(ctx, req)
 	err = readBeforeWrite(err) // locate only reads the NAS
+	if undecodable(err) {
+		// A reply this add-on could not read: the version check says whether
+		// a changed function is why (gate), before the read's own failure.
+		if _, err := s.gate(ctx, current, desired); err != nil {
+			return ApplyOutcome{}, http.StatusServiceUnavailable, err
+		}
+	}
 	if errors.Is(err, errNoIdentityToDeriveFrom) && noAccountToSwitchOff(nil, desired) {
 		// No binding, so no account of theirs here, and nothing to make: the
 		// identity is only needed to name a new account. What the plan said.
@@ -743,6 +746,29 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 		return ApplyOutcome{}, http.StatusConflict, fmt.Errorf("%w: %s", errStaleFingerprint, req.Subject)
 	}
 
+	if current == nil && truncated {
+		// The same refusal `plan` makes, on the path that actually writes.
+		// An absence read out of a capped list is not an absence, and the
+		// fingerprint cannot tell the two apart — "not in the read" and
+		// "not on the target" produce the identical digest. Without this
+		// the plan blocked the create and the apply made it anyway, which
+		// is a second account for somebody who already has one, past the
+		// cap, still holding the home directory every share points at.
+		return ApplyOutcome{
+			Subject: req.Subject, Effect: EffectBlocked,
+			Detail:      "The account list was longer than one read returns, so this subject's absence from it proves nothing.",
+			Consequence: "Nothing was changed.",
+		}, http.StatusConflict, nil
+	}
+
+	// What the read settles is answered above, as itself. Judged now, before
+	// the first write: what this apply will call, against the version check
+	// (gate), with current as just read.
+	ctx, err = s.gate(ctx, current, desired)
+	if err != nil {
+		return ApplyOutcome{}, http.StatusServiceUnavailable, err
+	}
+
 	if adopt {
 		// What can block the converge is asked first (the groups, as converge
 		// and the plan ask it), so a blocked adoption binds nothing and its
@@ -777,20 +803,6 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 	}
 
 	if current == nil {
-		if truncated {
-			// The same refusal `plan` makes, on the path that actually writes.
-			// An absence read out of a capped list is not an absence, and the
-			// fingerprint cannot tell the two apart — "not in the read" and
-			// "not on the target" produce the identical digest. Without this
-			// the plan blocked the create and the apply made it anyway, which
-			// is a second account for somebody who already has one, past the
-			// cap, still holding the home directory every share points at.
-			return ApplyOutcome{
-				Subject: req.Subject, Effect: EffectBlocked,
-				Detail:      "The account list was longer than one read returns, so this subject's absence from it proves nothing.",
-				Consequence: "Nothing was changed.",
-			}, http.StatusConflict, nil
-		}
 		if noAccountToSwitchOff(current, desired) {
 			return noAccountToSwitchOffOutcome(req.Subject), http.StatusOK, nil
 		}
@@ -1531,6 +1543,9 @@ func (s *server) mutate(c caller, write string, do func() error) error {
 // send is one NAS write through mutate: the method the intent names is the
 // method sent, one variable for both.
 func (s *server) send(ctx context.Context, c caller, method string, params, out any) error {
+	if err := unjudged(ctx, method); err != nil {
+		return err // before its intent: nothing was sent
+	}
 	return s.mutate(c, method, func() error { return s.nas.sendWrite(ctx, method, params, out) })
 }
 

@@ -149,8 +149,9 @@ func TestHealthStillAsksWhetherAuditingIsOnAtAll(t *testing.T) {
 			{"name":"scoped","audit":{"enable":true,"watch_list":["staff"],"ignore_list":[]}},
 			{"name":"off","audit":{"enable":false,"watch_list":[],"ignore_list":[]}}
 		]`}}
-	s.nas = newNAS(func() (rpc, error) { return m, nil }, []string{"25.04"})
-	s.nas.version, s.nas.probed = "25.04.2", true
+	s.nas = newNAS(func() (rpc, error) { return m, nil })
+	s.nas.version = "25.04.2"
+	checked(s.nas)
 
 	var h Health
 	decodeHealth(t, s, &h)

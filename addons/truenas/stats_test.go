@@ -115,8 +115,9 @@ func statsServer(t *testing.T) (*server, *statsNAS, *time.Time) {
 	nas.rows = []map[string]any{{"message_timestamp": time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC).Unix(), "event": "AUTHENTICATION",
 		"success": true, "username": "rey_mysterio", "audit_id": "old", "service_data": map[string]any{}}}
 	s := testServer(t, fake)
-	s.nas = newNAS(func() (rpc, error) { return nas, nil }, []string{"25.04"})
-	s.nas.version, s.nas.probed, s.nas.selfName = "25.04.2", true, "syndra"
+	s.nas = newNAS(func() (rpc, error) { return nas, nil })
+	s.nas.version, s.nas.selfName = "25.04.2", "syndra"
+	checked(s.nas)
 	at := day0
 	// Collected daily: the tests step a day at a time, so a chain breaks
 	// only past two days without a sighting.

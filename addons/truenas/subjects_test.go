@@ -34,9 +34,10 @@ type fakeRPC struct {
 	// saying no over a healthy socket, which is a different thing from the
 	// transport failing and was for a while indistinguishable from success.
 	refuse map[string]string
-	// methods overrides what `core.get_methods` enumerates; empty means every
-	// method this add-on uses is present.
-	methods string
+	// methods is what `core.get_methods` lists, by method, filtered by its
+	// service argument as the NAS filters it; nil is the real capture as the
+	// add-on's own key lists it (captured).
+	methods map[string]json.RawMessage
 	// answers is any other method's result by name, so a test can give the
 	// home and quota reads (`filesystem.stat`, `pool.dataset.*`) an answer.
 	// "method /path" answers one path's read.
@@ -50,10 +51,6 @@ type fakeRPC struct {
 	// test is about. The strict decode's own tests set it.
 	verbatim bool
 }
-
-const fixtureMethods = `{"user.query":{},"user.create":{},"user.update":{},"user.delete":{},` +
-	`"group.query":{},"audit.query":{},"sharing.smb.query":{},"system.info":{},` +
-	`"alert.list":{},"pool.query":{},"service.query":{}}`
 
 // envelope wraps a result the way the middleware does.
 //
@@ -164,10 +161,10 @@ func (f *fakeRPC) answer(method string, _ int64, params any) (json.RawMessage, e
 		}
 		return envelope(`"` + f.version + `"`), nil
 	case "core.get_methods":
-		if f.methods == "" {
-			return envelope(fixtureMethods), nil
+		if f.methods == nil {
+			return envelope(listing(captured(), params)), nil
 		}
-		return envelope(f.methods), nil
+		return envelope(listing(f.methods, params)), nil
 	case "audit.query":
 		return envelope(orEmptyList(f.audit)), nil
 	case "sharing.smb.query":
@@ -397,11 +394,13 @@ func testServer(t *testing.T, fake *fakeRPC) *server {
 	}
 	t.Cleanup(func() { mlog.Close() })
 
-	nas := newNAS(func() (rpc, error) { return fake, nil }, []string{"25.04"})
-	// Pre-probed: the version is set here rather than read, so a test that says
-	// nothing about versions gets a supported target. A test that wants the
-	// probe itself clears `probed`.
-	nas.version, nas.probed = "25.04.2", true
+	nas := newNAS(func() (rpc, error) { return fake, nil })
+	// Pre-probed: the version and the report are set here rather than read,
+	// so a test that says nothing about the check gets every function
+	// unchanged (checked). A test that wants the probe itself drops the
+	// session.
+	nas.version = "25.04.2"
+	checked(nas)
 	// And its own account known, as auth.me answers it on a probe: adopt
 	// refuses while it is not. A test about not knowing clears it.
 	nas.selfName, nas.selfUID = "syndra", 3001
@@ -602,42 +601,26 @@ func TestCapabilitiesAnswerWhileTheTargetIsDown(t *testing.T) {
 	}
 }
 
-// 4.5 — an untested major refuses mutations and says so through health, while
-// reads continue. Refusing reads too would make the backend record the target
-// as unreconciled: "we cannot see it" when the truth is "we will not write".
-func TestAnUntestedMajorRefusesMutationsAndKeepsReading(t *testing.T) {
-	s := testServer(t, &fakeRPC{users: fixtureUsers, groups: fixtureGroups})
-	s.nas.version = "27.10.0"
-
-	supported, why := s.nas.MajorSupported()
-	if supported {
-		t.Fatal("an untested major must not be supported")
+// 4.5 — a version proves nothing either way (design-version-check §1): on a
+// version no capture was recorded on, with every function it uses unchanged,
+// every operation is offered and reads are current. Probed for real, through
+// the fake NAS serving the capture.
+func TestAnUnknownVersionWithEveryFunctionUnchangedOffersEverything(t *testing.T) {
+	s := testServer(t, &fakeRPC{users: fixtureUsers, groups: fixtureGroups, version: "TrueNAS-27.10.0"})
+	s.nas.drop()
+	rr := httptest.NewRecorder()
+	s.handleSubjects(rr, httptest.NewRequest(http.MethodGet, "/subjects?fresh=true", nil), nil)
+	var got SubjectsResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || rr.Code != http.StatusOK || !got.Current {
+		t.Fatalf("want a current read, got %d %s", rr.Code, rr.Body)
 	}
-	if !strings.Contains(why, "27.10") {
-		t.Errorf("the reason must name the version it saw, got %q", why)
+	if s.nas.Version() != "TrueNAS-27.10.0" {
+		t.Fatalf("the probe read %q", s.nas.Version())
 	}
 	for _, op := range operationSet(s) {
-		if op.ID == "account.release" {
-			continue // local only; see capability_test.go
+		if !op.Available {
+			t.Errorf("%s withdrawn on an unknown version with nothing changed: %q", op.ID, op.UnavailableReason)
 		}
-		if readOperation(op.ID) {
-			if !op.Available {
-				t.Errorf("%s is a read and must stay available on an untested major: %q", op.ID, op.UnavailableReason)
-			}
-			continue
-		}
-		if op.Available {
-			t.Errorf("%s must be unavailable on an untested major", op.ID)
-		}
-		if op.UnavailableReason == "" {
-			t.Errorf("%s must say why, or a disabled button explains nothing", op.ID)
-		}
-	}
-
-	rr := httptest.NewRecorder()
-	s.handleSubjects(rr, httptest.NewRequest(http.MethodGet, "/subjects", nil), nil)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("reads must continue on an untested major, got %d", rr.Code)
 	}
 }
 
