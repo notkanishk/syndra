@@ -1297,9 +1297,10 @@ func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
 		flag    bool
 		want    string
 	}{
-		{"unchanged", false, update}, {"changed", false, update}, {"changed", true, both},
+		{"unchanged", false, update}, {"changed", false, update}, {"", false, update},
+		{"unchanged", true, stopped}, {"changed", true, both},
 	} {
-		h.resp.Held.Verdict, h.resp.Held.Stopped = c.verdict, c.flag
+		h.resp.Held.Refused, h.resp.Held.Verdict, h.resp.Held.Stopped = true, c.verdict, c.flag
 		if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != c.want {
 			t.Errorf("verdict %q, stopped %v, report holding a record: %q %v, want %q", c.verdict, c.flag, why, err, c.want)
 		}
@@ -1321,9 +1322,9 @@ func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
 		want    string
 	}{
 		{"unchanged", false, update}, {"changed", false, update}, {"missing", false, update}, {"", false, update},
-		{"unchanged", true, stopped}, {"changed", true, both}, {"missing", true, both},
+		{"unchanged", true, stopped}, {"changed", true, both}, {"missing", true, both}, {"", true, both},
 	} {
-		h.resp.Held.Verdict, h.resp.Held.Stopped = c.verdict, c.flag
+		h.resp.Held.Refused, h.resp.Held.Verdict, h.resp.Held.Stopped = true, c.verdict, c.flag
 		if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != c.want {
 			t.Errorf("verdict %q, stopped %v, before the poll: %q %v, want %q", c.verdict, c.flag, why, err, c.want)
 		}
@@ -1331,9 +1332,9 @@ func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
 	// The answer itself, not only its sentence: a refusal that is no stop asks
 	// for an update, even when the report still holds a record.
 	for _, r := range []addons.VersionCheck{{}, report} {
-		for _, verdict := range []string{"unchanged", "changed"} {
-			if stopped, update := holdNeeds(r, addons.VersionHold{Functions: []string{"user.update"}, Verdict: verdict}); stopped || !update {
-				t.Errorf("a %s refusal with no stop flag, report %v: stopped %v update %v, want an update only", verdict, r.State, stopped, update)
+		for _, verdict := range []string{"unchanged", "changed", ""} {
+			if stopped, update := holdNeeds(r, addons.VersionHold{Functions: []string{"user.update"}, Refused: true, Verdict: verdict}); stopped || !update {
+				t.Errorf("a refusal with verdict %q and no stop flag, report %v: stopped %v update %v, want an update only", verdict, r.State, stopped, update)
 			}
 		}
 	}

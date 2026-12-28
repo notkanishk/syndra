@@ -178,9 +178,12 @@ type VersionHold struct {
 	// Functions are the app functions the add-on is behind on, which the row
 	// records (held_by, design-version-check §14); nil when it names none.
 	Functions []string
+	// Refused is that a refusal's details decoded: the refusal, not a kept
+	// report, then decides (§12).
+	Refused bool
 	// Verdict is details.verdict: changed or missing asks for an update (the
-	// verdict is the schema's alone, §12.2); "" when there is no refusal or
-	// it says none.
+	// verdict is the schema's alone, §12.2); "" when absent, which asks for an
+	// update too.
 	Verdict string
 	// Stopped is details.stopped: the add-on stopped a function it needs.
 	// Absent is not a stop (§12).
@@ -200,7 +203,7 @@ func heldDetails(body []byte) VersionHold {
 	if DecodeReply(body, &p) != nil {
 		return VersionHold{}
 	}
-	return VersionHold{Functions: boundFunctions(p.Details.Functions), Verdict: p.Details.Verdict, Stopped: p.Details.Stopped}
+	return VersionHold{Functions: boundFunctions(p.Details.Functions), Refused: true, Verdict: p.Details.Verdict, Stopped: p.Details.Stopped}
 }
 
 // boundFunctions is the add-on's function names held to a bound, as a hold

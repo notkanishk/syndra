@@ -592,15 +592,16 @@ func versionHeldWhy(system string, row models.PendingPropagation, held addons.Ve
 // so an update. The one reading of it: a held row's sentence
 // (versionHeldWhy) and a removal not yet sent (RemovalNeeds) say the same.
 //
-// A refusal with a verdict (held.Verdict) is newer than report, which may
-// keep a record since cleared (Try again, not yet polled) or predate a stop
-// stored since, so the refusal alone decides: stopped is details.stopped,
-// absent no stop, whatever the verdict, since the add-on also refuses
-// unchanged when a reply fails its strict decode (§12); update when its
-// verdict is changed or missing (the schema's alone, §12.2), or when it is
-// no stop. Only with no refusal, or one saying no verdict, does report decide.
+// A refusal (held.Refused) is newer than report, which may keep a record
+// since cleared (Try again, not yet polled) or predate a stop stored since,
+// so the refusal alone decides, whatever it names: stopped is
+// details.stopped, absent no stop, whatever the verdict, since the add-on
+// also refuses unchanged when a reply fails its strict decode (§12); update
+// when its verdict is not unchanged (changed, missing or absent; the
+// schema's alone, §12.2), or when it is no stop. The report decides only
+// when there is no refusal.
 func holdNeeds(report addons.VersionCheck, held addons.VersionHold) (stopped, update bool) {
-	if held.Verdict != "" {
+	if held.Refused {
 		return held.Stopped, held.Verdict != addons.VerdictUnchanged || !held.Stopped
 	}
 	update = len(held.Functions) == 0

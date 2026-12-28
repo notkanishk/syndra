@@ -45,9 +45,9 @@ func TestAHeldPlanNamesTheFunctionsItNeeds(t *testing.T) {
 // Try again sentence turns on (design-version-check §12).
 func TestAStopReachesTheDrainFromTheRefusal(t *testing.T) {
 	addonServingStatus(t, http.StatusServiceUnavailable, []byte(`{"type":"urn:syndra:addon:error:TARGET_VERSION_UNSUPPORTED","title":"Target version unsupported","status":503,"code":"TARGET_VERSION_UNSUPPORTED","retry":"retry_after","details":{"functions":["user.update"],"verdict":"unchanged","stopped":true}}`))
-	want := VersionHold{Functions: []string{"user.update"}, Verdict: "unchanged", Stopped: true}
+	want := VersionHold{Functions: []string{"user.update"}, Refused: true, Verdict: "unchanged", Stopped: true}
 	same := func(h VersionHold) bool {
-		return slices.Equal(h.Functions, want.Functions) && h.Verdict == want.Verdict && h.Stopped == want.Stopped
+		return slices.Equal(h.Functions, want.Functions) && h.Refused && h.Verdict == want.Verdict && h.Stopped == want.Stopped
 	}
 	if out := Apply(context.Background(), ApplyRequest{Target: "truenas", Subject: "s", CallID: "c", Fingerprint: "f", Desired: fixtureDesired}); !same(out.Held) {
 		t.Errorf("apply: held %+v, want %+v", out.Held, want)
@@ -66,14 +66,19 @@ func TestAHeldRefusalIsAStopOnlyWhenItSaysSo(t *testing.T) {
 		`{"code":"TARGET_VERSION_UNSUPPORTED","details":{"functions":["user.update"],"verdict":"unchanged"}}`:                 false,
 		`{"code":"TARGET_VERSION_UNSUPPORTED","details":{"functions":["user.update"],"verdict":"unchanged","stopped":false}}`: false,
 	} {
-		if h := heldDetails([]byte(body)); h.Stopped != want || h.Verdict != "unchanged" {
+		if h := heldDetails([]byte(body)); !h.Refused || h.Stopped != want || h.Verdict != "unchanged" {
 			t.Errorf("%s: stopped %v (%q), want %v", body, h.Stopped, h.Verdict, want)
 		}
 	}
 	// A wrong type fails the strict decode as a whole: no stop, no verdict, no
 	// functions, never a half-read refusal.
-	if h := heldDetails([]byte(`{"code":"TARGET_VERSION_UNSUPPORTED","details":{"functions":["user.update"],"verdict":"unchanged","stopped":"true"}}`)); h.Stopped || h.Verdict != "" || h.Functions != nil {
+	if h := heldDetails([]byte(`{"code":"TARGET_VERSION_UNSUPPORTED","details":{"functions":["user.update"],"verdict":"unchanged","stopped":"true"}}`)); h.Refused || h.Stopped || h.Verdict != "" || h.Functions != nil {
 		t.Errorf(`"stopped":"true": got %+v, want the zero hold`, h)
+	}
+	// A refusal naming functions without a verdict is still a refusal: it, not
+	// a kept report, decides (design-version-check §12).
+	if h := heldDetails([]byte(`{"code":"TARGET_VERSION_UNSUPPORTED","details":{"functions":["user.update"]}}`)); !h.Refused || h.Verdict != "" || h.Stopped {
+		t.Errorf("no verdict: got %+v, want a refusal with no verdict and no stop", h)
 	}
 }
 
