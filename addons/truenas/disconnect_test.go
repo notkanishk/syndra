@@ -90,7 +90,9 @@ func TestAWriteWhoseConnectionDropsIsUnknownNeverNotSent(t *testing.T) {
 		}},
 		{"user.delete", func(t *testing.T, wire rpc) (*server, *httptest.ResponseRecorder) {
 			s, _ := opServer(t)
-			s.elevated = func(string) (rpc, error) { return oneSecond{wire.(*truenas.Client)}, nil }
+			s.elevated = func(string) (rpc, error) {
+				return dropsOn{rpc: &deleteRecorder{}, method: "user.delete", wire: oneSecond{wire.(*truenas.Client)}}, nil
+			}
 			return s, postOperation(t, s, "account.purge", `{"call_id":"c1","subject":"sub-1","params":{"elevated_key":"k"}}`)
 		}},
 	} {
@@ -145,8 +147,9 @@ func postWriteServer(t *testing.T, users string, refuse map[string]string) (*ser
 	fake.users, fake.refuse = users, refuse
 	m := &mutatingRPC{fakeRPC: *fake, folders: []string{kitHomeRoot}}
 	s := testServer(t, &m.fakeRPC)
-	s.nas = newNAS(func() (rpc, error) { return m, nil }, []string{"25.04"})
-	s.nas.version, s.nas.probed = "25.04.2", true
+	s.nas = newNAS(func() (rpc, error) { return m, nil })
+	s.nas.version = "25.04.2"
+	checked(s.nas)
 	s.nas.selfName, s.nas.selfUID = "syndra", 3001
 	if err := s.store.PutBinding(Binding{SubjectID: "sub-1", Username: "charlotte", UID: 3051, UIDKind: uidKindAccount}); err != nil {
 		t.Fatal(err)
