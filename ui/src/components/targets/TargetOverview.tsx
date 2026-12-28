@@ -60,6 +60,7 @@ import { AdvancedOnly } from "@/components/ui/AdvancedOnly";
 import { lifecycleWhy } from "@/lib/lifecycle-reason";
 import { CheckPips, targetReading } from "@/components/targets/TargetReading";
 import { ProjectSet, ProjectStep, SetupStrip } from "@/components/targets/ProjectSetup";
+import { checkOf, FunctionsRow, uncheckedReach, VersionNotice } from "@/components/targets/VersionCheck";
 import { NotOpenYet } from "@/components/ui/NotOpenYet";
 import { Term } from "@/components/ui/Term";
 import { formatBytes, formatClock, formatShortDate, formatWhen, personLine, versionLabel, whyNotChecked } from "@/lib/format";
@@ -245,6 +246,8 @@ export function TargetOverview({ target }: { target: string }) {
                   registered?.transport_status === "error" ? registered.transport_error : undefined
                 }
               />
+              {/* A system that changed under its add-on (9h): who still has access, and what to do. */}
+              <VersionNotice name={name} health={health.data} again={healthAgain} />
 
               {/* Stays mounted through its own close: it fades, then its space folds (D-1 M3). */}
               <Notice
@@ -266,7 +269,7 @@ export function TargetOverview({ target }: { target: string }) {
                   }
                   busySince={registered?.busy_since}
                 />
-                <SystemHealth target={target} stale={notRead} />
+                <SystemHealth target={target} stale={notRead} health={health.data} />
               </CardGrid>
               {/* Advanced only: lifecycle controls are for whoever looks after the add-on. */}
               <AdvancedOnly gap={16}>
@@ -402,11 +405,17 @@ function AllClearCard({ emptied, children }: { emptied: boolean; children: React
  * kilobytes each and the add-on keeps three fields from `system.info`; what
  * reaches here is what changes a decision.
  */
-function SystemHealth({ target, stale }: { target: string; stale: boolean }) {
+function SystemHealth({ target, stale, health }: { target: string; stale: boolean; health: TargetHealthReply | undefined }) {
   const nameOf = useSystemNames();
   const report = useTargetSystemHealth(target);
   const read = readOfQuery(report);
   const name = nameOf(target);
+  // The version check's evidence, the card's last row in every state it has words in (Advanced only, 9h).
+  const functions = (
+    <AdvancedOnly>
+      <FunctionsRow name={name} health={health} labelOf={(id) => operationLabel(id, name)} />
+    </AdvancedOnly>
+  );
 
   // The card keeps its seat while it is asked, with nothing in it. Four calls to
   // the target take a moment, and a card that flashes "no alerts" before the
@@ -426,6 +435,7 @@ function SystemHealth({ target, stale }: { target: string; stale: boolean }) {
         <Reading tone="neutral" label="Not read">
           Syndra has not read {name}&rsquo;s own report yet, so this is not a report that nothing is wrong.
         </Reading>
+        {functions}
       </Card>
     );
   }
@@ -435,6 +445,7 @@ function SystemHealth({ target, stale }: { target: string; stale: boolean }) {
       <Card>
         <CardHeader title={`What ${name} reports`} />
         <ReadFreshness read={read} system={name} className="px-5 py-3" />
+        {functions}
       </Card>
     );
   }
@@ -534,6 +545,7 @@ function SystemHealth({ target, stale }: { target: string; stale: boolean }) {
           {data.system.version ?? ""}
         </Reading>
       )}
+      {functions}
     </Card>
   );
 }
@@ -693,10 +705,13 @@ function ReconcileControl({ target, addonNotRead }: { target: string; addonNotRe
             // step true of it: a refused read is fixed, not waited out.
             <span className="text-warn-text">
               The check stopped before it concluded anything.{" "}
-              {result.reason ? `${whyNotChecked(result.reason)} ` : ""}
+              {result.reason ? `${whyNotChecked(result.reason, name)} ` : ""}
               {result.reason === "read_refused"
                 ? `Check ${name}'s add-on, then check again.`
-                : `Nothing was learned about ${name}; try again once it is reachable.`}
+                : result.reason === "addon_held" || result.reason === "addon_outdated"
+                  ? // A version hold or an old add-on is lifted by an update, which the reason above already says.
+                    "Then check again."
+                  : `Nothing was learned about ${name}; try again once it is reachable.`}
             </span>
           ) : (
             reconcileLine(result.bound, result.queued, result.stale?.length, name)
@@ -717,7 +732,7 @@ function ReconcileControl({ target, addonNotRead }: { target: string; addonNotRe
         // A pass that concluded nothing must not read as a clean one.
         <CardRow>
           <span className="text-small text-warn-text">
-            Nothing was concluded: {result.reason ? whyNotChecked(result.reason) : `${name} could not be read.`}
+            Nothing was concluded: {result.reason ? whyNotChecked(result.reason, name) : `${name} could not be read.`}
           </span>
         </CardRow>
       )}
@@ -968,8 +983,11 @@ function ReachCard({
               ? // The add-on's answer was not read (a missed check, a live "Try again" that came back
                 // with none): never "accepting changes"; its why, in §13.1's words, says which side.
                 [reading.sentence, whyLine(health.addon.why, name, OPERATOR, said?.product)].filter(Boolean).join(" ")
-              : (reading.sentence ??
-                (said?.in_flight ? `Accepting changes. ${said.in_flight} in flight.` : "Accepting changes. Nothing is in flight."))
+              : // Held or still checking (9h): the word, the pips and the faint line only, never "Accepting changes."
+                checkOf(said?.version_check).held || said?.version_check?.state === "unread"
+                ? reading.sentence
+                : (reading.sentence ??
+                  (said?.in_flight ? `Accepting changes. ${said.in_flight} in flight.` : "Accepting changes. Nothing is in flight."))
         : reading.sentence;
   }
   const faint =
@@ -1027,8 +1045,18 @@ function ConnectionNotices({
   const auto = useAutoRetry();
   const notices: React.ReactNode[] = [];
 
+  // The add-on has not finished its check (9h): neutral, never a notice; once the send has halted on
+  // it, the busy row in its own words.
+  const unchecked = uncheckedReach(health?.version_check, health?.product || name, busySince, formatWhen);
+  if (unchecked) {
+    notices.push(
+      <Reading key="unchecked" tone={unchecked.tone} label={unchecked.label}>
+        {unchecked.body}
+      </Reading>,
+    );
+  }
   // Busy is not down: the add-on answers, so it is said whatever the reach.
-  if (busySince) {
+  if (busySince && !unchecked) {
     notices.push(
       <Reading key="busy" tone="warn" label={`${name} has been busy since ${formatWhen(busySince)}`}>
         No change was sent. {busyNext(auto, name)}
@@ -1074,17 +1102,6 @@ function ConnectionNotices({
     );
   }
 
-  // ponytail: the old notice on the new field; slice 9h draws the version check's own.
-  const check = health.version_check;
-  if (check && check.state !== "unchanged") {
-    notices.push(
-      <Reading key="version" tone="warn" label={`Untested ${name} version`}>
-        {check.note || `This version of ${name} has not been tested with Syndra.`} Reads
-        keep working; changes are held. Update the add-on.
-      </Reading>,
-    );
-  }
-
   if (notices.length === 0) return null;
 
   return <>{notices}</>;
@@ -1126,6 +1143,9 @@ export const OPERATION_LABEL: Record<string, string> = {
   "storage.status": "Reads space used and quota",
 };
 
+/** An operation in What it can do's words; one with no label is never said as its id. */
+const operationLabel = (id: string, name: string) => OPERATION_LABEL[id] ?? `Something ${name} can do that Syndra has no name for`;
+
 export function Capabilities({ registered }: { registered: TargetSummary }) {
   const name = registered.name;
   return (
@@ -1163,7 +1183,7 @@ export function Capabilities({ registered }: { registered: TargetSummary }) {
           <CardRow key={op.id} first={i === 0}>
             <span className="flex min-w-0 flex-[1_1_200px] flex-col gap-0.5">
               <span className="text-body">
-                {OPERATION_LABEL[op.id] ?? `Something ${name} can do that Syndra has no name for`}
+                {operationLabel(op.id, name)}
               </span>
             </span>
             {/* The manifest says which operations stop and ask, and this list is the only place an

@@ -628,6 +628,11 @@ type PendingPropagation struct {
 	// operator (db.sendsOnItsOwn: a revoke, or a withdraw-only row). The one
 	// answer a screen gives to "does this wait for Send?".
 	SendsOnItsOwn bool `json:"sends_on_its_own"`
+	// HeldBy is the functions the add-on last named when it held this change
+	// for its version check (propagation_outbox.held_by, design-version-check
+	// §14): non-empty is the version hold's wait reason. Function names are
+	// the app's own words, for Advanced only; Basic says only that it waits.
+	HeldBy []string `json:"held_by,omitempty"`
 	// NotBefore is when a row Zitadel didn't take is tried again: set by a
 	// requeue, nil on a row never tried. The background drain sends it then,
 	// unless it waits for the operator.

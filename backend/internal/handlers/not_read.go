@@ -91,6 +91,11 @@ func whySentence(system, product string, why addons.Why, member bool) string {
 	if member && why.Unreachable() {
 		return system + " isn't answering right now."
 	}
+	if member && why.Reason == addons.ReasonAddonOutdated && strings.TrimSpace(why.Detail) != "" {
+		// A version hold (the add-on named the functions it is behind on): not
+		// the member's to fix, and never the functions' names (copy guide §19).
+		return system + " was updated and makerspace staff need to update Syndra first. Ask makerspace staff."
+	}
 	if member && (why.Reason == addons.ReasonReadRefused || why.Reason == addons.ReasonAddonOutdated) {
 		// Not an outage, and not the member's to fix or wait out.
 		return system + " can't do this right now. Ask makerspace staff."
@@ -141,8 +146,13 @@ func whySentence(system, product string, why addons.Why, member bool) string {
 		// them (TARGET_VERSION_UNSUPPORTED, design-version-check §7). Shared
 		// by reads and held writes, so it says neither "read" nor "sent":
 		// TARGET_NOT_READ and NOTHING_SENT say that.
-		if fns := strings.TrimSpace(why.Detail); fns != "" {
-			return product + " answers " + fns + " differently from what " + system + "'s add-on expects. Update the add-on."
+		if why.Cause == addons.CauseUnchecked {
+			return product + " changed how it answers this, so Syndra won't use it. Update the add-on."
+		}
+		if strings.TrimSpace(why.Detail) != "" {
+			// Never the functions' names: this sentence can reach Basic, and
+			// they appear in Advanced's list only (owner, Q6, 27 Dec 2026).
+			return product + " answers differently from what " + system + "'s add-on expects. Update the add-on."
 		}
 		return system + "'s add-on doesn't offer this. Update the add-on."
 	case addons.ReasonReadRefused:

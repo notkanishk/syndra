@@ -79,6 +79,19 @@ export const unreachableLine = (name: string, time: string, who: Reader) =>
   `${name} can't be reached right now; this is what it said at ${time}. ${notReadableNext(who)}`;
 
 /**
+ * A read the add-on made through a function its app changed (`unchecked`, design-version-check §6.1):
+ * shown, never acted on or counted. An operator is told why and what to do; a member that it may be
+ * incomplete and that there is nothing for them to do. No Read again: reading again cannot help.
+ */
+export const uncheckedLine = (product: string, system: string, who: Reader) =>
+  who.audience === "member"
+    ? `${system} was updated, so this may be incomplete. ${NOTHING_TO_DO}`
+    : `${product} changed how it answers this. Syndra shows it but doesn't act on it or count it. Update the add-on.`;
+
+/** The cause the backend gives an `addon_outdated` read made through a changed function. */
+export const CAUSE_UNCHECKED = "unchecked";
+
+/**
  * Why a system was not read (addon-contract design §13.1; copy guide section 19),
  * ending in its next step. A member reads one sentence for both outages, since
  * which box is down is not theirs to fix; an operator is told which side is
@@ -119,6 +132,10 @@ export function whyLine(why: Why, system: string, who: Reader, product = system)
     case REASON.appUnreachable:
       return `${system}'s add-on is running but can't reach ${product}. Check that ${product} is on.`;
     case REASON.addonOutdated:
+      // Read through a function the app changed; or the add-on named the functions it is behind on. Never
+      // their names here: this sentence can reach Basic, and they appear in Advanced's list only (Q6).
+      if (cause === CAUSE_UNCHECKED) return `${product} changed how it answers this, so Syndra won't use it. Update the add-on.`;
+      if (said) return `${product} answers differently from what ${system}'s add-on expects. Update the add-on.`;
       return `${system}'s add-on doesn't offer this. Update the add-on.`;
     case REASON.readRefused:
       if (cause === "not_configured") return `Syndra's configuration names no add-on for ${system}. Check Syndra's add-on configuration.`;

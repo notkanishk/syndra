@@ -125,7 +125,10 @@ func TestHaltSaysWhatTheReplySaysAheadOfTheCooldown(t *testing.T) {
 		{"not answered", SubjectsResult{Outcome: OutcomeUnreached}, db.UnreconciledAddonUnreachable},
 		{"the app down", SubjectsResult{Outcome: OutcomeUnreached, Status: 503, Code: codeTargetUnreachable}, db.UnreconciledAppUnreachable},
 		{"read through a changed function", SubjectsResult{Outcome: OutcomeSucceeded, TakenAt: time.Now(),
-			Stale: &Stale{Reason: "unchecked"}}, db.UnreconciledAddonOutdated},
+			Stale: &Stale{Reason: "unchecked"}}, db.UnreconciledAddonHeld},
+		// A version hold has its own word, so Home never calls it an old add-on (PR 282 fix round 2).
+		{"refused by the version check", SubjectsResult{Outcome: OutcomeUnreached, Status: 503,
+			Code: CodeTargetVersionUnsupported}, db.UnreconciledAddonHeld},
 	} {
 		if reason, _, halted := tc.read.Halt(); !halted || reason != tc.want {
 			t.Errorf("%s: got %q (halted %t), want %q", tc.name, reason, halted, tc.want)
@@ -133,5 +136,18 @@ func TestHaltSaysWhatTheReplySaysAheadOfTheCooldown(t *testing.T) {
 	}
 	if _, _, halted := (SubjectsResult{Outcome: OutcomeSucceeded, Current: true}).Halt(); halted {
 		t.Error("a usable read is not halted")
+	}
+}
+
+// A /subjects the version check refused leaves whose unknown, and /homes says
+// so in the same words /subjects does: addon_outdated with the unchecked
+// cause, never addon_unreachable (PR 282 fix round 3). Reached through
+// Attribution, the one path that stores the reason.
+func TestHomesSaysAVersionRefusalLikeSubjects(t *testing.T) {
+	standUp(t, http.StatusServiceUnavailable,
+		[]byte(`{"type":"urn:syndra:addon:error:TARGET_VERSION_UNSUPPORTED","title":"Version unsupported","status":503,"code":"TARGET_VERSION_UNSUPPORTED","retry":"never","detail":"TrueNAS changed a function this read uses."}`))
+	h := ReadHomes(context.Background(), "truenas", false)
+	if !h.Read.None() || h.Read.Reason != ReasonAddonOutdated || h.Read.Cause != CauseUnchecked || len(h.Homes) != 0 {
+		t.Fatalf("homes behind a version refusal: want addon_outdated, unchecked, got %+v", h.Read)
 	}
 }

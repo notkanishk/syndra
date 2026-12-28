@@ -1,4 +1,4 @@
-import { DRAIN_UNKNOWN_NEXT, type ActionOutcome, type AutoRetry, type OutcomeKind } from "@/lib/outcome";
+import { DRAIN_UNKNOWN_NEXT, UPDATE_THEN_WAITED, type ActionOutcome, type AutoRetry, type OutcomeKind } from "@/lib/outcome";
 import { formatWhen } from "@/lib/format";
 import type { DrainResult } from "@/lib/queries/usePropagation";
 
@@ -66,13 +66,15 @@ export function describeDrain(
   // Only when the response actually says whose pass stopped. A single-system
   // send carries no `passes`, and "undefined was skipped" is worse than the
   // reason-shaped sentence below.
-  if (result?.halted && counts && stalled) {
-    // How many the skipped systems left waiting, when every halted pass said
-    // (browser pass, 8 Nov). A system with nothing of its own to send is not
-    // halted at all, so it is never named here.
-    const left = halted.every((pass) => typeof pass.waiting === "number")
+  // How many the skipped systems left waiting, when every halted pass said
+  // (browser pass, 8 Nov). A system with nothing of its own to send is not
+  // halted at all, so it is never named here.
+  const left =
+    halted.length && halted.every((pass) => typeof pass.waiting === "number")
       ? halted.reduce((n, pass) => n + (pass.waiting ?? 0), 0)
       : undefined;
+
+  if (result?.halted && counts && stalled) {
     // One clause per system, in the fold's order (A-22 §3.5): who got theirs, then who didn't answer.
     const wentTo = (result.passes ?? []).filter((pass) => !pass.halted && pass.applied > 0).map((pass) => nameOf(pass.target));
     const went = applied ? (wentTo.length ? `${applied} reached ${wentTo.join(" and ")}` : `${applied} sent`) : "";
@@ -156,9 +158,39 @@ export function describeDrain(
   }
 
   // Neither of these is terminal, and both are invisible unless said out loud.
-  // Neither asks anything of the operator: the background drain sends them
-  // again at their next try, which each row below names.
   if (requeued || errored) {
+    // A change the add-on held for its version check is counted on its row's `held_by` (`held`, a subset
+    // of `requeued`, design-version-check §14): it waits for an add-on update, never for an answer.
+    const passes = result?.passes ?? [];
+    const held = result?.held ?? 0;
+    const heldBy = passes.filter((pass) => (pass.held ?? 0) > 0).map((pass) => nameOf(pass.target));
+    const unanswered = requeued - held;
+    // Whose answer was missing: the systems whose passes put changes back. A send that names none (a
+    // single-system send carries no `passes`) names no system, never Zitadel by default.
+    const who = passes
+      .filter((pass) => pass.requeued - (pass.held ?? 0) > 0)
+      .map((pass) => nameOf(pass.target))
+      .join(" and ");
+    const notAnswered = `${who || "The connected system"} didn't answer for ${unanswered === 1 ? "one change" : `${unanswered} changes`}.`;
+    const heldSaid = held ? heldLine(heldBy.join(" and ") || undefined, held) : "";
+    // With the background drain on, Syndra sends every requeued change again on its own, held ones
+    // included (`deferUnsent` sets `not_before`, `ClaimDueRetries` takes them), except a change that
+    // waits for staff (`role_waits`, `manual`), which each row says (owner, 5 Nov 2026; PR 282 fix
+    // round 3). Off or unknown, each kind names its own step.
+    const again = requeued === 1
+      ? "Syndra sends it again on its own, unless it waits for you; the change below says whether."
+      : "Syndra sends them again on its own, except any change that waits for you; each change below says which.";
+    const waits = auto
+      ? [heldSaid, unanswered ? notAnswered : "", requeued ? again : ""]
+      : [
+          held ? `${heldSaid} ${heldNext(auto)}` : "",
+          unanswered
+            ? auto === null
+              ? `${notAnswered.slice(0, -1)}, so ${unanswered === 1 ? "it is" : "they are"} still in Pending changes.`
+              : `${notAnswered} ${sendsNext(auto, who && `${who} answers`)}`
+            : "",
+        ];
+    const waitsSaid = waits.filter(Boolean).join(" ");
     if (auto === null) {
       // Not known yet whether the background drain is on (N3): no promise.
       return {
@@ -166,28 +198,42 @@ export function describeDrain(
         sendsItself: true,
         message: `${counts}.`,
         detail: errored
-          ? "Syndra could not record how a change went. It stays in Pending changes until it is settled."
-          : `Zitadel didn't answer for ${requeued === 1 ? "one change" : `${requeued} changes`}, so ${requeued === 1 ? "it is" : "they are"} still in Pending changes.`,
+          ? ["Syndra could not record how a change went. It stays in Pending changes until it is settled.", waitsSaid].filter(Boolean).join(" ")
+          : waitsSaid,
         next: DRAIN_UNKNOWN_NEXT,
       };
     }
-    if (!auto) {
-      // The background drain is off: nothing sends these again until Send.
-      return {
-        tone: "warning",
-        message: `${counts}.`,
-        detail: errored
-          ? "Syndra could not record how a change went. This Syndra server doesn't settle it on its own, so press Send on Pending changes to try again."
-          : `Zitadel didn't answer for ${requeued === 1 ? "one change" : `${requeued} changes`}. This Syndra server doesn't send ${requeued === 1 ? "it" : "them"} again on its own, so ${requeued === 1 ? "it waits" : "they wait"} in Pending changes until you press Send.`,
-      };
+    // A held change still needs the update: never "Nothing for you to do." (drain off says it in the detail).
+    const update = auto && held ? { next: UPDATE_THEN_WAITED } : {};
+    if (errored) {
+      // The held and unanswered rows of the same send stay in the summary beside the unrecorded one.
+      return auto
+        ? {
+            tone: "warning",
+            sendsItself: true,
+            ...update,
+            message: `${counts}.`,
+            detail: ["Syndra could not record how a change went. It settles it on its own at the next try; each change below says when.", waitsSaid]
+              .filter(Boolean)
+              .join(" "),
+          }
+        : {
+            tone: "warning",
+            message: `${counts}.`,
+            detail: [
+              "Syndra could not record how a change went. This Syndra server doesn't settle it on its own, so press Send on Pending changes to try again.",
+              waitsSaid,
+            ]
+              .filter(Boolean)
+              .join(" "),
+          };
     }
     return {
       tone: "warning",
-      sendsItself: true,
+      ...(auto ? { sendsItself: true } : {}),
+      ...update,
       message: `${counts}.`,
-      detail: errored
-        ? "Syndra could not record how a change went. It settles it on its own at the next try; each change below says when."
-        : `Zitadel didn't answer for ${requeued === 1 ? "one change" : `${requeued} changes`}. Syndra sends ${requeued === 1 ? "it" : "them"} again on its own; each change below says when.`,
+      detail: waitsSaid,
     };
   }
 
@@ -306,6 +352,16 @@ function maintenance(reason: string | undefined): string | undefined {
 function busy(pass: { reason?: string; busy_since?: string }): string | undefined {
   return pass.reason === "busy" ? `has been busy since ${formatWhen(pass.busy_since)}` : undefined;
 }
+
+/**
+ * Changes the add-on held because their system changed functions they need (design-version-check §14):
+ * nothing in them was sent, and they wait for an add-on update, never for the system to answer.
+ */
+const heldLine = (system: string | undefined, n: number | undefined) =>
+  `${system ?? "The connected system"} is waiting for an add-on update, so ${
+    n === undefined ? "its changes were" : n === 1 ? "one change was" : `${n} changes were`
+  } not sent.`;
+const heldNext = (auto: AutoRetry): string => sendsNext(auto, "the add-on is updated");
 
 const MAINTENANCE_DETAIL = "It refuses every change until it is active again, so Syndra holds them. Nothing counts against the retry limit.";
 /**

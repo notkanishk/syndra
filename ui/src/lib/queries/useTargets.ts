@@ -115,13 +115,31 @@ export function useTargets(enabled = true) {
   });
 }
 
+/** One app function the add-on checked (design-version-check §7): `holds` names the operation ids it holds. */
+export interface VersionFunction {
+  name: string;
+  effect: "read" | "write";
+  verdict: "unchanged" | "changed" | "missing" | "unread";
+  detail?: string;
+  holds?: string[];
+}
+
+/** `health.version_check`: one report, compared at one moment (`checked_at`, absent while `unread` or from an add-on before it). */
+export interface VersionCheck {
+  state: "unchanged" | "changed" | "unread";
+  version?: string;
+  note?: string;
+  checked_at?: string;
+  functions?: VersionFunction[];
+}
+
 /** What the add-on said about itself (`health.get`): present only under a read that has data. */
 export interface TargetHealth {
   reachable: boolean;
   product?: string;
   product_version?: string;
   /** The add-on's check of the app functions it uses (design-version-check §7). */
-  version_check?: { state: "unchanged" | "changed" | "unread"; note?: string };
+  version_check?: VersionCheck;
   circuit_open?: boolean;
   lifecycle?: string;
   lifecycle_note?: string;
@@ -165,6 +183,13 @@ export interface TargetHealthReply {
    * its own record has been edited.
    */
   log_anchor?: LogAnchor;
+  /**
+   * Syndra's own records about a version hold, outside `read` so they stand whether or not the add-on
+   * answered: the people whose removals wait unsent, and per changed function the waiting changes the
+   * add-on refused naming it. Absent is unknown or none, never drawn as 0.
+   */
+  waiting_removals?: number;
+  waiting_by_function?: Record<string, number>;
   addon: Answered<TargetHealth>;
 }
 
@@ -172,8 +197,8 @@ export type TargetHealthWire = Partial<TargetHealth> & Omit<TargetHealthReply, "
 
 /** The health reply as its two halves: the monitor and anchor always, the add-on's answer as a `Read`. */
 export function healthReplyOf(body: TargetHealthWire, since = Date.now()): TargetHealthReply {
-  const { health, status, live, log_anchor, read, ...addon } = body;
-  return { health, status, live, log_anchor, addon: readOf(read, addon as TargetHealth, since) };
+  const { health, status, live, log_anchor, waiting_removals, waiting_by_function, read, ...addon } = body;
+  return { health, status, live, log_anchor, waiting_removals, waiting_by_function, addon: readOf(read, addon as TargetHealth, since) };
 }
 
 const readHealth = async (path: string) => healthReplyOf(await request<TargetHealthWire>(path));
