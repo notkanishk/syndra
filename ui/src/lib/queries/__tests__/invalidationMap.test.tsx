@@ -174,7 +174,7 @@ export function mutationsMissingTheMap(files: Record<string, string>): string[] 
       if (!/useMutation\(/.test(block)) continue;
       const name = block.match(/(?:function|const) (\w+)/)?.[1] ?? "?";
       if (READ_ONLY.has(name)) continue;
-      if (!/\b(?:invalidateAfter|invalidated)\(/.test(block)) missing.push(`${file}: ${name}`);
+      if (!/\binvalidateAfter\(/.test(block)) missing.push(`${file}: ${name}`);
     }
   }
   return missing;
@@ -183,7 +183,7 @@ export function mutationsMissingTheMap(files: Record<string, string>): string[] 
 describe("every mutation hook goes through the map", () => {
   const files = Object.fromEntries(sourceFiles().map((f) => [f, readFileSync(f, "utf8")]));
 
-  it("calls invalidateAfter (or invalidated, awaited) unless it is a dry run", () => {
+  it("calls invalidateAfter unless it is a dry run", () => {
     expect(mutationsMissingTheMap(files)).toEqual([]);
   });
 

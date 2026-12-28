@@ -113,9 +113,12 @@ type ApplyResponse struct {
 	// app functions this change needs that the add-on is behind on, which the
 	// row records (held_by, design-version-check §14). Nil on any other reply.
 	HeldBy []string
-	// HeldVerdict is that refusal's details.verdict: unchanged is a stop only
-	// (the verdict is the schema's alone, §12.2), changed or missing an update.
+	// HeldVerdict is that refusal's details.verdict: changed or missing asks
+	// for an update (the verdict is the schema's alone, §12.2).
 	HeldVerdict string
+	// HeldStopped is that refusal's details.stopped: the add-on stopped a
+	// function it needs. Absent is not a stop (§12).
+	HeldStopped bool
 }
 
 // Standing is whether an account on a target can be used yet, and who is
@@ -226,7 +229,7 @@ func Apply(ctx context.Context, req ApplyRequest) ApplyResponse {
 		LifecycleRefusal: resp.LifecycleRefusal, Code: resp.Code, Why: Unread(resp),
 	}
 	if resp.Code == CodeTargetVersionUnsupported {
-		out.HeldBy, out.HeldVerdict = heldFunctions(resp.Body)
+		out.HeldBy, out.HeldVerdict, out.HeldStopped = heldDetails(resp.Body)
 	}
 	var wire applyWire
 	decodeErr := DecodeReply(resp.Body, &wire)

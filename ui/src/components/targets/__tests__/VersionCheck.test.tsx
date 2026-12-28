@@ -385,9 +385,15 @@ describe("Read again", () => {
   });
 
   it("stops watching for Try again after a second: a later click on blank <body> is the reader's own", async () => {
-    const land = await pressLate();
-    (document.activeElement as HTMLElement).blur();
-    await act(() => new Promise((r) => setTimeout(r, 1100)));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let land: () => void;
+    try {
+      land = await pressLate();
+      (document.activeElement as HTMLElement).blur();
+      act(() => vi.advanceTimersByTime(1000));
+    } finally {
+      vi.useRealTimers();
+    }
     land();
     await screen.findAllByRole("button", { name: /Try again/ });
     expect(document.activeElement).toBe(document.body);

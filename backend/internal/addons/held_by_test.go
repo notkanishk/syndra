@@ -40,6 +40,21 @@ func TestAHeldPlanNamesTheFunctionsItNeeds(t *testing.T) {
 	}
 }
 
+// A refusal is a stop only when it says so (details.stopped): the add-on
+// also refuses unchanged when a reply fails its strict decode, which is no
+// stop (design-version-check §12). Absent is not stopped.
+func TestAHeldRefusalIsAStopOnlyWhenItSaysSo(t *testing.T) {
+	for body, want := range map[string]bool{
+		`{"code":"TARGET_VERSION_UNSUPPORTED","details":{"functions":["user.update"],"verdict":"unchanged","stopped":true}}`:  true,
+		`{"code":"TARGET_VERSION_UNSUPPORTED","details":{"functions":["user.update"],"verdict":"unchanged"}}`:                 false,
+		`{"code":"TARGET_VERSION_UNSUPPORTED","details":{"functions":["user.update"],"verdict":"unchanged","stopped":false}}`: false,
+	} {
+		if _, verdict, stopped := heldDetails([]byte(body)); stopped != want || verdict != "unchanged" {
+			t.Errorf("%s: stopped %v (%q), want %v", body, stopped, verdict, want)
+		}
+	}
+}
+
 // The add-on's names are held to a bound before they are recorded: distinct,
 // trimmed, non-empty, no longer than maxFunctionName, at most maxHeldFunctions.
 func TestHeldFunctionsAreBounded(t *testing.T) {
@@ -52,7 +67,7 @@ func TestHeldFunctionsAreBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _ := heldFunctions(body)
+	got, _, _ := heldDetails(body)
 	if len(got) != maxHeldFunctions || got[0] != "user.update" || got[1] != "f0" || slices.Contains(got, long) {
 		t.Fatalf("got %d names starting %v", len(got), got[:min(3, len(got))])
 	}

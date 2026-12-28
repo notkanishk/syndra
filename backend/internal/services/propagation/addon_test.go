@@ -1222,7 +1222,7 @@ func TestBusyCopySaysWhoSendsItNext(t *testing.T) {
 // background drain runs and claims the row, otherwise the operator's Send.
 func TestHeldCopySaysWhoSendsItNext(t *testing.T) {
 	held := func(row models.PendingPropagation) string {
-		return versionHeldWhy("TrueNAS", row, nil, "", addons.VersionCheck{})
+		return versionHeldWhy("TrueNAS", row, nil, "", false, addons.VersionCheck{})
 	}
 	const lede = "TrueNAS changed something this needs; nothing was sent. Update the add-on. "
 	if got, want := held(addonRow("o1")), lede+"Syndra sends it again by itself."; got != want {
@@ -1271,7 +1271,7 @@ func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
 		if held != "" {
 			names = strings.Split(held, ",")
 		}
-		if got := versionHeldWhy("TrueNAS", addonRow("o1"), names, "", report); got != want {
+		if got := versionHeldWhy("TrueNAS", addonRow("o1"), names, "", false, report); got != want {
 			t.Errorf("held by %q: %q, want %q", held, got, want)
 		}
 	}
@@ -1296,18 +1296,31 @@ func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
 	}
 
 	// A stop stored after the last health poll: the kept report has no record
-	// yet, but the refusal's own verdict, unchanged, says stop-only (the
-	// verdict is the schema's alone), so Try again, never "Update the add-on".
-	// changed or missing keeps the update.
+	// yet, but the refusal says it is a stop (details.stopped), so Try again,
+	// never "Update the add-on"; a schema change beside it asks for both. A
+	// refusal with no stop flag is never a stop, whatever its verdict: the
+	// add-on also refuses unchanged when a reply fails its strict decode, and
+	// asks for an update (design-version-check §12).
 	t.Cleanup(swap(&addonState, func(string) addons.HealthState {
 		return addons.HealthState{State: addons.StateAnswering, VersionCheck: addons.VersionCheck{State: addons.CheckUnchanged,
 			Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged"}}}}
 	}))
-	for verdict, want := range map[string]string{"unchanged": stopped, "changed": update, "missing": update, "": update} {
-		h.resp.HeldVerdict = verdict
-		if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != want {
-			t.Errorf("verdict %q before the poll: %q %v, want %q", verdict, why, err, want)
+	for _, c := range []struct {
+		verdict string
+		flag    bool
+		want    string
+	}{
+		{"unchanged", false, update}, {"changed", false, update}, {"missing", false, update}, {"", false, update},
+		{"unchanged", true, stopped}, {"changed", true, both}, {"missing", true, both},
+	} {
+		h.resp.HeldVerdict, h.resp.HeldStopped = c.verdict, c.flag
+		if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != c.want {
+			t.Errorf("verdict %q, stopped %v, before the poll: %q %v, want %q", c.verdict, c.flag, why, err, c.want)
 		}
+	}
+	// The answer itself, not only its sentence: a refusal that is no stop asks for an update.
+	if stopped, update := holdNeeds(addons.VersionCheck{}, []string{"user.update"}, "unchanged", false); stopped || !update {
+		t.Errorf("a decode failure's refusal: stopped %v update %v, want an update", stopped, update)
 	}
 }
 

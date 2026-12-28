@@ -931,12 +931,15 @@ the held row's, whole.
   the add-on. Both: check the account, update the add-on, then Try again;
   the update first, since a trial through a function the add-on still holds
   for its schema tests nothing. The words are §9's rows.
-  A refusal's own `details.verdict` is read with the report, in the same
-  function (`holdNeeds`): it is newer than a report kept before a stop the
-  add-on stored since its last poll. `unchanged` is a stop only (the
-  verdict is the schema's alone), so Try again; `changed` or `missing`
-  asks for the update beside any stop the report keeps (9j follow-ups,
-  28 Dec 2026).
+  A refusal's own `details` are read with the report, in the same function
+  (`holdNeeds`): they are newer than a report kept before a stop the add-on
+  stored since its last poll. The refusal says when it is a stop:
+  `details.stopped: true` (contract 2, no back-compat; owner, 29 Dec 2026).
+  Absent is no stop, whatever the verdict, since the add-on also refuses
+  `unchanged` when a reply fails its strict decode (§7). So stopped is the
+  flag, else the report's own record; the update is asked when the verdict
+  is `changed` or `missing`, or when the refusal is no stop. Never
+  `unchanged` alone read as a stop.
 - **The report is re-run at once.** Storing, rewriting, narrowing or
   deleting a record re-runs `Check` with the records as they now stand, in
   the same `s.mutate` that writes the record, so no `health` answer between

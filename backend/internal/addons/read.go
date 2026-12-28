@@ -157,6 +157,8 @@ type PlanResult struct {
 	HeldBy []string `json:"-"`
 	// HeldVerdict is its details.verdict, as ApplyResponse.HeldVerdict.
 	HeldVerdict string `json:"-"`
+	// HeldStopped is its details.stopped, as ApplyResponse.HeldStopped.
+	HeldStopped bool `json:"-"`
 }
 
 // Read is the plan's `read`, or NotRead when no plan may be issued from it:
@@ -359,7 +361,7 @@ func planChunk(ctx context.Context, a *Addon, target string, subjects []PlanSubj
 		LifecycleRefusal: resp.LifecycleRefusal, Code: resp.Code,
 	}
 	if resp.Code == CodeTargetVersionUnsupported {
-		out.HeldBy, out.HeldVerdict = heldFunctions(resp.Body)
+		out.HeldBy, out.HeldVerdict, out.HeldStopped = heldDetails(resp.Body)
 	}
 	if resp.Outcome == OutcomeSucceeded {
 		var decoded planWire

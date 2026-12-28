@@ -141,7 +141,7 @@ func Unread(r CallResponse) Why {
 	case r.Code == CodeTargetVersionUnsupported:
 		// The add-on behind its app: the functions it names are the detail, and
 		// it says when to ask again (design-version-check §7).
-		held, _ := heldFunctions(r.Body)
+		held, _, _ := heldDetails(r.Body)
 		return Why{Reason: ReasonAddonOutdated, Detail: strings.Join(held, ", "), RetryAfter: r.RetryAfter}
 	case r.Code == codeTargetBusy:
 		return Why{Reason: ReasonBusy, Detail: problemDetail(r.Body), RetryAfter: max(1, r.RetryAfter)}
@@ -173,20 +173,22 @@ func Unread(r CallResponse) Why {
 	return Why{Reason: ReasonReadRefused, Detail: problemDetail(r.Body)}
 }
 
-// heldFunctions is a TARGET_VERSION_UNSUPPORTED refusal's details.functions:
-// the app functions the add-on is behind on, nil when it names none; and its
-// details.verdict ("" when absent).
-func heldFunctions(body []byte) (functions []string, verdict string) {
+// heldDetails is a TARGET_VERSION_UNSUPPORTED refusal's details: functions,
+// the app functions the add-on is behind on, nil when it names none; its
+// verdict ("" when absent); and stopped, whether the refusal is a stop
+// (details.stopped, absent is not: design-version-check §12).
+func heldDetails(body []byte) (functions []string, verdict string, stopped bool) {
 	var p struct {
 		Details struct {
 			Functions []string `json:"functions"`
 			Verdict   string   `json:"verdict"`
+			Stopped   bool     `json:"stopped"`
 		} `json:"details"`
 	}
 	if DecodeReply(body, &p) != nil {
-		return nil, ""
+		return nil, "", false
 	}
-	return boundFunctions(p.Details.Functions), p.Details.Verdict
+	return boundFunctions(p.Details.Functions), p.Details.Verdict, p.Details.Stopped
 }
 
 // boundFunctions is the add-on's function names held to a bound, as a hold
@@ -202,7 +204,7 @@ func boundFunctions(fns []string) []string {
 	return out
 }
 
-// The bound on what a refusal may record (heldFunctions). ponytail: far past
+// The bound on what a refusal may record (heldDetails). ponytail: far past
 // the TrueNAS add-on's twenty functions; raise it if an add-on ever needs more.
 const (
 	maxHeldFunctions = 64

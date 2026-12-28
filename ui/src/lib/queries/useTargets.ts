@@ -5,7 +5,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { request } from "@/lib/api-client";
 import type { EntitlementField } from "@/lib/fields";
 import { sortByName } from "@/lib/sort";
-import { invalidateAfter, invalidated } from "./invalidation";
+import { invalidateAfter } from "./invalidation";
 import { useReadAgain } from "./fresh";
 import { readFrom, readOf, withRead, type Answered, type WithRead, type WireRead } from "./read";
 
@@ -433,9 +433,12 @@ export function useRetryFunction(target: string) {
         method: "POST",
         body: { subject, seen_at: seenAt, confirmed: true },
       }),
-    // Waited on: the answer is placed by what the read after it shows still standing. The write's own
-    // invalidation's refetch is that read (it cancels a poll begun before the press): one health GET per press.
-    onSettled: () => invalidated(client, "target", { target }),
+    // Waited on: the answer is placed by what the read after it shows still standing. The press joins the
+    // write's own invalidation's refetch (cancelRefetch: false) and waits on health alone: one health GET per press.
+    onSettled: () => {
+      invalidateAfter(client, "target", { target });
+      return client.refetchQueries({ queryKey: targetHealthKey(target), type: "active" }, { cancelRefetch: false });
+    },
   });
 }
 
