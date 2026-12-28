@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -117,46 +116,25 @@ func admits(h Hold, c caller) bool {
 	return h.Trial != nil && c.operation == "apply" && c.callID == h.Trial.CallID
 }
 
-// trialAdmits is admits for the record that stops function for c's subject.
-func (s *server) trialAdmits(c caller, function string) bool {
-	holds, err := s.store.Holds()
-	if err != nil {
-		return false
-	}
-	h, ok := recordFor(holds, function, c.subject)
-	return ok && admits(h, c)
-}
-
-// trialKey carries, on a write's ctx, the function Try again admitted it
-// through (admit), for NAS.ready.
-type trialKey struct{}
-
-func admitted(ctx context.Context, method string) bool {
-	m, _ := ctx.Value(trialKey{}).(string)
-	return m == method
-}
-
 // admit is the hold on one NAS write, inside its mutate, before it is sent: a
 // write through a function a record stops goes out only as the armed trial.
 // Anything else is not sent, and the log says so (not_sent). Records that
-// cannot be read stop it too, answered as the store's failure.
-func (s *server) admit(ctx context.Context, c caller, method string) (context.Context, error) {
+// cannot be read, however they fail, stop it too, answered as the store's
+// failure (unreadable): never the NAS's.
+func (s *server) admit(c caller, method string) error {
 	holds, err := s.store.Holds()
 	if err != nil {
-		return ctx, fmt.Errorf("%w: %w", ErrNotSent, err)
+		return fmt.Errorf("%w: %w", ErrNotSent, unreadable(err))
 	}
 	h, ok := recordFor(holds, method, c.subject)
-	switch {
-	case !ok:
-		return ctx, nil
-	case admits(h, c):
-		return context.WithValue(ctx, trialKey{}, method), nil
+	if !ok || admits(h, c) {
+		return nil
 	}
 	v := s.nas.verdict(method) // the schema's own verdict, for details.verdict
 	v.Stopped = true
 	held := &versionHeld{version: s.nas.Version(), verdict: compat.Unchanged}
 	held.add(method, v)
-	return ctx, held
+	return held
 }
 
 // heldSubject is a plan or apply for subject that a record naming it stops:
@@ -225,10 +203,11 @@ func settled(holds []Hold, who caller, version, write string, want map[string]an
 
 // settle makes settled's change and answers the record a second mismatch
 // made, nil when it made none. When the records cannot be changed:
-//   - after a second mismatch, the apply fails (500), never blocked on a record
-//     that is not there: the store's own failure (errStoreUnreadable, then
-//     STORE_UNREADABLE; errNotLogged, then APPLY_FAILED), or errHoldNotStored,
-//     so the store's text never reaches the reply. The mismatch is logged.
+//   - after a second mismatch, the apply fails (500 APPLY_FAILED), never
+//     blocked on a record that is not there, in one sentence whatever the
+//     cause (errHoldNotStored): the change went out twice, so neither "did not
+//     send it" nor the store's words would be true. The mismatch and the cause
+//     go to the log.
 //   - else (a trial that took), the apply answers what TrueNAS did and the
 //     record stays: the function stays stopped, failing closed.
 func (s *server) settle(who caller, write string, want map[string]any, sure confirmed) (*Hold, error) {
@@ -247,16 +226,14 @@ func (s *server) settle(who caller, write string, want map[string]any, sure conf
 	}
 	log.Printf("[STORE] %s accepted a change for %s twice and didn't make it (%s); its record could not be stored: %v",
 		productName, who.subject, sure.left, err)
-	if errors.Is(err, errStoreUnreadable) || errors.Is(err, errNotLogged) {
-		return nil, err
-	}
 	return nil, errHoldNotStored
 }
 
-// errHoldNotStored is a second mismatch whose record could not be stored: an
-// APPLY_FAILED a person looks at, since the change went out and did not take.
-var errHoldNotStored = errors.New(productName + " accepted this change twice and didn't make it, and the add-on could not record that, " +
-	"so it has not stopped the function. Read the add-on's log, then check the account in " + productName + ".")
+// errHoldNotStored is a second mismatch whose record could not be stored
+// (owner, 28 Dec 2026).
+var errHoldNotStored = errors.New(productName + " accepted this change twice and didn't make it. " +
+	"The add-on couldn't record that, so it didn't stop the function. Check the add-on's log, then the account in " +
+	productName + ".")
 
 // spendTrials disarms every trial spent matches. Arming and spending change
 // no verdict.

@@ -174,9 +174,16 @@ func (s *server) availability(operationID string) (bool, string) {
 // and its reply is marked unchecked (call). Unread holds nothing here: every
 // call answers busy until the check has answered (NAS.ready).
 func (s *server) unavailable(operationID string) *versionHeld {
-	held := &versionHeld{version: s.nas.Version(), verdict: compat.Unchanged}
+	report, version := s.nas.snapshot()
+	return unavailableIn(report, version, operationID)
+}
+
+// unavailableIn is unavailable from one snapshot of the report and the
+// version it was checked on.
+func unavailableIn(report compat.Report, version, operationID string) *versionHeld {
+	held := &versionHeld{version: version, verdict: compat.Unchanged}
 	for _, method := range methodsFor(operationID) {
-		if v := s.nas.verdict(method); v.State == compat.Missing || (v.State == compat.Changed || v.Stopped) && !readOperation(operationID) {
+		if v := verdictIn(report, method); v.State == compat.Missing || (v.State == compat.Changed || v.Stopped) && !readOperation(operationID) {
 			held.add(method, v)
 		}
 	}
@@ -278,6 +285,12 @@ func (s *server) versionCheck() VersionCheck {
 	n.mu.Lock()
 	report, at, version, holds := n.report, n.checkedAt.UTC(), n.version, n.holds
 	n.mu.Unlock()
+	return versionCheckOf(report, at, version, holds)
+}
+
+// versionCheckOf is versionCheck from one snapshot: every verdict, record and
+// hold it lists is that report's, never a later one's.
+func versionCheckOf(report compat.Report, at time.Time, version string, holds []Hold) VersionCheck {
 	v := VersionCheck{State: "unread", Version: version, Functions: []VersionFunction{},
 		Note: "The add-on hasn't finished checking TrueNAS yet, and checks again by itself."}
 	if report == nil {
@@ -297,7 +310,7 @@ func (s *server) versionCheck() VersionCheck {
 		}
 		if report[name].State != compat.Unchanged || report[name].Stopped {
 			for _, op := range operationSet(nil) {
-				if slices.Contains(methodsFor(op.ID), name) && s.unavailable(op.ID) != nil {
+				if slices.Contains(methodsFor(op.ID), name) && unavailableIn(report, version, op.ID) != nil {
 					f.Holds = append(f.Holds, op.ID)
 				}
 			}

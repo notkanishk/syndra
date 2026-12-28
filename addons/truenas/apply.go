@@ -668,7 +668,8 @@ func (s *server) applyNow(ctx context.Context, w http.ResponseWriter, req ApplyR
 		// The add-on's own records, never the NAS (which a 502 would blame): one rule and one
 		// sentence for every route (decodeBinding). 500, which Syndra reads as possibly acted:
 		// true of a create whose binding could not then be written, and harmless otherwise. Before
-		// ErrNotSent: a write the records could not be read for is both (admit).
+		// ErrNotSent: a write whose records could not be read, a decode or the store itself
+		// failing, is both, and nothing was sent (admit).
 		writeError(w, http.StatusInternalServerError, CodeStoreUnreadable, storeUnreadableDetail, nil)
 	case errors.Is(err, ErrNotSent):
 		// Nothing reached the NAS, so nothing changed on it (the add-on's own
@@ -1612,8 +1613,7 @@ func (s *server) send(ctx context.Context, c caller, method string, params, out 
 	}
 	return s.mutate(c, method, func() error {
 		// A function a record stops lets only the armed trial through (held.go).
-		ctx, err := s.admit(ctx, c, method)
-		if err != nil {
+		if err := s.admit(c, method); err != nil {
 			return err
 		}
 		return s.nas.sendWrite(ctx, method, params, out)
@@ -1720,7 +1720,8 @@ func acted(err error) (ApplyOutcome, int, error) {
 			errors.New("part of this change was already sent to the NAS, then the add-on could not write the rest to its mutation log, so the rest was not sent; check the add-on's log volume, then try again")
 	case errors.As(err, &held):
 		log.Printf("[NAS] not sent after a write: %v", err)
-		err = errors.New(held.notSent("the rest of this change was not sent") + " Update the add-on.")
+		cause, step := held.words("the rest of this change was not sent")
+		err = errors.New(cause + " " + step)
 	case busyNotSent(err):
 		log.Printf("[NAS] not sent after a write: %v", err)
 		err = errors.New("TrueNAS was busy, so the rest of this change was not sent. The next try sends it.")
@@ -1764,7 +1765,8 @@ func limitNotSet(err error) string {
 	var held *versionHeld
 	switch {
 	case errors.As(err, &held):
-		return "Home folder limit not set: " + held.notSent("the limit was not sent") + made + " Update the add-on; the next apply after that sets the limit."
+		cause, step := held.words("the limit was not sent")
+		return "Home folder limit not set: " + cause + made + " " + strings.TrimSuffix(step, ".") + "; the next apply after that sets the limit."
 	case busyNotSent(err):
 		return "Home folder limit not set: TrueNAS was busy, so the limit was not sent." + made + " The next apply sets the limit."
 	case notReached(err):

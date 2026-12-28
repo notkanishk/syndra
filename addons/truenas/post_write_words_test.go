@@ -13,7 +13,11 @@ import (
 	"syndra/addons/truenas/compat"
 )
 
-var heldCreate = &versionHeld{version: "TrueNAS-25.10.7", functions: []string{"user.create"}, verdict: compat.Changed}
+var (
+	heldCreate    = &versionHeld{version: "TrueNAS-25.10.7", functions: []string{"user.create"}, verdict: compat.Changed}
+	stoppedUpdate = &versionHeld{version: "TrueNAS-25.10.7", verdict: compat.Unchanged, stopped: []string{"user.update"}}
+	bothHeld      = &versionHeld{version: "TrueNAS-25.10.7", functions: []string{"user.create"}, verdict: compat.Changed, stopped: []string{"user.update"}}
+)
 
 // What acted says of a later call that was not sent, after a write: a held
 // function, a busy NAS (one the check has not answered yet among them), and a
@@ -32,6 +36,10 @@ func TestActedSaysWhyTheRestWasNotSent(t *testing.T) {
 			"TrueNAS was busy, so the rest of this change was not sent. The next try sends it."},
 		{"not reached", readBeforeWrite(fmt.Errorf("read: %w", ErrTargetUnreachable)),
 			"TrueNAS could not be reached, so the rest of this change was not sent."},
+		{"stopped", fmt.Errorf("make the account: %w", stoppedUpdate),
+			"Syndra's add-on stopped user.update after TrueNAS accepted a change twice and didn't make it, so the rest of this change was not sent. Check the account in TrueNAS, then press Try again on the system's page."},
+		{"both", fmt.Errorf("make the account: %w", bothHeld),
+			"TrueNAS 25.10.7 changed user.create, which this add-on needs, and Syndra's add-on stopped user.update after TrueNAS accepted a change twice and didn't make it, so the rest of this change was not sent. Check the account in TrueNAS. Update the add-on, then press Try again on the system's page."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, _, err := acted(tc.err); err.Error() != tc.want {
@@ -65,6 +73,8 @@ func TestALimitNotSetSaysWhy(t *testing.T) {
 			"Home folder limit not set: TrueNAS refused it. The account change above was made. Check the home folders' dataset on TrueNAS, then apply again."},
 		{"held, missing", fmt.Errorf("set the home folder limit: %w", &versionHeld{version: "TrueNAS-25.10.7", functions: []string{"pool.dataset.set_quota"}, verdict: compat.Missing}),
 			"Home folder limit not set: TrueNAS 25.10.7 does not offer pool.dataset.set_quota, which this add-on needs, so the limit was not sent. The account change above was made. Update the add-on; the next apply after that sets the limit."},
+		{"stopped", fmt.Errorf("set the home folder limit: %w", stoppedUpdate),
+			"Home folder limit not set: Syndra's add-on stopped user.update after TrueNAS accepted a change twice and didn't make it, so the limit was not sent. The account change above was made. Check the account in TrueNAS, then press Try again on the system's page; the next apply after that sets the limit."},
 		{"not logged", fmt.Errorf("set the home folder limit: %w", errNotLogged),
 			"Home folder limit not set: the add-on could not write it to its mutation log, so it was not sent. The account change above was made. Check the add-on's log volume, then apply again."},
 		{"rate limited", fmt.Errorf("set the home folder limit: %w", ErrRateLimited),

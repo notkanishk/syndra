@@ -830,7 +830,7 @@ func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any)
 		return 0, err
 	}
 	n.ensureProbed(ctx)
-	if err := n.ready(ctx, method); err != nil {
+	if err := n.ready(method); err != nil {
 		return 0, fmt.Errorf("%s: %w", method, err)
 	}
 
@@ -915,12 +915,23 @@ func (n *NAS) verdictOf(method string) compat.State { return n.verdict(method).S
 // verdict is method's whole verdict: unread while there is no report, and
 // unchanged for a method the check does not judge.
 func (n *NAS) verdict(method string) compat.Verdict {
+	report, _ := n.snapshot()
+	return verdictIn(report, method)
+}
+
+// snapshot is the report and the version it was checked on, read together.
+func (n *NAS) snapshot() (compat.Report, string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.report == nil {
+	return n.report, n.version
+}
+
+// verdictIn is method's verdict in report (verdict).
+func verdictIn(report compat.Report, method string) compat.Verdict {
+	if report == nil {
 		return compat.Verdict{State: compat.Unread}
 	}
-	if v, judged := n.report[method]; judged {
+	if v, judged := report[method]; judged {
 		return v
 	}
 	return compat.Verdict{State: compat.Unchanged}
@@ -936,10 +947,10 @@ var checksOwn = map[string]bool{"system.version": true, "auth.me": true, "core.g
 // While the report is unread, every call but the check's own answers busy
 // (notReady), with the wait until the check's next try. A write's own
 // verdict is read here too, so a session that reconnected onto a changed
-// version since the route's gate sends nothing (versionHeld).
-// A write its own record stops, its schema unchanged, goes out when its ctx
-// carries Try again's admission for it (server.admit).
-func (n *NAS) ready(ctx context.Context, method string) error {
+// version since the route's gate sends nothing (versionHeld). The schema
+// only: a write's records are server.admit's, read from the store, which
+// sendWrite's one caller (send) always asks first.
+func (n *NAS) ready(method string) error {
 	if checksOwn[method] {
 		return nil
 	}
@@ -957,7 +968,7 @@ func (n *NAS) ready(ctx context.Context, method string) error {
 		}
 		return notReady{wait}
 	}
-	if v := n.report[method]; !readMethods[method] && (v.State != compat.Unchanged || v.Stopped && !admitted(ctx, method)) {
+	if v := n.report[method]; !readMethods[method] && v.State != compat.Unchanged {
 		held := &versionHeld{version: n.version, verdict: compat.Unchanged}
 		held.add(method, v)
 		return held

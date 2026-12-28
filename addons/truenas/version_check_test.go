@@ -609,3 +609,25 @@ func TestAPurgeReadAcrossAReconnectIsStillHeld(t *testing.T) {
 		t.Fatalf("want held naming user.query, no elevated session: %d %v opened=%v", status, err, opened)
 	}
 }
+
+// health's version_check is one snapshot: each function's verdict, records
+// and holds are from the report and records it was given, never a later read
+// (versionCheckOf has no server to read one from).
+func TestTheVersionCheckIsOneSnapshot(t *testing.T) {
+	report := compat.Report{
+		"user.update": {State: compat.Unchanged, Stopped: true},
+		"user.create": {State: compat.Changed},
+		"user.query":  {State: compat.Unchanged},
+	}
+	holds := []Hold{{Function: "user.update", Subject: "sub-1", Diff: "asked locked: true, read locked: false"}}
+	v := versionCheckOf(report, time.Now(), "TrueNAS-25.10.7", holds)
+	for _, f := range v.Functions {
+		want := report[f.Name]
+		if f.Verdict != string(want.State) || (len(f.Observed) > 0) != want.Stopped || len(f.Holds) > 0 && !want.Stopped && want.State == compat.Unchanged {
+			t.Fatalf("%s: want %+v from the snapshot, got %+v", f.Name, want, f)
+		}
+	}
+	if !slices.Contains(function(t, v, "user.update").Holds, "password.set") {
+		t.Fatalf("want password.set held by the snapshot's stopped user.update, got %+v", v.Functions)
+	}
+}

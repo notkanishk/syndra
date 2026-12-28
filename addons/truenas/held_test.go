@@ -621,7 +621,9 @@ func TestTryAgainWithNothingToTryIsRefused(t *testing.T) {
 		t.Helper()
 		assertSchema(t, "error.json", rr.Body.Bytes(), "the refusal")
 		var p struct{ Code, Detail string }
-		_ = json.Unmarshal(rr.Body.Bytes(), &p)
+		if err := json.Unmarshal(rr.Body.Bytes(), &p); err != nil {
+			t.Fatal(err)
+		}
 		if rr.Code != http.StatusConflict || p.Code != CodeOperationFailed || p.Detail != retryRefused {
 			t.Fatalf("want 409 %s %q, got %d %s", CodeOperationFailed, retryRefused, rr.Code, rr.Body.String())
 		}
@@ -739,18 +741,29 @@ func TestANarrowedTrialStopsAgainForThatAccountOnly(t *testing.T) {
 }
 
 // Records that cannot be read stop a write as the store's failure, not the
-// NAS's, and the log says it was not sent.
+// NAS's, and the log says it was not sent: a record that does not decode, and
+// a store that fails under it (Store.Holds wraps only the first).
 func TestAWriteWhoseRecordsCannotBeReadIsAStoreFailure(t *testing.T) {
-	s, m := boundServer(t, unlockedCharlotte)
-	corrupt(t, s, bucketHolds, "user.update")
-	rr := postOperation(t, s, "password.set", `{"call_id":"p1","subject":"sub-1","params":{"password":"`+theSecret+`"}}`)
-	if rr.Code != http.StatusInternalServerError || problemCode(t, rr) != CodeStoreUnreadable || len(m.updates) != 0 {
-		t.Fatalf("want 500 STORE_UNREADABLE and nothing sent, got %d %s", rr.Code, rr.Body.String())
-	}
-	for _, r := range records(t, s) {
-		if r.Write == "user.update" && r.Outcome != outcomeIntent && r.Outcome != outcomeNotSent {
-			t.Fatalf("want the write logged not_sent, got %+v", r)
-		}
+	for name, break_ := range map[string]func(*server, *mutatingRPC){
+		"a record that does not decode": func(s *server, _ *mutatingRPC) { corrupt(t, s, bucketHolds, "user.update") },
+		// After the account's read, so only the write's own records read fails.
+		"the store closed": func(s *server, m *mutatingRPC) {
+			m.after = map[string]func(){"user.query": func() { s.store.db.Close() }}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, m := boundServer(t, unlockedCharlotte)
+			break_(s, m)
+			rr := postOperation(t, s, "password.set", `{"call_id":"p1","subject":"sub-1","params":{"password":"`+theSecret+`"}}`)
+			if rr.Code != http.StatusInternalServerError || problemCode(t, rr) != CodeStoreUnreadable || len(m.updates) != 0 {
+				t.Fatalf("want 500 STORE_UNREADABLE and nothing sent, got %d %s", rr.Code, rr.Body.String())
+			}
+			for _, r := range records(t, s) {
+				if r.Write == "user.update" && r.Outcome != outcomeIntent && r.Outcome != outcomeNotSent {
+					t.Fatalf("want the write logged not_sent, got %+v", r)
+				}
+			}
+		})
 	}
 }
 
@@ -815,7 +828,9 @@ func TestAHoldForBothReasonsSaysBoth(t *testing.T) {
 			Verdict   string
 		}
 	}
-	_ = json.Unmarshal(rr.Body.Bytes(), &body)
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
 	want := "TrueNAS 25.04.2 changed user.create, which this add-on needs, and Syndra's add-on stopped user.update after TrueNAS " +
 		"accepted a change twice and didn't make it, so nothing was sent. Check the account in TrueNAS. Update the add-on, then press Try again on the system's page."
 	if rr.Code != 503 || body.Detail != want || !slices.Equal(body.Details.Functions, []string{"user.create", "user.update"}) || body.Details.Verdict != "changed" {
@@ -856,28 +871,34 @@ func TestARecordIsSeenAtTheStoresClock(t *testing.T) {
 	}
 }
 
-// A second mismatch whose record cannot be stored fails the apply (500), never
-// blocked on a record that is not there; the store's own text stays in the log.
+// A second mismatch whose record cannot be stored fails the apply (500
+// APPLY_FAILED), never blocked on a record that is not there, in the owner's
+// one sentence whatever the cause: the change went out twice, so neither "did
+// not send it" nor the store's words are true. The cause stays in the log.
 func TestASecondMismatchThatCannotBeStoredFailsTheApply(t *testing.T) {
-	for _, tc := range []struct {
-		name, code string
-		break_     func(*testing.T, *server)
-	}{
-		{"records unreadable", CodeStoreUnreadable, func(t *testing.T, s *server) { corrupt(t, s, bucketHolds, "user.update") }},
-		{"store closed", CodeApplyFailed, func(_ *testing.T, s *server) { s.store.db.Close() }},
+	const want = "TrueNAS accepted this change twice and didn't make it. The add-on couldn't record that, so it didn't stop the function. " +
+		"Check the add-on's log, then the account in TrueNAS."
+	for name, break_ := range map[string]func(*server){
+		"records unreadable": func(s *server) { corrupt(t, s, bucketHolds, "user.update") },
+		"store closed":       func(s *server) { s.store.db.Close() },
+		"log refused":        func(s *server) { s.log.sync = func() error { return errors.New("disk gone") } },
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			s, m := boundServer(t, unlockedCharlotte)
 			m.divergeOn = map[string]any{"locked": false}
 			// The second read-back's: the resend was sent and read back.
 			m.after = map[string]func(){"group.query": func() {
 				if len(m.updates) == 2 {
-					tc.break_(t, s)
+					break_(s)
 				}
 			}}
 			rr := postApply(t, s, switchOff)
-			if rr.Code != http.StatusInternalServerError || problemCode(t, rr) != tc.code || strings.Contains(rr.Body.String(), "database not open") {
-				t.Fatalf("want 500 %s, got %d %s", tc.code, rr.Code, rr.Body.String())
+			var p struct{ Code, Detail string }
+			if err := json.Unmarshal(rr.Body.Bytes(), &p); err != nil {
+				t.Fatal(err)
+			}
+			if rr.Code != http.StatusInternalServerError || p.Code != CodeApplyFailed || p.Detail != want {
+				t.Fatalf("want 500 %s %q, got %d %s", CodeApplyFailed, want, rr.Code, rr.Body.String())
 			}
 		})
 	}

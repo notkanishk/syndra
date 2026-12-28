@@ -1118,10 +1118,11 @@ to see if it works now (Try again).", on Pending changes.
 Deleting, narrowing or rewriting a record re-runs the verdict in the same
 `mutate` (§12.2), and leaves `version_check.checked_at`, which dates the
 schemas. Arming or spending a trial re-runs nothing: the report is the same.
-A second mismatch whose record cannot be stored answers 500, never
-`blocked` on a record that is not there: `STORE_UNREADABLE` when the records
-cannot be read, else `APPLY_FAILED` in the add-on's own words, the mismatch
-in its log. A trial that took still answers `applied` when its record cannot
+A second mismatch whose record cannot be stored answers 500 `APPLY_FAILED`,
+never `blocked` on a record that is not there, in one sentence whatever the
+cause (owner, 28 Dec 2026): the change went out twice, so neither "did not
+send it" nor the store's words are true. The mismatch and the cause go to
+its log. A trial that took still answers `applied` when its record cannot
 be deleted or narrowed: the record stays, failing closed.
 
 - **A fault that is one account's own.** A narrowed record means the
