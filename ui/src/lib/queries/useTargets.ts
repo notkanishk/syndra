@@ -433,10 +433,11 @@ export function useRetryFunction(target: string) {
         method: "POST",
         body: { subject, seen_at: seenAt, confirmed: true },
       }),
+    // Waited on: the answer is placed by what the read after it shows still standing. The press joins the
+    // write's own invalidation's refetch (cancelRefetch: false) and waits on health alone: one health GET per press.
     onSettled: () => {
       invalidateAfter(client, "target", { target });
-      // Waited on: the answer is placed by what the read after it shows still standing.
-      return client.refetchQueries({ queryKey: targetHealthKey(target), type: "active" });
+      return client.refetchQueries({ queryKey: targetHealthKey(target), type: "active" }, { cancelRefetch: false });
     },
   });
 }

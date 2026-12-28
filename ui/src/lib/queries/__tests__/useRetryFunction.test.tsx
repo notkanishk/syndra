@@ -40,8 +40,8 @@ describe("useRetryFunction", () => {
     expect(post.path).toBe("/targets/truenas/functions/user.update/retry");
     expect(post.init?.body).toEqual({ subject: "s1", seen_at: "2026-12-27T08:35:00Z", confirmed: true });
     // Awaited: the read after the press is already in the cache when the press resolves.
-    // (The write's invalidation begins a read that the hook's own fresh one replaces.)
-    expect(reads).toBeGreaterThan(posted);
+    // One health GET per press: the write's invalidation's own refetch, never a second after it.
+    expect(reads).toBe(posted + 1);
     expect(client.getQueryData<TargetHealthReply>(["targets", "truenas", "health"])?.waiting_removals).toBe(reads);
   });
 
@@ -51,14 +51,13 @@ describe("useRetryFunction", () => {
     const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
     const { result } = renderHook(() => ({ health: useTargetHealth("truenas"), retry: useRetryFunction("truenas") }), { wrapper });
     await waitFor(() => expect(result.current.health.data).toBeDefined());
-    // The hook's own read is what makes it fresh, whatever the write's invalidation refetches.
-    client.invalidateQueries = async () => {};
     // A poll in flight as the press goes out.
     void client.refetchQueries({ queryKey: ["targets", "truenas", "health"] });
     const pressedAt = Date.now();
     await result.current.retry.mutateAsync({ fn: "user.update", subject: "s1", seenAt: "2026-12-27T08:35:00Z" });
-    // The read the press resolved on began after the POST, and its data is the one in the cache.
-    expect(reads).toBeGreaterThan(posted);
+    // The read the press resolved on began after the POST (the invalidation cancels the poll and reads
+    // again), it is the only one, and its data is the one in the cache.
+    expect(reads).toBe(posted + 1);
     expect(client.getQueryData<TargetHealthReply>(["targets", "truenas", "health"])?.waiting_removals).toBe(reads);
     expect(client.getQueryState(["targets", "truenas", "health"])!.dataUpdatedAt).toBeGreaterThanOrEqual(pressedAt);
   });

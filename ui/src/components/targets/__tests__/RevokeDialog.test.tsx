@@ -17,14 +17,13 @@ const state: {
   revoked: Array<{ reason: string; reviewDate?: string }>;
   held: Array<Record<string, unknown>>;
   result: RevocationResult | null;
-  versionCheck: string;
   functions?: unknown[];
-} = { revoked: [], held: [], result: null, versionCheck: "unchanged" };
+} = { revoked: [], held: [], result: null };
 
 vi.mock("@/lib/queries/useTargets", async (orig) => ({
   ...(await orig<typeof import("@/lib/queries/useTargets")>()),
   useTargetHealth: () => ({
-    data: { addon: { state: "now", data: { version_check: { state: state.versionCheck, functions: state.functions } }, takenAt: new Date().toISOString() } },
+    data: { addon: { state: "now", data: { version_check: { state: "unchanged", functions: state.functions } }, takenAt: new Date().toISOString() } },
   }),
 }));
 
@@ -66,7 +65,6 @@ beforeEach(() => {
   state.revoked = [];
   state.held = [];
   state.result = null;
-  state.versionCheck = "unchanged";
 });
 
 describe("revoking access on a target", () => {
@@ -148,6 +146,7 @@ describe("revoking access on a target", () => {
     operation: "op-1",
     detail:
       "Recorded. Not yet applied on TrueNAS. Until it is, the account there still works. Syndra applies it by itself when TrueNAS answers. The credential is already replaced. Sessions already established end when they next reconnect — this system has no way to close one.",
+    holds: { stopped: false, update: false },
     ...over,
   });
 
@@ -176,8 +175,7 @@ describe("revoking access on a target", () => {
     ["changed", null, "Update the add-on."],
     ["unchanged", null, "Open Pending changes to see what has not reached TrueNAS yet."],
   ])("ends on the step left, the version check %s and the drain %s", (versionCheck, auto, step) => {
-    state.versionCheck = versionCheck;
-    state.result = recorded({});
+    state.result = recorded({ holds: { stopped: false, update: versionCheck === "changed" } });
     renderRevoke(auto);
     confirm();
     expect(screen.getByText(step, { exact: false })).toBeInTheDocument();
@@ -190,34 +188,26 @@ describe("revoking access on a target", () => {
   const record = (subject: string, narrowed: boolean) => ({ subject, detail: "user.update: asked locked: true, read locked: false", narrowed, seen_at: "2026-12-27T08:35:12Z" });
   const STOPPED = "Recorded. Not yet applied on TrueNAS; it may wait on its add-on. If it does, press Try again on TrueNAS's page. Until it is applied, the account there still works.";
   const BOTH = "Recorded. Not yet applied on TrueNAS; it may wait on its add-on. If it does, update the add-on, then press Try again on TrueNAS's page. Until it is applied, the account there still works.";
+  // The reply's finding (`holds`, read by the backend as its sentence is): stopped, and update when a function
+  // also changed: stopped for everyone, changed and stopped, one changed and another stopped, or for this person.
   it.each([
-    ["stopped for everyone", "unchanged", [{ name: "user.update", effect: "write", verdict: "unchanged", observed: [record("s1", false)] }], STOPPED],
-    ["changed and stopped", "changed", [{ name: "user.update", effect: "write", verdict: "changed", observed: [record("s1", false)] }], BOTH],
-    [
-      "one function changed and another stopped",
-      "changed",
-      [
-        { name: "user.lock", effect: "write", verdict: "unchanged", observed: [record("s1", false)] },
-        { name: "user.update", effect: "write", verdict: "changed" },
-      ],
-      BOTH,
-    ],
-    ["stopped for this person", "unchanged", [{ name: "user.update", effect: "write", verdict: "unchanged", observed: [record("u1", true)] }], STOPPED],
-  ])("adds no step of its own while a function is %s", (_name, versionCheck, functions, detail) => {
-    state.versionCheck = versionCheck;
-    state.functions = functions;
-    state.result = recorded({ detail });
+    ["stopped", false, STOPPED],
+    ["stopped, and one changed", true, BOTH],
+  ])("adds no step of its own while a function is %s", (_name, update, detail) => {
+    state.result = recorded({ detail, holds: { stopped: true, update } });
     renderRevoke(true);
     confirm();
     expect(screen.getByText(detail)).toBeInTheDocument();
     expect(screen.getAllByText(/Try again/)).toHaveLength(1);
     expect(screen.queryByText(/applies it by itself/)).toBeNull();
     expect(screen.queryByText("Nothing for you to do.")).toBeNull();
-    state.functions = undefined;
   });
 
-  it("keeps the usual step while a function is stopped for someone else only", () => {
-    state.functions = [{ name: "user.update", effect: "write", verdict: "unchanged", observed: [record("s1", true)] }];
+  // The reply's finding is the one reading (9j follow-up): the page's cached health may be up to 30 s old and
+  // say otherwise. Here it says a function is stopped for everyone; the reply, read at send time, found none,
+  // so the usual step stands.
+  it("takes its step from the reply's finding, never the page's cached health", () => {
+    state.functions = [{ name: "user.update", effect: "write", verdict: "unchanged", observed: [record("s1", false)] }];
     state.result = recorded({});
     renderRevoke(true);
     confirm();

@@ -515,13 +515,18 @@ func TestAReportWithAnyRecordIsStopped(t *testing.T) {
 }
 
 // A record with no subject or no seen_at breaks the contract: never a real
-// stop, so the emitter is handed only the well-formed one.
+// stop. It is dropped once, where health is decoded, so every reader agrees:
+// the emitter, Stopped, Halts and the narrowed subjects.
 func TestARecordWithNoSubjectOrSeenAtIsNoStop(t *testing.T) {
-	report := VersionCheck{Functions: []VersionFunction{{Name: "user.update", Observed: []ObservedRecord{
-		{Subject: "", SeenAt: "2026-12-28T08:35:12Z"},
-		{Subject: "undertaker", SeenAt: ""},
-		{Subject: "kane", SeenAt: "2026-12-28T08:40:00Z"},
-	}}}}
+	bad := []ObservedRecord{{Subject: "", SeenAt: "2026-12-28T08:35:12Z"}, {Subject: "undertaker", SeenAt: ""}}
+	only := healthWire{VersionCheck: VersionCheck{State: CheckUnchanged, Functions: []VersionFunction{
+		{Name: "user.update", Verdict: VerdictUnchanged, Observed: bad},
+	}}}.view("truenas", 200, Clock{}).VersionCheck
+	if only.Stopped() || only.Halts() {
+		t.Fatalf("malformed records alone stop nothing: %+v", only)
+	}
+	report := healthWire{VersionCheck: VersionCheck{Functions: []VersionFunction{{Name: "user.update", Observed: append(bad,
+		ObservedRecord{Subject: "kane", SeenAt: "2026-12-28T08:40:00Z"})}}}}.view("truenas", 200, Clock{}).VersionCheck
 	want := []db.FunctionHold{{Function: "user.update", Subject: "kane", SeenAt: "2026-12-28T08:40:00Z"}}
 	if got := report.records(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("records: %+v", got)

@@ -185,8 +185,8 @@ func TestAnAnswerThatCannotReadItsAppSaysAppUnreachable(t *testing.T) {
 // the schema changed or a function's own record stands; a narrowed record
 // stops one account and holds nothing of the function's.
 func TestAReportHaltsOnASchemaChangeOrAStoppedFunction(t *testing.T) {
-	own := []ObservedRecord{{Subject: "kane"}}
-	narrowed := []ObservedRecord{{Subject: "edge", Narrowed: true}}
+	own := []ObservedRecord{{Subject: "kane", SeenAt: "2026-12-28T08:35:12Z"}}
+	narrowed := []ObservedRecord{{Subject: "edge", Narrowed: true, SeenAt: "2026-12-28T08:35:12Z"}}
 	for name, tc := range map[string]struct {
 		report VersionCheck
 		want   bool

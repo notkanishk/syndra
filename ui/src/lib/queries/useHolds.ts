@@ -130,6 +130,11 @@ export interface RevocationResult {
   operation?: string;
   /** Recorded, not yet applied, why when the system is held down, that the account still works, and that Syndra applies it by itself. */
   detail: string;
+  /**
+   * What `detail` found this removal may wait on (`propagation.RemovalNeeds`, read at send time): a stopped
+   * function (the sentence then carries Try again) and an add-on update. Both false while the system is held down.
+   */
+  holds: { stopped: boolean; update: boolean };
   outstanding?: "password.rotate";
   /**
    * The credential half that did not land: refused or never sent (with its own sentence), or

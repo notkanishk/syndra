@@ -323,7 +323,6 @@ const FUNCTION_CLEARED = "addon.function_cleared";
  * slot after the function; a function-wide one names none, so its template has no slot. The
  * person's own page says the line without them.
  */
-
 function holdWords(held: boolean, system: string, details?: Record<string, unknown>) {
   const fn = typeof details?.function === "string" && details.function ? details.function : "a function";
   const words = (account: string) =>

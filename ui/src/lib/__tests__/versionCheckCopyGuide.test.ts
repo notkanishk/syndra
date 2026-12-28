@@ -232,6 +232,9 @@ describe("section 19's block for a function stopped after it misbehaved", () => 
     expect(said("already")).toBe(says9j("After Try again, nothing was tested (`untested`; and `already` on a function's own record)"));
     expect(said("already", true)).toBe(says9j("The same, an account already as Syndra wants it (`already` on a narrowed record: the trial answered `no_change`, so nothing was sent)"));
     expect(said("unsent", false, { why: { reason: "drain_in_progress" } })).toBe(says9j("After Try again, another send was running (`unsent`, `why` `drain_in_progress`)"));
+    expect(said("unsent", false, { why: { reason: "check_in_progress" } })).toBe(
+      says9j("After Try again, another check was running (`unsent`, `why` `check_in_progress`: Try again's read waited for the monitor's own check and its wait ran out)"),
+    );
     expect(said("unsent", false, { why: { reason: "row_settled" } })).toBe(says9j("After Try again, that change was settled (`unsent`, `why` `row_settled`)"));
     const busy = copy.tryAgainSaid({ ending: "unsent", narrowed: false, ...at, why: { reason: "busy", retryAfter: 3 } });
     expect(busy.text).toBe("TrueNAS is busy right now, so nothing was tested.");
