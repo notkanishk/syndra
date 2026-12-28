@@ -80,8 +80,10 @@ describe("section 19's block for a system that changed under its add-on", () => 
     expect(copy.readingNow("Ringside NAS")).toBe(says("Beside it, while it runs").main);
     expect(copy.stillHeld("TrueNAS", 2)).toBe(says("Beside it, still held").main);
     expect(copy.stillHeld("TrueNAS", 1)).toContain(says("Beside it, still held").one!);
-    const cleared = copy.clearedOutcome("TrueNAS", "26.04.0");
+    const cleared = copy.clearedOutcome("TrueNAS", "26.04.0", true);
     expect(`${cleared.word} · ${cleared.message} · ${cleared.next}`).toBe(says("The seat, after Read again found nothing held: word, sentence, step").main);
+    expect(copy.clearedOutcome("TrueNAS", "26.04.0", false).next).toBe(says("The same: step, the drain off").main);
+    expect(copy.clearedOutcome("TrueNAS", "26.04.0", null).next).toBe(says("The same: step, not known yet whether the drain is on").main);
   });
 
   it("words the reach card while unread", () => {
@@ -119,16 +121,17 @@ describe("section 19's block for a system that changed under its add-on", () => 
     expect(uncheckedLine("TrueNAS", "Ringside NAS", MEMBER)).toBe(says("The same, to a member").main);
   });
 
-  it("words the send summary's held pass through sendsNext", () => {
+  // Keyed on the rows' `held_by` (`held`): the hold is per change and never halts a pass (§14).
+  it("words the send summary's held changes through sendsNext", () => {
     const held = (auto: boolean) =>
       describeDrain(
-        { applied: 1, failed: 0, requeued: 0, errored: 0, halted: true, reason: "addon_outdated", passes: [{ target: "ringside", applied: 0, failed: 0, requeued: 0, errored: 0, halted: true, reason: "addon_outdated", waiting: 5, abandoned: 0 }, { target: "zitadel", applied: 1, failed: 0, requeued: 0, errored: 0, abandoned: 0, halted: false }] },
+        { applied: 1, failed: 0, requeued: 5, held: 5, errored: 0, halted: false, passes: [{ target: "ringside", applied: 0, failed: 0, requeued: 5, held: 5, errored: 0, halted: false, abandoned: 0 }, { target: "zitadel", applied: 1, failed: 0, requeued: 0, errored: 0, abandoned: 0, halted: false }] },
         (t) => (t === "zitadel" ? "Zitadel" : "Ringside NAS"),
         auto,
       );
-    expect(held(true).detail).toBe(`${says("The send summary, a pass held for the hold: the detail").main} ${says("The same: the step, the drain on (`sendsNext`)").main}`);
-    expect(held(false).detail).toBe(`${says("The send summary, a pass held for the hold: the detail").main} ${says("The same: the step, the drain off, or a change held for you").main}`);
-    expect(held(true).message).toBe("1 reached Zitadel. Ringside NAS is waiting for an add-on update, so its 5 are still here.");
+    expect(held(true).detail).toBe(`${says("The send summary, rows held for the hold: the detail").main} ${says("The same: the step, the drain on (`sendsNext`)").main}`);
+    expect(held(false).detail).toBe(`${says("The send summary, rows held for the hold: the detail").main} ${says("The same: the step, the drain off, or a change held for you").main}`);
+    expect(held(true).message).toBe("1 sent · 5 to be sent again.");
   });
 
   it("is said in plain words (no em dash, no exclamation, nothing refused)", () => {

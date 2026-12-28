@@ -130,7 +130,8 @@ func ListUnconfirmedRevocations(ctx context.Context, limit int) ([]UnconfirmedRe
 		       COALESCE(p.cascade_id::text, ''),
 		       EXTRACT(EPOCH FROM (NOW() - p.created_at))::bigint,
 		       p.status = 'failed',
-		       COALESCE(p.wait_reason, '')
+		       COALESCE(p.wait_reason, ''),
+		       COALESCE(p.held_by, '{}')
 		  FROM propagation_outbox p
 		 WHERE ` + unconfirmedRevocationPredicate + `
 		 ORDER BY p.created_at
@@ -149,7 +150,7 @@ func ListUnconfirmedRevocations(ctx context.Context, limit int) ([]UnconfirmedRe
 		var lastError *string
 		if err := rows.Scan(&r.ID, &r.OpType, &r.UserID, &r.ProjectID, &r.RoleKeys, &r.Status,
 			&r.Attempts, &lastError, &r.CreatedAt, &r.Target, &r.CascadeID, &ageSeconds,
-			&r.Spent, &r.WaitReason); err != nil {
+			&r.Spent, &r.WaitReason, &r.HeldBy); err != nil {
 			return nil, fmt.Errorf("scan unconfirmed revocation: %w", err)
 		}
 		if lastError != nil {

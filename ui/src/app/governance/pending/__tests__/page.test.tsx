@@ -128,6 +128,25 @@ describe("Pending changes", () => {
     expect(stopped).toHaveClass("text-warn-text");
   });
 
+  // A change the add-on held for its version check (its row's held_by, design-version-check §14): an add-on
+  // update lifts it, so that is its line, over its retry, and no function is named (PR 282 fix round 2).
+  it("says a held change waits for its add-on to be updated, naming no function", () => {
+    pending.data = [
+      row({
+        id: "h1",
+        op_type: "apply",
+        target: "truenas",
+        held_by: ["user.update"],
+        sends_on_its_own: true,
+        retry: { state: "retrying", attempt: 1, next_at: "2026-07-31T09:52:00Z" } as unknown as PendingRow["retry"],
+      }),
+    ];
+    renderPending();
+    expect(screen.getByText(/^Waits for .+'s add-on to be updated$/)).toHaveClass("text-warn-text");
+    expect(screen.queryByText(/user\.update/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/within a minute/)).not.toBeInTheDocument();
+  });
+
   it("says why Zitadel refused a change Syndra stopped sending, and keeps the try count for the ones that ran out", () => {
     gaveUp.data = [
       row({ id: "g1", status: "failed", wait_reason: "refused:not_allowed", last_error: "zitadel api 403" }),

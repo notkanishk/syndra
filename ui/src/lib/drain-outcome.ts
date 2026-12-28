@@ -83,7 +83,7 @@ export function describeDrain(
     return {
       tone: "warning",
       message: `${[went, ...rest].filter(Boolean).join(". ")}. ${halted
-        .map((pass) => `${nameOf(pass.target)} ${maintenance(pass.reason) ?? busy(pass) ?? held(pass.reason) ?? "didn't answer"}`)
+        .map((pass) => `${nameOf(pass.target)} ${maintenance(pass.reason) ?? busy(pass) ?? "didn't answer"}`)
         .join(" and ")}, so ${still} ${left === 1 ? "is" : "are"} still here.`,
       detail: haltDetail(result.reason, stalled, left || undefined, auto),
     };
@@ -115,13 +115,6 @@ export function describeDrain(
           message: `${stalled ?? "The connected system"} ${maintenance(result.reason)}. Nothing was sent.`,
           detail: MAINTENANCE_DETAIL,
           next: maintenanceNext(auto),
-        };
-      case "addon_outdated":
-        return {
-          tone: "warning",
-          message: heldLine(stalled, left),
-          detail: "Nothing counts against the retry limit.",
-          next: heldNext(auto),
         };
       case "busy":
         return {
@@ -166,13 +159,20 @@ export function describeDrain(
 
   // Neither of these is terminal, and both are invisible unless said out loud.
   if (requeued || errored) {
+    // A change the add-on held for its version check is counted on its row's `held_by` (`held`, a subset
+    // of `requeued`, design-version-check §14): it waits for an add-on update, never for an answer.
+    const passes = result?.passes ?? [];
+    const held = result?.held ?? 0;
+    const heldBy = passes.filter((pass) => (pass.held ?? 0) > 0).map((pass) => nameOf(pass.target));
+    const unanswered = requeued - held;
     // Whose answer was missing: the systems whose passes put changes back. A send that names none (a
     // single-system send carries no `passes`) names no system, never Zitadel by default.
-    const requeuedBy = (result?.passes ?? []).filter((pass) => pass.requeued > 0).map((pass) => nameOf(pass.target));
-    const who = requeuedBy.join(" and ");
-    // Who sends them next is `sendsNext`'s, so a change that waits for staff (`role_waits`, `manual`) is
-    // never promised to go by itself.
-    const notAnswered = `${who || "The connected system"} didn't answer for ${requeued === 1 ? "one change" : `${requeued} changes`}.`;
+    const who = passes
+      .filter((pass) => pass.requeued - (pass.held ?? 0) > 0)
+      .map((pass) => nameOf(pass.target))
+      .join(" and ");
+    const notAnswered = `${who || "The connected system"} didn't answer for ${unanswered === 1 ? "one change" : `${unanswered} changes`}.`;
+    const waitsUpdate = held ? `${heldLine(heldBy.join(" and ") || undefined, held)} ${heldNext(auto)}` : "";
     if (auto === null) {
       // Not known yet whether the background drain is on (N3): no promise.
       return {
@@ -181,7 +181,9 @@ export function describeDrain(
         message: `${counts}.`,
         detail: errored
           ? "Syndra could not record how a change went. It stays in Pending changes until it is settled."
-          : `${notAnswered.slice(0, -1)}, so ${requeued === 1 ? "it is" : "they are"} still in Pending changes.`,
+          : [waitsUpdate, unanswered ? `${notAnswered.slice(0, -1)}, so ${unanswered === 1 ? "it is" : "they are"} still in Pending changes.` : ""]
+              .filter(Boolean)
+              .join(" "),
         next: DRAIN_UNKNOWN_NEXT,
       };
     }
@@ -199,7 +201,20 @@ export function describeDrain(
             detail: "Syndra could not record how a change went. This Syndra server doesn't settle it on its own, so press Send on Pending changes to try again.",
           };
     }
-    return { tone: "warning", message: `${counts}.`, detail: `${notAnswered} ${sendsNext(auto, who && `${who} answers`)}` };
+    if (!unanswered) return { tone: "warning", message: `${counts}.`, detail: waitsUpdate };
+    // With the background drain on, Syndra sends them again on its own (owner, 5 Nov 2026), except a change
+    // that waits for staff (`role_waits`, `manual`), which each row says. Off, every change is the reader's.
+    const again = auto
+      ? unanswered === 1
+        ? "Syndra sends it again on its own, unless it waits for you; the change below says whether."
+        : "Syndra sends them again on its own, except any change that waits for you; each change below says which."
+      : sendsNext(auto, who && `${who} answers`);
+    return {
+      tone: "warning",
+      ...(auto && !held ? { sendsItself: true } : {}),
+      message: `${counts}.`,
+      detail: [waitsUpdate, `${notAnswered} ${again}`].filter(Boolean).join(" "),
+    };
   }
 
   // A failed row is terminal: Send won't move it, so the step is not "send it"
@@ -293,8 +308,6 @@ function haltDetail(reason: string | undefined, system: string | undefined, wait
       return `${its} still waiting, and nothing counts against the retry limit. ${maintenanceNext(auto)}`;
     case "busy":
       return `${its} still waiting, and nothing counts against the retry limit. ${busyNext(auto, system)}`;
-    case "addon_outdated":
-      return `${heldLine(system, waiting)} ${heldNext(auto)}`;
     default:
       return "The rest of the queue went through.";
   }
@@ -321,12 +334,9 @@ function busy(pass: { reason?: string; busy_since?: string }): string | undefine
 }
 
 /**
- * A pass held because its system changed functions its add-on relies on (design-version-check §7, §14):
- * nothing in it was sent, and it waits for an add-on update, never for the system to answer.
+ * Changes the add-on held because their system changed functions they need (design-version-check §14):
+ * nothing in them was sent, and they wait for an add-on update, never for the system to answer.
  */
-function held(reason: string | undefined): string | undefined {
-  return reason === "addon_outdated" ? "is waiting for an add-on update" : undefined;
-}
 const heldLine = (system: string | undefined, n: number | undefined) =>
   `${system ?? "The connected system"} is waiting for an add-on update, so ${
     n === undefined ? "its changes were" : n === 1 ? "one change was" : `${n} changes were`

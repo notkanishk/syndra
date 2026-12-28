@@ -112,6 +112,15 @@ describe("why a system could not be checked", () => {
     expect(await screen.findByText(/add-on is older than this Syndra.*Update the add-on from the same release/i)).toBeTruthy();
   });
 
+  // A version hold is its own reason, never "older than this Syndra" (PR 282 fix round 2, UNVERIFIED 4).
+  it("says a system its add-on holds changed, never that the add-on is old", async () => {
+    state.reason = "addon_held";
+    renderHome();
+
+    expect(await screen.findByText("It changed functions Syndra uses, so Syndra stopped checking it. Update the add-on.")).toBeTruthy();
+    expect(screen.queryByText(/older than this Syndra/)).toBeNull();
+  });
+
   // A reason nobody has worded yet is still said, in a general sentence, never as its code.
   it("says an unrecognised reason in words, not as its code", async () => {
     state.reason = "some_new_reason";

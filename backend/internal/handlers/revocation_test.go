@@ -22,6 +22,7 @@ type revokeHarness struct {
 	allowances []db.Allowance
 	converged  []db.SystemConvergence
 	dispatched []addonop.Request
+	heldBy     map[string][]string
 	rotateErr  error
 	createErr  error
 	// rotateOutcome is the ADD-ON answering. Distinct from rotateErr, which is
@@ -38,11 +39,13 @@ var outboxRecordedAt = time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
 func stubRevocation(t *testing.T) *revokeHarness {
 	t.Helper()
 	h := &revokeHarness{}
-	create, record, dispatch, resolve, unfinished := dbCreateAllowance, dbRecordSystemConvergence, svcDispatchOperation, svcResolveEntitlementSet, dbUnfinishedConvergence
+	create, record, dispatch, resolve, unfinished, heldBy := dbCreateAllowance, dbRecordSystemConvergence, svcDispatchOperation, svcResolveEntitlementSet, dbUnfinishedConvergence, dbPropagationHeldBy
 	t.Cleanup(func() {
 		dbCreateAllowance, dbRecordSystemConvergence, svcDispatchOperation, svcResolveEntitlementSet = create, record, dispatch, resolve
-		dbUnfinishedConvergence = unfinished
+		dbUnfinishedConvergence, dbPropagationHeldBy = unfinished, heldBy
 	})
+	// A row the add-on never held: an outage's ending, not a hold's.
+	dbPropagationHeldBy = func(_ context.Context, id string) ([]string, error) { return h.heldBy[id], nil }
 	// What the outbox would say: a convergence queued earlier is still waiting,
 	// with the row's creation, the one recorded time.
 	dbUnfinishedConvergence = func(context.Context, string, string) (string, time.Time, error) {
@@ -442,15 +445,19 @@ func TestTheRecordedTimeComesWithTheRecord(t *testing.T) {
 	}
 }
 
-// During a version hold a recorded revocation waits for an add-on update, not
-// for the system to answer (9h, PR 273 review): "when {system} answers" would
-// promise a landing that answering does not bring.
+// A removal the add-on held for its version check waits for an add-on update,
+// not for the system to answer (9h, PR 273 review): "when {system} answers"
+// would promise a landing that answering does not bring. Read from the row's
+// own held_by (§14), so a removal no changed function holds keeps its
+// ordinary ending while another change waits (PR 282 fix round 2).
 func TestARevocationDuringAVersionHoldWaitsForTheAddOn(t *testing.T) {
-	stubRevocation(t)
-	was := addonsVersionHeld
-	addonsVersionHeld = func(string) bool { return true }
-	t.Cleanup(func() { addonsVersionHeld = was })
+	h := stubRevocation(t)
+	if body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String(); strings.Contains(body, "add-on") {
+		t.Errorf("a removal the add-on never held says nothing of an update: %s", body)
+	}
 
+	// The same row, once the add-on held it naming a function.
+	h.heldBy = map[string][]string{"outbox_1": {"user.update"}}
 	body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
 	if !strings.Contains(body, ": it waits for an add-on update. Until it is, the account there still works. Syndra applies it by itself once the add-on is updated.") {
 		t.Errorf("want the hold's ending: %s", body)

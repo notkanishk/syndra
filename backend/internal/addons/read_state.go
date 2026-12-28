@@ -173,8 +173,13 @@ func (e NotRead) Error() string {
 // Why: the same words as Unread's, but a cooldown, which the row calls
 // read_stale.
 func whyOfUnreconciled(reason string) Why {
-	if reason == db.UnreconciledStaleRead {
+	switch reason {
+	case db.UnreconciledStaleRead:
 		return Why{Reason: ReasonCooldown}
+	case db.UnreconciledAddonHeld:
+		// A version hold is addon_outdated on the wire, with its own cause:
+		// the reconciliation row's word never reaches a read.
+		return Why{Reason: ReasonAddonOutdated, Cause: CauseUnchecked}
 	}
 	return Why{Reason: reason}
 }

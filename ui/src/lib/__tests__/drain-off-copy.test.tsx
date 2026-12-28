@@ -97,10 +97,11 @@ describe("a bulk revocation's note", () => {
 
 describe("a send that left changes unanswered", () => {
   const requeued = { applied: 0, failed: 0, requeued: 2, errored: 0, exhausted: 0 } as Parameters<typeof outcomeFromDrain>[0];
-  // `sendsNext` decides (fix round 1 on PR 282): a role_waits or manual row is never sent on its own.
-  it("drain on: revocations go on their own, the rest are the reader's", () => {
+  // Owner, 5 Nov 2026, with its honest exception (PR 282 fix round 2): a role_waits or manual row waits for you.
+  it("drain on: sent again on its own, except what waits for you", () => {
     const o = outcomeFromDrain(requeued, targetLabel, true);
-    expect(o.detail).toMatch(/Revocations go on their own; send the rest again\./);
+    expect(goesItself(o)).toBe(true);
+    expect(o.detail).toMatch(/Syndra sends them again on its own, except any change that waits for you; each change below says which\./);
   });
   it("drain off: waits for Send", () => {
     const o = outcomeFromDrain(requeued, targetLabel, false);

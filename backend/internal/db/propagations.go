@@ -56,6 +56,21 @@ func tryAdvisoryLock(ctx context.Context, key int64) (func(), bool, error) {
 	return release, true, nil
 }
 
+// PropagationHeldBy is one outbox row's held_by: the functions the add-on
+// last named when it held the row for its version check (§14), empty for a
+// row never held or one that no longer exists.
+func PropagationHeldBy(ctx context.Context, id string) ([]string, error) {
+	var held []string
+	err := querier(ctx).QueryRow(ctx, `SELECT COALESCE(held_by,'{}') FROM propagation_outbox WHERE id=$1`, id).Scan(&held)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("propagation held_by: %w", err)
+	}
+	return held, nil
+}
+
 // GetPropagationStatus returns the current status of one outbox row, or "" if it
 // no longer exists (e.g. pruned). The ?apply=true inline drain uses it to report
 // THIS request's row outcome rather than the batch drain's aggregate.
@@ -369,7 +384,7 @@ const outboxRowColumns = `p.id, p.target, p.op_type, p.user_id, COALESCE(p.proje
 		       COALESCE(p.cascade_id::text,''), COALESCE(p.zitadel_grant_id,''),
 		       p.status, p.attempts, COALESCE(p.last_error,''), p.initiated_by,
 		       p.created_at, p.started_at, p.completed_at, COALESCE(p.reason,''), COALESCE(p.wait_reason,''),
-		       p.not_before, ` + runnerSends
+		       p.not_before, ` + runnerSends + `, COALESCE(p.held_by,'{}')`
 
 // ClaimPendingPropagations atomically transitions up to `limit` claimable rows
 // to in_flight and returns them in dispatch order. FOR UPDATE SKIP LOCKED makes
@@ -1305,7 +1320,7 @@ func scanPropagations(rows pgx.Rows) ([]models.PendingPropagation, error) {
 		if err := rows.Scan(&p.ID, &p.Target, &p.OpType, &p.UserID, &p.ProjectID, &p.RoleKeys,
 			&p.Source, &p.SourceRef, &p.RuleFrom, &p.CascadeID,
 			&p.ZitadelGrantID, &p.Status, &p.Attempts, &p.LastError, &p.InitiatedBy,
-			&p.CreatedAt, &p.StartedAt, &p.CompletedAt, &p.Reason, &p.WaitReason, &p.NotBefore, &p.SendsOnItsOwn); err != nil {
+			&p.CreatedAt, &p.StartedAt, &p.CompletedAt, &p.Reason, &p.WaitReason, &p.NotBefore, &p.SendsOnItsOwn, &p.HeldBy); err != nil {
 			return nil, fmt.Errorf("scan propagation: %w", err)
 		}
 		if p.OpType != "apply" {

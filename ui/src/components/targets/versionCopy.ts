@@ -26,6 +26,12 @@ const peopleSentence = (k: number, system: string) =>
     ? `1 person whose access was revoked still has it on ${system}.`
     : `${k} people whose access was revoked still have it on ${system}.`;
 
+/**
+ * True only because the hold is per change (design-version-check §14): a change that needs none of the named
+ * functions is sent. With no function named there is nothing to say it of, so it is not said.
+ */
+const ELSE_WORKS = "Everything else works.";
+
 export interface VersionFacts {
   system: string;
   /** Absent when the add-on did not answer this read: the notice then says only what Syndra's own record knows. */
@@ -56,14 +62,14 @@ export function versionNotice({ system, product, version, changed = 0, people, a
           : `Their revocations wait unsent until ${system}'s add-on is updated. They are listed under Unfinished revocations.`
         : `${changedSentence(product, version, changed).slice(0, -1)}, so ${
             one ? "that revocation waits unsent. It is listed" : "their revocations wait unsent. They are listed"
-          } under Unfinished revocations. Everything else works.`;
+          } under Unfinished revocations.${changed > 0 ? ` ${ELSE_WORKS}` : ""}`;
     const next = auto === null ? UPDATE : auto ? `${UPDATE} Syndra then sends their revocations by itself.` : "Update the add-on, then press Send on Pending changes.";
     return { tone: "danger", title: peopleSentence(people, system), body, next };
   }
   return {
     tone: "warn",
     title: changedSentence(product ?? system, version, changed),
-    body: `Changes that need ${changed === 1 ? "it" : "them"} wait unsent. Everything else works.`,
+    body: `Changes that need ${changed === 1 ? "it" : "them"} wait unsent.${changed > 0 ? ` ${ELSE_WORKS}` : ""}`,
     next: `${UPDATE} What waited is then sent, or waits for you in Pending changes.`,
   };
 }
@@ -79,10 +85,19 @@ export function dialogLede({ system, product, version, changed = 0, people, held
 export const readingNow = (system: string) => `Reading ${system} now.`;
 export const stillHeld = (product: string, m: number) =>
   `Read just now: ${product} still answers ${m === 1 ? "it" : "them"} differently. Update the add-on, then read again.`;
-export const clearedOutcome = (product: string, version?: string) => ({
+/**
+ * Read again re-reads the report and recounts (9h-a); it sends nothing. What waited goes at its own next
+ * try, by the background drain when it is on, except a change that waits for staff (`role_waits`, `manual`);
+ * with the drain off every change is the reader's to send.
+ */
+export const clearedOutcome = (product: string, version: string | undefined, auto: AutoRetry) => ({
   word: "Checked fine",
   message: `${named(product, version)} answers every function Syndra uses the way its add-on expects.`,
-  next: "Syndra sends what waited, or it waits for you in Pending changes.",
+  next: auto
+    ? "Syndra sends what waited on its own, except any change that waits for you in Pending changes."
+    : auto === false
+      ? "What waited is in Pending changes: press Send to send it."
+      : "What waited is in Pending changes.",
 });
 
 /** The reach card while the add-on has not finished its check, and once the send has halted on it. */

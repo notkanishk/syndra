@@ -125,7 +125,10 @@ func TestHaltSaysWhatTheReplySaysAheadOfTheCooldown(t *testing.T) {
 		{"not answered", SubjectsResult{Outcome: OutcomeUnreached}, db.UnreconciledAddonUnreachable},
 		{"the app down", SubjectsResult{Outcome: OutcomeUnreached, Status: 503, Code: codeTargetUnreachable}, db.UnreconciledAppUnreachable},
 		{"read through a changed function", SubjectsResult{Outcome: OutcomeSucceeded, TakenAt: time.Now(),
-			Stale: &Stale{Reason: "unchecked"}}, db.UnreconciledAddonOutdated},
+			Stale: &Stale{Reason: "unchecked"}}, db.UnreconciledAddonHeld},
+		// A version hold has its own word, so Home never calls it an old add-on (PR 282 fix round 2).
+		{"refused by the version check", SubjectsResult{Outcome: OutcomeUnreached, Status: 503,
+			Code: CodeTargetVersionUnsupported}, db.UnreconciledAddonHeld},
 	} {
 		if reason, _, halted := tc.read.Halt(); !halted || reason != tc.want {
 			t.Errorf("%s: got %q (halted %t), want %q", tc.name, reason, halted, tc.want)
@@ -133,5 +136,13 @@ func TestHaltSaysWhatTheReplySaysAheadOfTheCooldown(t *testing.T) {
 	}
 	if _, _, halted := (SubjectsResult{Outcome: OutcomeSucceeded, Current: true}).Halt(); halted {
 		t.Error("a usable read is not halted")
+	}
+}
+
+// The reconciliation row's addon_held never reaches a read as its own word:
+// it is addon_outdated with the unchecked cause (PR 282 fix round 2).
+func TestAHeldRowReadsAsAnUncheckedRead(t *testing.T) {
+	if got := whyOfUnreconciled(db.UnreconciledAddonHeld); got.Reason != ReasonAddonOutdated || got.Cause != CauseUnchecked {
+		t.Errorf("addon_held as a read: %+v", got)
 	}
 }

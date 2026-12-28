@@ -21,14 +21,17 @@ describe("describeDrain", () => {
 
   // The regression this exists for: a pass that requeued eight changes used to
   // report "0 sent, 0 failed" and read as an idle queue.
-  // Who sends them next is `sendsNext`'s (fix round 1 on PR 282): a change that waits for staff is
-  // never promised to go by itself, so the detail carries the step ("a requeue's next step" below).
-  it("never reports a requeue as success", () => {
+  // And, since the background drain retries them (owner, 5 Nov 2026), it
+  // never tells the operator to send again: Syndra does, at each row's next try,
+  // except a change that waits for staff, which each row says (PR 282 fix round 2).
+  it("never reports a requeue as success, nor as the operator's to resend", () => {
     const outcome = describeDrain(result({ requeued: 8 }), truenasName);
     expect(outcome.tone).toBe("warning");
     expect(outcome.message).toContain("8 to be sent again");
     expect(outcome.message).not.toMatch(/Send again|waiting for you/);
-    expect(outcomeFromDrain(result({ requeued: 8 }), truenasName)).toMatchObject({ kind: "queued" });
+    expect(outcome.detail).toMatch(/Syndra sends them again on its own, except any change that waits for you; each change below says which\.$/);
+    expect(outcome.sendsItself).toBe(true);
+    expect(outcomeFromDrain(result({ requeued: 8 }), truenasName)).toMatchObject({ kind: "queued", sendsItself: true });
   });
 
   it("says a decided-but-unrecorded change is settled at its next try", () => {
@@ -251,13 +254,22 @@ describe("a send that put an add-on system's changes back", () => {
     expect(out.detail).toMatch(/^TrueNAS didn't answer for 2 changes\./);
   });
 
+  // Keyed on the rows' `held_by` (`held`), never a halt: the hold is per change (design-version-check §14).
   it("says a version hold waits for an add-on update, with who sends next", () => {
-    const held = { target: "truenas", ...pass, requeued: 0, halted: true, reason: "addon_outdated", waiting: 1 };
-    expect(named(result({ halted: true, reason: "addon_outdated", passes: [held] })).message).toBe(
-      "TrueNAS is waiting for an add-on update, so one change was not sent.",
+    const r = result({ requeued: 1, held: 1, passes: [{ target: "truenas", ...pass, requeued: 1, held: 1 }] });
+    expect(named(r).detail).toBe(
+      "TrueNAS is waiting for an add-on update, so one change was not sent. Once the add-on is updated, revocations go on their own; send the rest again.",
     );
-    expect(named(result({ halted: true, reason: "addon_outdated", passes: [held] }), false).next).toBe(
-      "Once the add-on is updated, press Send on Pending changes to try again.",
+    expect(named(r).sendsItself).toBeUndefined();
+    expect(named(r, false).detail).toBe(
+      "TrueNAS is waiting for an add-on update, so one change was not sent. Once the add-on is updated, press Send on Pending changes to try again.",
+    );
+  });
+
+  it("says held and unanswered changes apart, each with its own step", () => {
+    const r = result({ requeued: 3, held: 2, passes: [{ target: "truenas", ...pass, requeued: 3, held: 2 }] });
+    expect(named(r).detail).toBe(
+      "TrueNAS is waiting for an add-on update, so 2 changes were not sent. Once the add-on is updated, revocations go on their own; send the rest again. TrueNAS didn't answer for one change. Syndra sends it again on its own, unless it waits for you; the change below says whether.",
     );
   });
 });
@@ -269,13 +281,15 @@ describe("a requeue's next step", () => {
   it("names no system it does not know, never Zitadel", () => {
     const out = named(result({ requeued: 2 }));
     expect(out.detail).not.toMatch(/Zitadel/);
-    expect(out.detail).toBe("The connected system didn't answer for 2 changes. Revocations go on their own; send the rest again.");
+    expect(out.detail).toBe(
+      "The connected system didn't answer for 2 changes. Syndra sends them again on its own, except any change that waits for you; each change below says which.",
+    );
   });
 
-  it("says who sends next once the system answers, with the sender on and off", () => {
+  it("says who sends next, with the sender on and off", () => {
     const r = result({ requeued: 1, passes: [{ target: "truenas", ...pass, requeued: 1 }] });
-    expect(named(r).detail).toBe("TrueNAS didn't answer for one change. Once TrueNAS answers, revocations go on their own; send the rest again.");
-    expect(named(r).sendsItself).toBeUndefined();
+    expect(named(r).detail).toBe("TrueNAS didn't answer for one change. Syndra sends it again on its own, unless it waits for you; the change below says whether.");
+    expect(named(r).sendsItself).toBe(true);
     expect(named(r, false).detail).toBe("TrueNAS didn't answer for one change. Once TrueNAS answers, press Send on Pending changes to try again.");
   });
 });

@@ -101,7 +101,7 @@ export function VersionNotice({ name, health, again }: { name: string; health: T
     ""
   );
 
-  const outcome = copy.clearedOutcome(product, version);
+  const outcome = copy.clearedOutcome(product, version, auto);
   return (
     <>
       <Notice open={show && !cleared} tone={words.tone} title={words.title} next={words.next}>
@@ -164,11 +164,18 @@ export function FunctionsRow({ name, health, labelOf }: {
   labelOf: (id: string) => string;
 }) {
   const [open, setOpen] = useState(false);
-  // While the dialog is open, a read with no report keeps the last one: the dialog never unmounts under
-  // the reader's focus, and closing it is theirs.
+  // Once the reader has opened the dialog, a read with no report keeps the last one until the next report:
+  // the dialog never unmounts under their focus, and closing it returns focus to its button, never to
+  // <body> (PR 282 fix round 2). A row never opened is not drawn without a report.
   const last = useRef(health);
-  if (health && dataOf(health.addon)?.version_check) last.current = health;
-  const shown = health && dataOf(health.addon)?.version_check ? health : open ? last.current : undefined;
+  const kept = useRef(false);
+  const reported = health && dataOf(health.addon)?.version_check;
+  if (reported) {
+    last.current = health;
+    kept.current = false;
+  }
+  if (open) kept.current = true;
+  const shown = reported ? health : kept.current ? last.current : undefined;
   const check = shown ? dataOf(shown.addon)?.version_check : undefined;
   if (!shown || !check) return null;
   const { functions, changed, held } = checkOf(check);

@@ -181,7 +181,7 @@ func handleRevokeTargetAccess(w http.ResponseWriter, r *http.Request) {
 		"recorded_at":  recordedAt,
 		"landed_at":    nil,
 		"rotated":      rotated,
-		"detail":       notYetLanded(r.Context(), target, system, rotated),
+		"detail":       notYetLanded(r.Context(), target, system, outboxID, rotated),
 	}
 	if rotated {
 		body["operation"] = res.OperationID
@@ -195,16 +195,17 @@ func handleRevokeTargetAccess(w http.ResponseWriter, r *http.Request) {
 }
 
 // notYetLanded is what a recorded revocation says until it lands: recorded,
-// not yet applied, why when the monitor holds the system down or a version
-// hold stops its sends, that the account still works meanwhile, and that
-// Syndra applies it by itself.
-func notYetLanded(ctx context.Context, target, system string, rotated bool) string {
+// not yet applied, why when the monitor holds the system down or the add-on
+// held this very removal for its version check (the row's own held_by, §14:
+// never a system-wide flag, since the hold is per change), that the account
+// still works meanwhile, and that Syndra applies it by itself.
+func notYetLanded(ctx context.Context, target, system, outboxID string, rotated bool) string {
 	out := "Recorded. Not yet applied on " + system + "."
 	ending := " Until it is, the account there still works. Syndra applies it by itself when " + system + " answers."
 	if why, held := addonsHeld(target); held {
 		_, product := systemAndProduct(ctx, target)
 		out = "Recorded. Not yet applied on " + system + ": " + whySentence(system, product, why, false)
-	} else if addonsVersionHeld(target) {
+	} else if held, _ := dbPropagationHeldBy(ctx, outboxID); len(held) > 0 {
 		// A version hold is lifted by an add-on update, not by the system
 		// answering (copy guide §19, slice 9h).
 		out = "Recorded. Not yet applied on " + system + ": it waits for an add-on update."

@@ -506,8 +506,9 @@ func (r SubjectsResult) Halt() (reason, detail string, halted bool) {
 		return db.UnreconciledAddonOutdated, "", true
 	case r.Outcome == OutcomeSucceeded && r.Stale != nil && r.Stale.Reason == ReasonUnchecked:
 		// Read through a function the app changed: shown, never concluded
-		// from, and waiting does not end it (design-version-check §6.1).
-		return db.UnreconciledAddonOutdated, "", true
+		// from, and waiting does not end it (design-version-check §6.1). Its
+		// own word, so Home never calls a held add-on an old one.
+		return db.UnreconciledAddonHeld, "", true
 	case r.Outcome == OutcomeSucceeded:
 		return "", "", false
 	}
@@ -519,6 +520,10 @@ func (r SubjectsResult) Halt() (reason, detail string, halted bool) {
 		// Busy is a wait, as a cooldown is: read_stale, never an outage.
 		return db.UnreconciledStaleRead, "", true
 	case ReasonAddonOutdated:
+		if r.Code == CodeTargetVersionUnsupported {
+			// The add-on's version check refused the read: a version hold.
+			return db.UnreconciledAddonHeld, "", true
+		}
 		return db.UnreconciledAddonOutdated, "", true
 	case ReasonAppUnreachable:
 		return db.UnreconciledAppUnreachable, r.Detail, true
@@ -570,7 +575,7 @@ func Attribution(ctx context.Context, target string) (outdated bool, why string)
 	if a.attribution.Load() == attributionUnknown && a.attributionAsk.TryLock() {
 		if last := a.attributionAskedAt.Load(); last == 0 || time.Since(time.Unix(0, last)) >= FreshCooldown(target) {
 			a.attributionAskedAt.Store(time.Now().UnixNano())
-			if reason, _, halted := Subjects(ctx, target, false).Halt(); halted && reason != db.UnreconciledAddonOutdated {
+			if reason, _, halted := Subjects(ctx, target, false).Halt(); halted && reason != db.UnreconciledAddonOutdated && reason != db.UnreconciledAddonHeld {
 				a.attributionWhy.Store(&reason)
 			}
 		}

@@ -300,7 +300,7 @@ describe("Read again", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Read again" })));
     const outcome = await screen.findByText("TrueNAS 26.04.0 answers every function Syndra uses the way its add-on expects.");
     expect(screen.getByText("Checked fine")).toBeTruthy();
-    expect(screen.getByText("Syndra sends what waited, or it waits for you in Pending changes.")).toBeTruthy();
+    expect(screen.getByText(/^(Syndra sends what waited on its own, except any change that waits for you in Pending changes|What waited is in Pending changes)/)).toBeTruthy();
     await waitFor(() => expect(outcome.closest("[tabindex='-1']")).toBe(document.activeElement));
   });
 
@@ -320,6 +320,14 @@ describe("an add-on whose report lists no function", () => {
     expect(row.textContent).not.toMatch(/\d/);
     expect(showTheList()).toBeNull();
     expect(row.querySelector("[data-action-seat]")).not.toBeNull();
+  });
+
+  // Review finding 2 (PR 282): "Everything else works." is true only of named functions.
+  it("says nothing of everything else working when no function is named", () => {
+    state.health = { ...none, version_check: { ...none.version_check, state: "changed" } };
+    renderTarget();
+    expect(screen.getByText(/Changes that need them wait unsent\./)).toBeTruthy();
+    expect(screen.queryByText(/Everything else works/)).toBeNull();
   });
 
   it("makes no claim over an empty list while held", () => {
@@ -387,6 +395,7 @@ describe("the dialog when a read does not answer", () => {
   it("stays open on the last report, and never opens by itself", async () => {
     state.health = held();
     const { rerender } = renderTarget();
+    showTheList()!.focus();
     fireEvent.click(showTheList()!);
     await screen.findByRole("dialog");
     state.health = notAnswered;
@@ -395,6 +404,8 @@ describe("the dialog when a read does not answer", () => {
     expect(within(dialog).getAllByText("Changed").length).toBeGreaterThan(0);
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Closing it never drops focus to <body>: the row stays until the next report (PR 282 fix round 2).
+    await waitFor(() => expect(document.activeElement).toBe(showTheList()));
     state.health = held();
     redraw(rerender);
     expect(screen.queryByRole("dialog")).toBeNull();

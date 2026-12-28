@@ -24,6 +24,11 @@ type DrainResult struct {
 	// Deferred counts the requeued rows for which nothing went out (deferUnsent):
 	// no try was spent, so their audit line says so instead of a try number.
 	Deferred int `json:"-"`
+	// Held counts the requeued rows the add-on held for its version check,
+	// recorded with the functions it named (held_by, design-version-check
+	// §14): the send summary says those wait for an add-on update, not for
+	// the system to answer. A subset of Requeued.
+	Held int `json:"held,omitempty"`
 	// Abandoned counts rows that stopped being this drain's to settle while
 	// their dispatch was out — today, because the target was deregistered
 	// underneath them. Its own counter because it is neither of the others: the
@@ -123,6 +128,7 @@ type PassResult struct {
 	Abandoned int    `json:"abandoned"`
 	Errored   int    `json:"errored"`
 	Exhausted int    `json:"exhausted,omitempty"`
+	Held      int    `json:"held,omitempty"`
 	Halted    bool   `json:"halted"`
 	Reason    string `json:"reason,omitempty"`
 	Waiting   int    `json:"waiting,omitempty"`
@@ -142,9 +148,10 @@ func (r *DrainResult) merge(target string, p DrainResult) {
 	r.Abandoned += p.Abandoned
 	r.Errored += p.Errored
 	r.Exhausted += p.Exhausted
+	r.Held += p.Held
 	r.Passes = append(r.Passes, PassResult{
 		Target: target, Applied: p.Applied, Failed: p.Failed, Requeued: p.Requeued,
-		Abandoned: p.Abandoned, Errored: p.Errored, Exhausted: p.Exhausted,
+		Abandoned: p.Abandoned, Errored: p.Errored, Exhausted: p.Exhausted, Held: p.Held,
 		Halted: p.Halted, Reason: p.Reason, Waiting: p.Waiting, BusySince: p.BusySince,
 	})
 	if p.Halted && !r.Halted {

@@ -1072,6 +1072,7 @@ Two outages, never one word: the add-on itself (only Syndra can know it) and the
 The busy step names the system or says nothing of it: with no name it is the step alone ("Press Send on Pending changes to try again."), never "once it answers". Busy is not down, so it never says "isn't answering".
 | Home, a system not checked because its add-on did not answer | Its add-on did not answer when Syndra last tried. Check that the add-on is running. |
 | Home, a system not checked because its app did not | Its add-on answered and could not reach the system behind it. Check that the system is on. |
+| Home, a system not checked because of the version hold (`addon_held`) | It changed functions Syndra uses, so Syndra stopped checking it. Update the add-on. |
 
 `unchecked` (added 28 Dec 2026, slice 9h) is a read the add-on made through a function its app changed: shown, never acted on or counted (design-version-check §6.1). On the wire it is `addon_outdated` with the cause `unchecked`, so every rule for an outdated add-on (no wait of Syndra's own, a member asked to ask staff) holds for it. `functions named` is `addon_outdated` whose detail names the functions the add-on is behind on (`TARGET_VERSION_UNSUPPORTED`'s `details.functions`); Its sentence names no function: Syndra's sentences can reach Basic, and function names appear only in Advanced's list (owner, Q6, 27 Dec 2026).
 
@@ -1095,7 +1096,9 @@ The busy step names the system or says nothing of it: with no name it is the ste
 | Beside it, while it runs | Reading {system} now. |
 | Beside it, still held | Read just now: {product} still answers them differently. Update the add-on, then read again. (One: still answers it differently.) |
 | Beside it, refused or failed | Section 13's rows, unchanged: the cooldown line, or **Not read** and the failure's own sentence. |
-| The seat, after Read again found nothing held: word, sentence, step | Checked fine · {product} {version} answers every function Syndra uses the way its add-on expects. · Syndra sends what waited, or it waits for you in Pending changes. |
+| The seat, after Read again found nothing held: word, sentence, step | Checked fine · {product} {version} answers every function Syndra uses the way its add-on expects. · Syndra sends what waited on its own, except any change that waits for you in Pending changes. |
+| The same: step, the drain off | What waited is in Pending changes: press Send to send it. |
+| The same: step, not known yet whether the drain is on | What waited is in Pending changes. |
 | The reach card, `unread`: label, then sentence | Still checking {product} · Syndra's add-on hasn't finished checking {product} yet. Changes wait, and it checks again by itself. Nothing for you to do. |
 | The same, once the send has halted (30 minutes): label, then sentence | Syndra's add-on can't check {product} · It has been trying since {time}, and no change was sent. Read the add-on's log. |
 | The reach card's own sentence while held or `unread` | Nothing: the word, the pips and the faint line only. Never "Accepting changes." |
@@ -1114,6 +1117,6 @@ The busy step names the system or says nothing of it: with no name it is the ste
 | The list's caption | The add-on compares these with the {product} it was built for, every time it connects. |
 | A read marked `unchecked`, to an operator (the read strip; no control) | {product} changed how it answers this. Syndra shows it but doesn't act on it or count it. Update the add-on. |
 | The same, to a member | {system} was updated, so this may be incomplete. Nothing for you to do. |
-| The send summary, a pass held for the hold: the detail | {system} is waiting for an add-on update, so {n} changes were not sent. (One: so one change was not sent.) |
+| The send summary, rows held for the hold: the detail | {system} is waiting for an add-on update, so {n} changes were not sent. (One: so one change was not sent.) |
 | The same: the step, the drain on (`sendsNext`) | Once the add-on is updated, revocations go on their own; send the rest again. |
 | The same: the step, the drain off, or a change held for you | Once the add-on is updated, press Send on Pending changes to try again. |
