@@ -366,9 +366,6 @@ func TestTheVerdictMovesWithItsRecords(t *testing.T) {
 	s, m := boundServer(t, unlockedCharlotte)
 	at := time.Now().Add(-time.Hour)
 	s.nas.now = func() time.Time { return at }
-	if err := s.reobserve(); err != nil {
-		t.Fatal(err)
-	}
 	before := *health(t, s).CheckedAt
 
 	at = at.Add(time.Minute)
@@ -381,12 +378,7 @@ func TestTheVerdictMovesWithItsRecords(t *testing.T) {
 
 	at = at.Add(time.Minute)
 	h := storedHolds(t, s)[0]
-	if err := s.mutate(caller{operation: "test"}, "store.unhold", func() error {
-		if err := s.store.DeleteHold(h); err != nil {
-			return err
-		}
-		return s.reobserve()
-	}); err != nil {
+	if err := s.changeHolds(caller{operation: "test"}, func([]Hold) (_, del []Hold) { return nil, []Hold{h} }); err != nil {
 		t.Fatal(err)
 	}
 	if deleted := health(t, s); deleted.State != "unchanged" || !deleted.CheckedAt.After(*stored.CheckedAt) {
@@ -420,7 +412,7 @@ func TestASubjectHasOneRecordPerFunction(t *testing.T) {
 	s, _ := applyServer(t, `[]`)
 	put := func(h Hold) {
 		t.Helper()
-		if err := s.store.PutHold(h); err != nil {
+		if _, err := s.store.UpdateHolds(func(holds []Hold) (put, del []Hold) { return replacing(holds, h) }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -465,12 +457,7 @@ func putHold(t *testing.T, s *server, h Hold) {
 		h.Diff = "asked locked: true, read locked: false"
 	}
 	h.Version = s.nas.Version()
-	if err := s.mutate(caller{operation: "test"}, "store.hold", func() error {
-		if err := s.store.PutHold(h); err != nil {
-			return err
-		}
-		return s.reobserve()
-	}); err != nil {
+	if err := s.changeHolds(caller{operation: "test"}, func(holds []Hold) (put, del []Hold) { return replacing(holds, h) }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -530,7 +517,7 @@ func TestATrialThatMismatchesTwiceStopsAgainWithItsReason(t *testing.T) {
 		t.Fatalf("want blocked, got %d %s", rr.Code, rr.Body.String())
 	}
 	holds := storedHolds(t, s)
-	if len(holds) != 1 || holds[0].Diff != "asked locked: true, read locked: false" || holds[0].CallID != "rowA" || holds[0].Trial != nil || holds[0].SeenAt.Before(first.SeenAt) {
+	if len(holds) != 1 || holds[0].Diff != "asked locked: true, read locked: false" || holds[0].CallID != "rowA" || holds[0].Trial != nil || !holds[0].SeenAt.After(first.SeenAt) {
 		t.Fatalf("want the record rewritten from the trial, got %+v", holds)
 	}
 }
@@ -656,5 +643,124 @@ func TestAnArmedSubjectIsBlockedAgainAfterAnotherApply(t *testing.T) {
 	}
 	if got := plan(); !strings.Contains(got, `"effect":"blocked"`) {
 		t.Fatalf("want it planned as blocked again, got %s", got)
+	}
+}
+
+// Health reads the records and the verdict they made as one snapshot: a
+// record stored and not yet observed is not shown beside an unchanged verdict
+// (§12.2, health.json VersionFunction).
+func TestHealthShowsTheRecordsItsVerdictWasCheckedWith(t *testing.T) {
+	s, _ := boundServer(t, unlockedCharlotte)
+	h := Hold{Function: "user.update", Subject: "sub-1", Diff: "asked locked: true, read locked: false", SeenAt: time.Now().UTC()}
+	if _, err := s.store.UpdateHolds(func([]Hold) (put, _ []Hold) { return []Hold{h}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if f := function(t, health(t, s), "user.update"); f.Verdict == "unchanged" && len(f.Observed) > 0 {
+		t.Fatalf("a function with its own record answered unchanged: %+v", f)
+	}
+	if _, err := s.store.UpdateHolds(func([]Hold) (_, del []Hold) { return nil, []Hold{h} }); err != nil {
+		t.Fatal(err)
+	}
+	putHold(t, s, h)
+	if f := function(t, health(t, s), "user.update"); f.Verdict != "changed" || len(f.Observed) != 1 {
+		t.Fatalf("want the observed record and its verdict together, got %+v", f)
+	}
+}
+
+// A rewrite's seen_at is strictly later than the record it rewrites, even on
+// a clock that has not moved (§12.5).
+func TestARewrittenRecordIsSeenStrictlyLater(t *testing.T) {
+	s, m := boundServer(t, unlockedCharlotte)
+	at := time.Date(2026, 12, 28, 9, 30, 0, 123456789, time.UTC)
+	s.store.now = func() time.Time { return at }
+	putHold(t, s, Hold{Function: "user.update", Subject: "sub-1", SeenAt: at})
+	armed(t, s, "sub-1", "rowA")
+	m.divergeOn = map[string]any{"locked": false}
+	postApply(t, s, strings.Replace(switchOff, "c1", "rowA", 1))
+	if holds := storedHolds(t, s); len(holds) != 1 || !holds[0].SeenAt.After(at) {
+		t.Fatalf("want seen_at after %v, got %+v", at, holds)
+	}
+}
+
+// A change to the records is decided from them as they stand in its own
+// transaction: a trial armed between the first read and the write is not
+// disarmed by a spend that matched the trial it replaced.
+func TestAChangeToTheRecordsReadsThemInItsOwnTransaction(t *testing.T) {
+	s, _ := heldServer(t, unlockedCharlotte)
+	armed(t, s, "sub-1", "rowA")
+	raced := false
+	s.spendTrials(caller{operation: "apply", subject: "sub-1"}, func(tr Trial) bool {
+		if !raced {
+			raced = true
+			armed(t, s, "sub-1", "rowB")
+		}
+		return tr.CallID == "rowA"
+	})
+	if holds := storedHolds(t, s); len(holds) != 1 || holds[0].Trial == nil || holds[0].Trial.CallID != "rowB" {
+		t.Fatalf("want rowB's trial kept, got %+v", holds)
+	}
+}
+
+// A narrowed record's trial that mismatches twice again answers as the
+// record says: for that account only.
+func TestANarrowedTrialStopsAgainForThatAccountOnly(t *testing.T) {
+	s, m := boundServer(t, unlockedCharlotte)
+	putHold(t, s, Hold{Function: "user.update", Subject: "sub-1", Narrowed: true})
+	armed(t, s, "sub-1", "rowA")
+	m.divergeOn = map[string]any{"locked": false}
+	out := decodeOutcome(t, postApply(t, s, strings.Replace(switchOff, "c1", "rowA", 1)))
+	if out.Effect != EffectBlocked || !strings.Contains(out.Consequence, "user.update for charlotte only") {
+		t.Fatalf("want blocked for charlotte only, got %+v", out)
+	}
+	if holds := storedHolds(t, s); len(holds) != 1 || !holds[0].Narrowed {
+		t.Fatalf("want the record still narrowed, got %+v", holds)
+	}
+}
+
+// Records that cannot be read stop a write as the store's failure, not the
+// NAS's, and the log says it was not sent.
+func TestAWriteWhoseRecordsCannotBeReadIsAStoreFailure(t *testing.T) {
+	s, m := boundServer(t, unlockedCharlotte)
+	corrupt(t, s, bucketHolds, "user.update")
+	rr := postOperation(t, s, "password.set", `{"call_id":"p1","subject":"sub-1","params":{"password":"`+theSecret+`"}}`)
+	if rr.Code != http.StatusInternalServerError || problemCode(t, rr) != CodeStoreUnreadable || len(m.updates) != 0 {
+		t.Fatalf("want 500 STORE_UNREADABLE and nothing sent, got %d %s", rr.Code, rr.Body.String())
+	}
+	for _, r := range records(t, s) {
+		if r.Write == "user.update" && r.Outcome != outcomeIntent && r.Outcome != outcomeNotSent {
+			t.Fatalf("want the write logged not_sent, got %+v", r)
+		}
+	}
+}
+
+// A create needs user.update for its second try: while user.update's own
+// record stands, a create answers held, naming it, and sends nothing.
+func TestACreateWaitsOnUserUpdatesOwnRecord(t *testing.T) {
+	s, m := heldServer(t, unlockedCharlotte)
+	rr := postApply(t, s, `{"call_id":"c9","subject":"sub-9","email":"becky@example.org","desired":{"enabled":true}}`)
+	versionUnsupportedNamingVerdict(t, rr, "user.update", "changed")
+	if m.groupCreates != 0 || len(m.creates) != 0 {
+		t.Fatalf("want nothing sent, got %d group creates, %d creates", m.groupCreates, len(m.creates))
+	}
+}
+
+// A narrowed record, armed, stops only its own account: another account's
+// removal goes out.
+func TestAnotherAccountsRemovalGoesOutWhileANarrowedRecordIsArmed(t *testing.T) {
+	s, m := boundServer(t, twoAccounts, charlotteAndBecky...)
+	putHold(t, s, Hold{Function: "user.update", Subject: "sub-1", Narrowed: true})
+	armed(t, s, "sub-1", "rowA")
+	if rr := applyAs(t, s, "b1", "sub-2", "becky@example.org", `{"enabled":false}`); rr.Code != http.StatusOK || len(m.updates) != 1 {
+		t.Fatalf("want becky's removal sent, got %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+// A live health answer with a record holds to health.json, the record listed
+// on its function.
+func TestALiveHealthWithARecordHoldsToTheSchema(t *testing.T) {
+	s, _ := heldServer(t, unlockedCharlotte)
+	f := function(t, health(t, s), "user.update") // health asserts health.json
+	if len(f.Observed) != 1 || f.Observed[0].SeenAt.IsZero() {
+		t.Fatalf("want one record with its seen_at, got %+v", f)
 	}
 }

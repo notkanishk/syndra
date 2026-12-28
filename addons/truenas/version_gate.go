@@ -89,10 +89,8 @@ func (s *server) gate(ctx context.Context, who caller, current *Subject, desired
 			judged[f] = true
 		case v.State == compat.Unread:
 			return ctx, s.nas.ready(ctx, f)
-		case v.State == compat.Missing:
-			held.functions, held.stopped = append(held.functions, f), false
 		default:
-			held.functions, held.verdict, held.stopped = append(held.functions, f), compat.Changed, held.stopped && v.Observed
+			held.add(f, v)
 		}
 	}
 	if len(held.functions) > 0 {
@@ -133,6 +131,16 @@ type versionHeld struct {
 	stopped   bool
 }
 
+// add holds f, as v judged it: the verdict stays missing only while every
+// function is, and stopped only while every one is stopped for misbehaviour.
+func (h *versionHeld) add(f string, v compat.Verdict) {
+	h.functions = append(h.functions, f)
+	if v.State != compat.Missing {
+		h.verdict = compat.Changed
+	}
+	h.stopped = h.stopped && v.Observed
+}
+
 func (h *versionHeld) Error() string {
 	if h.stopped {
 		return "Syndra's add-on stopped " + strings.Join(h.functions, ", ") + " after " + productName +
@@ -144,12 +152,12 @@ func (h *versionHeld) Error() string {
 
 // notSent is the hold in words, with what it kept from being sent:
 // "TrueNAS 25.10.7 changed user.create, which this add-on needs, so " + what + ".",
-// or "no longer offers" for a missing one. Error is the 503
+// or "does not offer" for a missing one. Error is the 503
 // TARGET_VERSION_UNSUPPORTED detail, as the contract's fixture has it.
 func (h *versionHeld) notSent(what string) string {
 	how := " changed "
 	if h.verdict == compat.Missing {
-		how = " no longer offers "
+		how = " does not offer "
 	}
 	return "TrueNAS " + strings.TrimPrefix(h.version, "TrueNAS-") + how + strings.Join(h.functions, ", ") +
 		", which this add-on needs, so " + what + "."

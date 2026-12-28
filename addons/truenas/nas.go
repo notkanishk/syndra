@@ -232,8 +232,11 @@ type NAS struct {
 	// methods is the method list report was checked from, nil while unread,
 	// and observed the functions' own records of misbehaviour (held.go):
 	// report is Check of the two, re-run whenever observed changes (observe).
+	// holds is every record as observed last took them, so health reads the
+	// records and the verdict they made under one lock (versionCheck).
 	methods  map[string]json.RawMessage
 	observed []compat.Observed
+	holds    []Hold
 	// onVersion runs once a probe has read the version and before it checks
 	// the methods: a connect on another version deletes the records
 	// (design-version-check §12.4). Nil: nothing to settle.
@@ -600,12 +603,25 @@ func (n *NAS) checkMethods() map[string]json.RawMessage {
 	return methods
 }
 
-// observe re-runs the check with the functions' own records as they now stand
-// (design-version-check §12.2), and moves checked_at: the report changed,
-// though no schema was read. While unread, the next probe takes them.
-func (n *NAS) observe(observed []compat.Observed) {
+// observe takes the records as they now stand (held.go). When the functions'
+// own records changed, it re-runs the check with them (design-version-check
+// §12.2) and moves checked_at: the report changed, though no schema was read.
+// While unread, the next probe takes them. A record for one account changes
+// no verdict.
+func (n *NAS) observe(holds []Hold) {
+	var observed []compat.Observed
+	for _, h := range holds {
+		if !h.Narrowed {
+			observed = append(observed, compat.Observed{Method: h.Function,
+				Detail: productName + " accepted a change twice and didn't make it: " + h.Diff + "."})
+		}
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.holds = holds
+	if slices.Equal(observed, n.observed) {
+		return
+	}
 	n.observed = observed
 	if n.methods != nil {
 		n.report, n.checkedAt = compat.Check(baselines, deps, n.methods, observed), n.now()

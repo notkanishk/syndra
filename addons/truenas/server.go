@@ -170,11 +170,8 @@ func (s *server) availability(operationID string) (bool, string) {
 func (s *server) unavailable(operationID string) *versionHeld {
 	held := &versionHeld{version: s.nas.Version(), verdict: compat.Missing, stopped: true}
 	for _, method := range methodsFor(operationID) {
-		switch v := s.nas.verdict(method); {
-		case v.State == compat.Missing:
-			held.functions, held.stopped = append(held.functions, method), false
-		case v.State == compat.Changed && !readOperation(operationID):
-			held.functions, held.verdict, held.stopped = append(held.functions, method), compat.Changed, held.stopped && v.Observed
+		if v := s.nas.verdict(method); v.State == compat.Missing || v.State == compat.Changed && !readOperation(operationID) {
+			held.add(method, v)
 		}
 	}
 	if len(held.functions) == 0 {
@@ -267,8 +264,11 @@ type ObservedRecord struct {
 // changes nothing anyone does.
 func (s *server) versionCheck() VersionCheck {
 	n := s.nas
+	// The report and the records it was checked with, one snapshot: the
+	// records of functions seen misbehaving (held.go), listed on their
+	// function.
 	n.mu.Lock()
-	report, at, version := n.report, n.checkedAt.UTC(), n.version
+	report, at, version, holds := n.report, n.checkedAt.UTC(), n.version, n.holds
 	n.mu.Unlock()
 	v := VersionCheck{State: "unread", Version: version, Functions: []VersionFunction{},
 		Note: "The add-on hasn't finished checking TrueNAS yet, and checks again by itself."}
@@ -276,12 +276,6 @@ func (s *server) versionCheck() VersionCheck {
 		return v
 	}
 	v.State, v.Note, v.CheckedAt = "unchanged", "", &at
-	// The records of functions seen misbehaving (held.go), listed on their
-	// function. Unreadable: none listed, and the verdict still holds them.
-	holds, err := s.store.Holds()
-	if err != nil {
-		logStoreFailure("stopped functions", "health", err)
-	}
 	var off []string
 	for _, name := range slices.Sorted(maps.Keys(report)) {
 		f := VersionFunction{Name: name, Effect: "write", Verdict: string(report[name].State), Detail: report[name].Detail,

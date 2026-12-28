@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -643,51 +642,55 @@ func (h Hold) key() []byte {
 func (s *Store) Holds() ([]Hold, error) {
 	var out []Hold
 	err := s.db.View(func(tx *bolt.Tx) error {
-		return tx.Bucket(bucketHolds).ForEach(func(k, v []byte) error {
-			var h Hold
-			if err := json.Unmarshal(v, &h); err != nil {
-				return unreadable(fmt.Errorf("the record %q does not decode: %w", k, err))
-			}
-			out = append(out, h)
-			return nil
-		})
+		var err error
+		out, err = holdsIn(tx.Bucket(bucketHolds))
+		return err
 	})
 	return out, err
 }
 
-// PutHold stores h and, in the same transaction, deletes every other record
-// of its function for its subject: a subject has at most one record per
-// function (design-version-check §12.3).
-func (s *Store) PutHold(h Hold) error {
-	raw, err := json.Marshal(h)
-	if err != nil {
-		return err
-	}
-	return s.db.Update(func(tx *bolt.Tx) error {
+func holdsIn(b *bolt.Bucket) ([]Hold, error) {
+	var out []Hold
+	err := b.ForEach(func(k, v []byte) error {
+		var h Hold
+		if err := json.Unmarshal(v, &h); err != nil {
+			return unreadable(fmt.Errorf("the record %q does not decode: %w", k, err))
+		}
+		out = append(out, h)
+		return nil
+	})
+	return out, err
+}
+
+// UpdateHolds is every change to the records, in one transaction: change
+// reads them as they stand and names the records to delete, then to store,
+// so no other change lands between its read and its write. It answers the
+// records as they then stand.
+func (s *Store) UpdateHolds(change func([]Hold) (put, del []Hold)) ([]Hold, error) {
+	var out []Hold
+	err := s.db.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket(bucketHolds)
-		var others [][]byte
-		if err := b.ForEach(func(k, v []byte) error {
-			var o Hold
-			if err := json.Unmarshal(v, &o); err != nil {
-				return unreadable(fmt.Errorf("the record %q does not decode: %w", k, err))
-			}
-			if o.Function == h.Function && o.Subject == h.Subject && !bytes.Equal(k, h.key()) {
-				others = append(others, k)
-			}
-			return nil
-		}); err != nil {
+		holds, err := holdsIn(b)
+		if err != nil {
 			return err
 		}
-		for _, k := range others {
-			if err := b.Delete(k); err != nil {
+		put, del := change(holds)
+		for _, h := range del {
+			if err := b.Delete(h.key()); err != nil {
 				return err
 			}
 		}
-		return b.Put(h.key(), raw)
+		for _, h := range put {
+			raw, err := json.Marshal(h)
+			if err != nil {
+				return err
+			}
+			if err := b.Put(h.key(), raw); err != nil {
+				return err
+			}
+		}
+		out, err = holdsIn(b)
+		return err
 	})
-}
-
-// DeleteHold deletes h's record.
-func (s *Store) DeleteHold(h Hold) error {
-	return s.db.Update(func(tx *bolt.Tx) error { return tx.Bucket(bucketHolds).Delete(h.key()) })
+	return out, err
 }

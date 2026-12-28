@@ -64,7 +64,7 @@ func TestALimitNotSetSaysWhy(t *testing.T) {
 		{"refused", fmt.Errorf("set the home folder limit: %w", ErrTargetRefused),
 			"Home folder limit not set: TrueNAS refused it. The account change above was made. Check the home folders' dataset on TrueNAS, then apply again."},
 		{"held, missing", fmt.Errorf("set the home folder limit: %w", &versionHeld{version: "TrueNAS-25.10.7", functions: []string{"pool.dataset.set_quota"}, verdict: compat.Missing}),
-			"Home folder limit not set: TrueNAS 25.10.7 no longer offers pool.dataset.set_quota, which this add-on needs, so the limit was not sent. The account change above was made. Update the add-on; the next apply after that sets the limit."},
+			"Home folder limit not set: TrueNAS 25.10.7 does not offer pool.dataset.set_quota, which this add-on needs, so the limit was not sent. The account change above was made. Update the add-on; the next apply after that sets the limit."},
 		{"not logged", fmt.Errorf("set the home folder limit: %w", errNotLogged),
 			"Home folder limit not set: the add-on could not write it to its mutation log, so it was not sent. The account change above was made. Check the add-on's log volume, then apply again."},
 		{"rate limited", fmt.Errorf("set the home folder limit: %w", ErrRateLimited),
@@ -146,14 +146,14 @@ func TestAnAdoptedGroupThisCreateMayHaveMadeIsActedOn(t *testing.T) {
 
 // A call the version check holds before any write says so in one wording, the
 // contract's own: writeUnsupported's 503 detail is the fixture's, and a
-// missing function reads "no longer offers".
+// missing function reads "does not offer".
 func TestAHeldCallBeforeAnyWriteSaysItInTheContractsWords(t *testing.T) {
 	for _, tc := range []struct {
 		verdict compat.State
 		want    string
 	}{
 		{compat.Changed, v2JSON(t, "fixtures", "error_target_version_unsupported.json")["detail"].(string)},
-		{compat.Missing, "TrueNAS 26.04.0 no longer offers user.update, which this add-on needs, so nothing was sent. Update the add-on."},
+		{compat.Missing, "TrueNAS 26.04.0 does not offer user.update, which this add-on needs, so nothing was sent. Update the add-on."},
 	} {
 		rr := httptest.NewRecorder()
 		writeUnsupported(rr, &versionHeld{version: "TrueNAS-26.04.0", functions: []string{"user.update"}, verdict: tc.verdict}, true)

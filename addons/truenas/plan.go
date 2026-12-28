@@ -271,7 +271,7 @@ func (s *server) planOne(ctx context.Context, req PlanSubject, ix accountIndex, 
 
 	// A subject a record names plans as blocked, unless Try again armed it
 	// (design-version-check §12.2, §12.4).
-	if out, stop, err := s.stopped(req.Subject, func(h Hold) bool { return h.Trial != nil && h.Trial.Subject == req.Subject }, current); err != nil {
+	if out, stop, err := s.heldSubject(req.Subject, func(h Hold) bool { return h.Trial != nil && h.Trial.Subject == req.Subject }, current); err != nil {
 		return ApplyOutcome{}, unreadable(err)
 	} else if stop {
 		out.Fingerprint = fingerprint

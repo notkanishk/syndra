@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -34,13 +35,7 @@ func closed(w map[string]any) map[string]any {
 func differs(want map[string]any, a *Subject) string {
 	read := map[string]any{"locked": !a.Enabled, "smb": a.SMBEnabled, "password_disabled": !a.PasswordSet}
 	var out []string
-	for _, k := range slices.Sorted(func(yield func(string) bool) {
-		for k := range want {
-			if !yield(k) {
-				return
-			}
-		}
-	}) {
+	for _, k := range slices.Sorted(maps.Keys(want)) {
 		if want[k] != read[k] {
 			out = append(out, fmt.Sprintf("asked %s: %v, read %s: %v", k, want[k], k, read[k]))
 		}
@@ -49,12 +44,14 @@ func differs(want map[string]any, a *Subject) string {
 }
 
 // confirmed is what confirm found: the account as last read (nil when the
-// second try or its read-back never came), whether a second try was sent, and
-// the difference still left after it.
+// second try or its read-back never came), whether a second try was sent, the
+// difference still left after it, and the record that difference made
+// (settle), nil when none.
 type confirmed struct {
 	account *Subject
 	second  bool
 	left    string
+	held    *Hold
 }
 
 // confirm holds read, the account as the write's own read-back found it, to
@@ -67,7 +64,7 @@ type confirmed struct {
 // function; what was found settles the records (settle).
 func (s *server) confirm(ctx context.Context, who caller, write string, want map[string]any, read *Subject) confirmed {
 	sure := s.tryAgain(ctx, who, want, read)
-	s.settle(who, write, want, sure)
+	sure.held = s.settle(who, write, want, sure)
 	return sure
 }
 
@@ -90,7 +87,7 @@ const tookSecond = productName + " didn't make this change the first time. It to
 
 // notConfirmed is the outcome when the second try, or its read-back, never
 // came: applied, unverified, nothing held.
-func notConfirmed(subject, changed, username string, accountID string, standing *Standing) ApplyOutcome {
+func notConfirmed(subject, changed, username, accountID string, standing *Standing) ApplyOutcome {
 	return ApplyOutcome{
 		Subject: subject, Effect: EffectApplied, Unverified: true,
 		Detail: strings.TrimSpace(changed + " " + productName + " accepted this change and didn't show it, and Syndra couldn't check it " +
@@ -100,22 +97,21 @@ func notConfirmed(subject, changed, username string, accountID string, standing 
 	}
 }
 
-// heldOutcome is a subject a hold stops: blocked, with what was asked and
-// read, what the account holds and the next step. account may be nil (not
-// read). narrowed is a hold for this account only.
-func heldOutcome(subject, function, diff string, narrowed bool, account *Subject) ApplyOutcome {
+// heldOutcome is a subject h stops: blocked, with what was asked and read,
+// what the account holds and the next step. account may be nil (not read).
+func heldOutcome(subject string, h Hold, account *Subject) ApplyOutcome {
 	only := ""
 	holding := ""
 	out := ApplyOutcome{Subject: subject, Effect: EffectBlocked}
 	if account != nil {
 		holding = describeHolding(*account) + " "
 		out.Username, out.AccountID, out.Fingerprint = account.Username, accountID(account.UID), fingerprintSubject(account)
-		if narrowed {
+		if h.Narrowed {
 			only = " for " + account.Username + " only"
 		}
 	}
-	out.Detail = productName + " accepted this change twice and didn't make it: " + diff + "."
-	out.Consequence = holding + "Syndra has stopped using " + function + only + " so it can't repeat this. Check the account in " +
+	out.Detail = productName + " accepted this change twice and didn't make it: " + h.Diff + "."
+	out.Consequence = holding + "Syndra has stopped using " + h.Function + only + " so it can't repeat this. Check the account in " +
 		productName + ", then press Try again on the system's page."
 	return out
 }

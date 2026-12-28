@@ -23,71 +23,85 @@ import (
 // every connect from here on: at startup, before the first probe.
 func (s *server) startHolds() error {
 	s.nas.onVersion = s.forgetOtherVersions
-	return s.reobserve()
-}
-
-// reobserve re-runs the version check with the functions' own records as they
-// stand. Called inside the mutate that changes a record, so no health answer
-// between the two shows the old verdict (§12.2).
-func (s *server) reobserve() error {
 	holds, err := s.store.Holds()
 	if err != nil {
 		return err
 	}
-	var observed []compat.Observed
-	for _, h := range holds {
-		if !h.Narrowed {
-			observed = append(observed, compat.Observed{Method: h.Function,
-				Detail: productName + " accepted a change twice and didn't make it: " + h.Diff + "."})
-		}
-	}
-	s.nas.observe(observed)
+	s.nas.observe(holds)
 	return nil
+}
+
+// changeHolds is every change to the records: change, which must only read
+// what it is given, decides it from the records as they stand. Nothing to
+// change, nothing is written or logged. Else it is made in one store
+// transaction (Store.UpdateHolds), inside a mutate, and the verdict re-run
+// with the records it leaves in the same mutate, so no health answer between
+// the two shows the old verdict (§12.2).
+func (s *server) changeHolds(who caller, change func([]Hold) (put, del []Hold)) error {
+	holds, err := s.store.Holds()
+	if err != nil {
+		return err
+	}
+	if put, del := change(holds); len(put)+len(del) == 0 {
+		return nil
+	}
+	return s.mutate(who, "store.holds", func() error {
+		holds, err := s.store.UpdateHolds(change)
+		if err != nil {
+			return err
+		}
+		s.nas.observe(holds)
+		return nil
+	})
 }
 
 // forgetOtherVersions deletes the records seen on another TrueNAS version: a
 // new version is new evidence either way (§12.4).
 func (s *server) forgetOtherVersions(version string) {
-	holds, err := s.store.Holds()
-	if err != nil {
-		log.Printf("[STORE] could not read the stopped functions on connect: %v", err)
-		return
-	}
-	for _, h := range holds {
-		if h.Version == version {
-			continue
+	if err := s.changeHolds(caller{operation: "connect"}, func(holds []Hold) (_, del []Hold) {
+		for _, h := range holds {
+			if h.Version != version {
+				del = append(del, h)
+			}
 		}
-		if err := s.mutate(caller{operation: "connect", subject: h.Subject}, "store.unhold", func() error {
-			return s.store.DeleteHold(h)
-		}); err != nil {
-			log.Printf("[STORE] could not forget %s's record from %s: %v", h.Function, h.Version, err)
-		}
-	}
-	if err := s.reobserve(); err != nil {
-		log.Printf("[STORE] could not read the stopped functions on connect: %v", err)
+		return nil, del
+	}); err != nil {
+		log.Printf("[STORE] could not forget the stopped functions from other versions on connect: %v", err)
 	}
 }
 
-// naming is the record of function that names subject: at most one (§12.3).
-func naming(holds []Hold, function, subject string) (Hold, bool) {
-	i := slices.IndexFunc(holds, func(h Hold) bool { return h.Function == function && h.Subject == subject })
-	if i < 0 {
-		return Hold{}, false
+// recordFor is the record that stops a write through function for subject:
+// that account's own, else the function's. A subject has at most one record
+// per function (§12.3).
+func recordFor(holds []Hold, function, subject string) (Hold, bool) {
+	own, fn := -1, -1
+	for i, h := range holds {
+		switch {
+		case h.Function != function:
+		case h.Narrowed && h.Subject == subject:
+			own = i
+		case !h.Narrowed:
+			fn = i
+		}
 	}
-	return holds[i], true
+	switch {
+	case own >= 0:
+		return holds[own], true
+	case fn >= 0:
+		return holds[fn], true
+	}
+	return Hold{}, false
 }
 
-// stopping is the record that stops a write through function for subject:
-// that account's own, else the function's.
-func stopping(holds []Hold, function, subject string) (Hold, bool) {
-	if h, ok := naming(holds, function, subject); ok && h.Narrowed {
-		return h, true
+// replacing stores h and deletes every other record of its function for its
+// subject: a subject has at most one record per function (§12.3).
+func replacing(holds []Hold, h Hold) (put, del []Hold) {
+	for _, o := range holds {
+		if o.Function == h.Function && o.Subject == h.Subject && string(o.key()) != string(h.key()) {
+			del = append(del, o)
+		}
 	}
-	i := slices.IndexFunc(holds, func(h Hold) bool { return h.Function == function && !h.Narrowed })
-	if i < 0 {
-		return Hold{}, false
-	}
-	return holds[i], true
+	return []Hold{h}, del
 }
 
 // admits is whether h's armed trial lets c's write through: an apply, and the
@@ -103,7 +117,7 @@ func (s *server) trialAdmits(c caller, function string) bool {
 	if err != nil {
 		return false
 	}
-	h, ok := stopping(holds, function, c.subject)
+	h, ok := recordFor(holds, function, c.subject)
 	return ok && admits(h, c)
 }
 
@@ -118,13 +132,14 @@ func admitted(ctx context.Context, method string) bool {
 
 // admit is the hold on one NAS write, inside its mutate, before it is sent: a
 // write through a function a record stops goes out only as the armed trial.
-// Anything else is not sent, and the log says so (not_sent).
+// Anything else is not sent, and the log says so (not_sent). Records that
+// cannot be read stop it too, answered as the store's failure.
 func (s *server) admit(ctx context.Context, c caller, method string) (context.Context, error) {
 	holds, err := s.store.Holds()
 	if err != nil {
-		return ctx, fmt.Errorf("%w: %w", ErrNotSent, err)
+		return ctx, fmt.Errorf("%w: %w", ErrNotSent, unreadable(err))
 	}
-	h, ok := stopping(holds, method, c.subject)
+	h, ok := recordFor(holds, method, c.subject)
 	switch {
 	case !ok:
 		return ctx, nil
@@ -134,102 +149,103 @@ func (s *server) admit(ctx context.Context, c caller, method string) (context.Co
 	return ctx, &versionHeld{version: s.nas.Version(), functions: []string{method}, verdict: compat.Changed, stopped: true}
 }
 
-// stopped is a plan or apply for subject that a record naming it stops:
+// heldSubject is a plan or apply for subject that a record naming it stops:
 // blocked, in the words the second mismatch answered (heldOutcome), unless the
 // record is armed for it (§12.4).
-func (s *server) stopped(subject string, armed func(Hold) bool, account *Subject) (ApplyOutcome, bool, error) {
+func (s *server) heldSubject(subject string, armed func(Hold) bool, account *Subject) (ApplyOutcome, bool, error) {
 	holds, err := s.store.Holds()
 	if err != nil {
 		return ApplyOutcome{}, false, err
 	}
 	for _, h := range holds {
 		if h.Subject == subject && !armed(h) {
-			return heldOutcome(subject, h.Function, h.Diff, h.Narrowed, account), true, nil
+			return heldOutcome(subject, h, account), true, nil
 		}
 	}
 	return ApplyOutcome{}, false, nil
 }
 
-// settle is what an apply's closed-field read-back does to the records
+// settled is what an apply's closed-field read-back does to the records
 // (§12.1, §12.4): write is the first write's function, want its closed
-// fields, sure what confirm found. A second mismatch stores a record (after a
-// create, narrowed to the account), or rewrites the armed trial's; a trial
-// that took deletes its record, or narrows a function's record to its own
-// account. Every change re-runs the verdict in the same mutate.
-func (s *server) settle(who caller, write string, want map[string]any, sure confirmed) {
-	holds, err := s.store.Holds()
-	if err != nil {
-		logStoreFailure("stopped functions", who.subject, err)
-		return
-	}
+// fields, sure what confirm found, seen when. A second mismatch stores a
+// record (after a create, narrowed to the account), or rewrites the armed
+// trial's; a trial that took deletes its record, or narrows a function's
+// record to its own account. held is the record the mismatch stored.
+func settled(holds []Hold, who caller, version, write string, want map[string]any, sure confirmed, seen time.Time) (put, del []Hold, held *Hold) {
 	trial := slices.IndexFunc(holds, func(h Hold) bool { return h.Trial != nil && h.Trial.CallID == who.callID })
-	seen := s.store.now().UTC().Truncate(time.Second)
-	var put, del *Hold
 	switch {
 	case sure.account == nil:
-		return
+		return nil, nil, nil
 	case sure.left != "" && trial >= 0:
 		h := holds[trial]
+		// seen_at strictly later than the record's own, so a Try again
+		// that named the old one finds it moved (§12.5).
+		if !seen.After(h.SeenAt) {
+			seen = h.SeenAt.Add(time.Nanosecond)
+		}
 		h.Subject, h.Diff, h.CallID, h.SeenAt, h.Trial = who.subject, sure.left, who.callID, seen, nil
-		put = &h
+		put, del = replacing(holds, h)
+		return put, del, &h
 	case sure.left != "":
-		put = &Hold{Function: "user.update", Subject: who.subject, Narrowed: write == "user.create",
-			Version: s.nas.Version(), Diff: sure.left, CallID: who.callID, SeenAt: seen}
+		h := Hold{Function: "user.update", Subject: who.subject, Narrowed: write == "user.create",
+			Version: version, Diff: sure.left, CallID: who.callID, SeenAt: seen}
+		put, del = replacing(holds, h)
+		return put, del, &h
 	case trial < 0 || len(want) == 0:
-		return
-	default:
-		// It took. Tested only when the write that took went through the
-		// record's function: the second try is always user.update.
-		h := holds[trial]
-		if sure.second {
-			write = "user.update"
-		}
-		switch {
-		case write != h.Function:
-			return
-		case h.Subject == who.subject:
-			del = &h
-		case !h.Narrowed:
-			h.Narrowed, h.Trial = true, nil
-			put = &h
-		default:
-			return
-		}
+		return nil, nil, nil
 	}
-	name := "store.hold"
-	if del != nil {
-		name = "store.unhold"
+	// It took. Tested only when the write that took went through the
+	// record's function: the second try is always user.update.
+	h := holds[trial]
+	if sure.second {
+		write = "user.update"
 	}
-	if err := s.mutate(who, name, func() error {
-		if del != nil {
-			if err := s.store.DeleteHold(*del); err != nil {
-				return err
-			}
-		} else if err := s.store.PutHold(*put); err != nil {
-			return err
-		}
-		return s.reobserve()
-	}); err != nil {
+	switch {
+	case write != h.Function:
+		return nil, nil, nil
+	case h.Subject == who.subject:
+		return nil, []Hold{h}, nil
+	case !h.Narrowed:
+		h.Narrowed, h.Trial = true, nil
+		put, del = replacing(holds, h)
+		return put, del, nil
+	}
+	return nil, nil, nil
+}
+
+// settle makes settled's change and answers the record a second mismatch
+// made, nil when it made none. A store that fails is logged, and the record
+// is still answered (from no records, if none could be read): the apply says
+// what TrueNAS did.
+func (s *server) settle(who caller, write string, want map[string]any, sure confirmed) *Hold {
+	var held *Hold
+	seen, version := s.store.now().UTC(), s.nas.Version()
+	decide := func(holds []Hold) (put, del []Hold) {
+		put, del, held = settled(holds, who, version, write, want, sure, seen)
+		return put, del
+	}
+	if err := s.changeHolds(who, decide); err != nil {
 		logStoreFailure("stopped function", who.subject, err)
+		if held == nil {
+			decide(nil)
+		}
 	}
+	return held
 }
 
 // spendTrials disarms every trial spent matches. Arming and spending change
-// no verdict, so the check is not re-run.
+// no verdict.
 func (s *server) spendTrials(who caller, spent func(Trial) bool) {
-	holds, err := s.store.Holds()
-	if err != nil {
-		logStoreFailure("stopped functions", who.subject, err)
-		return
-	}
-	for _, h := range holds {
-		if h.Trial == nil || !spent(*h.Trial) {
-			continue
+	if err := s.changeHolds(who, func(holds []Hold) (put, _ []Hold) {
+		for _, h := range holds {
+			if h.Trial != nil && spent(*h.Trial) {
+				h.Trial = nil
+				put = append(put, h)
+			}
 		}
-		h.Trial = nil
-		if err := s.mutate(who, "store.hold", func() error { return s.store.PutHold(h) }); err != nil {
-			logStoreFailure("stopped function", who.subject, err)
-		}
+		return put, nil
+	}); err != nil {
+		logStoreFailure("stopped function", who.subject, err)
 	}
 }
 
@@ -245,19 +261,24 @@ func (s *server) retryFunction(req OperationRequest) (OperationResult, int, erro
 	if strings.TrimSpace(function) == "" || strings.TrimSpace(callID) == "" {
 		return OperationResult{}, http.StatusBadRequest, errors.New("function.retry needs a function and a trial_call_id")
 	}
-	holds, err := s.store.Holds()
-	if err != nil {
-		return OperationResult{}, http.StatusInternalServerError, err
-	}
-	h, ok := stopping(holds, function, req.Subject)
 	// A function whose shape changed is never tried: the add-on does not know
 	// the new shape.
-	if v := s.nas.verdict(function); !ok || (v.State != compat.Unchanged && v.State != compat.Unread && !v.Observed) {
+	if v := s.nas.verdict(function); v.State != compat.Unchanged && v.State != compat.Unread && !v.Observed {
 		return OperationResult{}, http.StatusConflict, errors.New(retryRefused)
 	}
-	h.Trial = &Trial{CallID: callID, Subject: req.Subject}
-	if err := s.mutate(opCaller("function.retry", req), "store.hold", func() error { return s.store.PutHold(h) }); err != nil {
+	armed := false
+	if err := s.changeHolds(opCaller("function.retry", req), func(holds []Hold) (put, _ []Hold) {
+		h, ok := recordFor(holds, function, req.Subject)
+		if armed = ok; ok {
+			h.Trial = &Trial{CallID: callID, Subject: req.Subject}
+			put = []Hold{h}
+		}
+		return put, nil
+	}); err != nil {
 		return OperationResult{}, http.StatusInternalServerError, err
+	}
+	if !armed {
+		return OperationResult{}, http.StatusConflict, errors.New(retryRefused)
 	}
 	return OperationResult{Operation: "function.retry", Subject: req.Subject, Outcome: "succeeded",
 		Detail: "The add-on lets that one waiting change through to see if it works now."}, http.StatusOK, nil
