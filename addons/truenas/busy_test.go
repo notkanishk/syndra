@@ -238,18 +238,18 @@ func TestADialWithTooLittleTimeLeftIsNotTried(t *testing.T) {
 	n.dialWithin = time.Second
 	short, cancel := context.WithTimeout(t.Context(), n.dialWithin/2)
 	defer cancel()
-	if _, err := n.session(short); !errors.Is(err, ErrBusy) || !errors.Is(err, ErrNotSent) {
+	if _, _, err := n.session(short); !errors.Is(err, ErrBusy) || !errors.Is(err, ErrNotSent) {
 		t.Fatalf("a dial with too little time left answered %v; want busy, nothing sent", err)
 	}
 	if dials.Load() != 0 || n.failures != 0 || !n.lastTry.IsZero() {
 		t.Fatalf("not tried, yet dialled %d, counted %d failures, armed the floor %v", dials.Load(), n.failures, n.lastTry)
 	}
-	if _, err := n.session(t.Context()); err != nil || !n.lastTry.IsZero() {
+	if _, _, err := n.session(t.Context()); err != nil || !n.lastTry.IsZero() {
 		t.Fatalf("a dial that succeeded answered %v and armed the floor %v", err, n.lastTry)
 	}
 	n.client, fail = nil, atomic.Bool{}
 	fail.Store(true)
-	if _, err := n.session(t.Context()); errors.Is(err, ErrBusy) || n.lastTry.IsZero() || n.failures != 1 {
+	if _, _, err := n.session(t.Context()); errors.Is(err, ErrBusy) || n.lastTry.IsZero() || n.failures != 1 {
 		t.Fatalf("a dial that failed answered %v, armed the floor %v, counted %d", err, n.lastTry, n.failures)
 	}
 }
@@ -277,13 +277,13 @@ func TestAPingWithTooLittleTimeLeftIsNotAsked(t *testing.T) {
 	checked(n)
 	short, cancel := context.WithTimeout(t.Context(), n.pingWithin/2)
 	defer cancel()
-	if _, err := n.session(short); !errors.Is(err, ErrBusy) || !errors.Is(err, ErrNotSent) {
+	if _, _, err := n.session(short); !errors.Is(err, ErrBusy) || !errors.Is(err, ErrNotSent) {
 		t.Fatalf("a proof with too little time left answered %v; want busy, nothing sent", err)
 	}
 	if pings.Load() != 0 || n.client != c || !n.lastTry.IsZero() {
 		t.Fatalf("not asked, yet pinged %d times, kept the session %v, armed the floor %v", pings.Load(), n.client == c, n.lastTry)
 	}
-	if got, err := n.session(t.Context()); err != nil || got != c || pings.Load() != 1 {
+	if got, _, err := n.session(t.Context()); err != nil || got != c || pings.Load() != 1 {
 		t.Fatalf("with time to ask, the proof answered %v (pings %d)", err, pings.Load())
 	}
 }
@@ -334,7 +334,7 @@ func TestTheWaitForTheSessionEndsWithTheContext(t *testing.T) {
 	short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	began := time.Now()
-	if _, err := n.session(short); !errors.Is(err, ErrBusy) || !errors.Is(err, ErrNotSent) || time.Since(began) > time.Second {
+	if _, _, err := n.session(short); !errors.Is(err, ErrBusy) || !errors.Is(err, ErrNotSent) || time.Since(began) > time.Second {
 		t.Fatalf("the wait answered %v after %s; want busy at the 100 ms deadline", err, time.Since(began))
 	}
 }

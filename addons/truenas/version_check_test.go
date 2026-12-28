@@ -384,7 +384,7 @@ func TestAReportFromAReplacedConnectionIsNotKept(t *testing.T) {
 	upgraded := &fakeRPC{users: fixtureUsers, groups: fixtureGroups, methods: edited(t, "user.update", false)}
 	s.nas.dial = func() (rpc, error) { return upgraded, nil }
 	s.nas.drop()
-	if _, err := s.nas.session(t.Context()); err != nil { // reconnected, not probed
+	if _, _, err := s.nas.session(t.Context()); err != nil { // reconnected, not probed
 		t.Fatal(err)
 	}
 	write := func() error {
@@ -567,7 +567,7 @@ func (r *reconnectOnReply) Call(method string, timeout int64, params any) (json.
 	if method == r.method {
 		r.once.Do(func() {
 			r.n.drop()
-			if _, err := r.n.session(context.Background()); err != nil {
+			if _, _, err := r.n.session(context.Background()); err != nil {
 				panic(err)
 			}
 			r.n.mu.Lock()

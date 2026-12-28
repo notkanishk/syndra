@@ -326,3 +326,52 @@ func TestAPlanFromTheMirrorIsNotMarkedByTheFailedRead(t *testing.T) {
 		t.Errorf("%d, stale %+v; a plan from the mirror says why it is not current, not unchecked: %s", rr.Code, plan.Stale, rr.Body)
 	}
 }
+
+// The check's own reads are never marked (NAS.call's checksOwn): they are
+// answered while the report is unread, which marks every other read.
+func TestTheChecksOwnReadsAreNeverUnchecked(t *testing.T) {
+	s := testServer(t, &fakeRPC{users: fixtureUsers, groups: fixtureGroups})
+	s.nas.drop()
+	if _, _, err := s.nas.session(t.Context()); err != nil { // unread, not probed
+		t.Fatal(err)
+	}
+	ctx, cancel := s.nas.checkCtx()
+	defer cancel()
+	ctx = withUnchecked(ctx)
+	var v string
+	if err := s.nas.call(ctx, "system.version", []any{}, &v); err != nil {
+		t.Fatal(err)
+	}
+	if err := unchecked(ctx); err != nil {
+		t.Errorf("the check's own read on an unread session was marked: %v", err)
+	}
+}
+
+// A read is judged by the connection it went out on (session returns the
+// client and its count together): a reconnect while the read waits on the
+// old connection's check marks it, though the new connection is unchanged.
+func TestAReadOnAReplacedConnectionIsUnchecked(t *testing.T) {
+	old := &fakeRPC{users: fixtureUsers, groups: fixtureGroups}
+	r := heldService{old, checkServices[len(checkServices)-1], make(chan struct{}), make(chan struct{})}
+	s := testServer(t, old)
+	s.nas.dial = func() (rpc, error) { return r, nil }
+	s.nas.drop()
+	ctx := withUnchecked(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- s.nas.call(ctx, "user.query", []any{}, nil) }()
+	<-r.entered
+
+	s.nas.dial = func() (rpc, error) { return &fakeRPC{users: fixtureUsers, groups: fixtureGroups}, nil }
+	s.nas.drop()
+	if _, _, err := s.nas.session(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	checked(s.nas) // the new connection: every function unchanged
+	close(r.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := unchecked(ctx); err == nil {
+		t.Error("a read sent on the replaced connection was judged by the new connection's report")
+	}
+}
