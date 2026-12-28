@@ -105,10 +105,11 @@ func TestHealthGetAnswersInTimeWhenTheNASHangs(t *testing.T) {
 					return nil, errors.New("dial tcp: i/o timeout")
 				}
 				return silentRPC{new(atomic.Bool)}, nil // a new socket, as silent as the last
-			}, []string{"25.04"})
+			})
 			s.nas.dialWithin, s.nas.callWithin, s.nas.pingWithin = 100*time.Millisecond, time.Second, time.Second
 			if !tc.hangDial {
-				s.nas.client, s.nas.probed, s.nas.lastRead = silent, true, time.Now()
+				s.nas.client, s.nas.lastRead = silent, time.Now()
+				checked(s.nas)
 			}
 			bound := s.nas.dialWithin + s.nas.callWithin + s.nas.pingWithin + 500*time.Millisecond
 
@@ -141,19 +142,22 @@ func TestAWholeRequestStaysInsideItsBudget(t *testing.T) {
 	const budget = 2500 * time.Millisecond
 	for name, rig := range map[string]func(*NAS, chan struct{}){
 		"four calls on a busy NAS": func(n *NAS, _ chan struct{}) {
-			n.client, n.probed, n.lastRead = busyRPC{slow: "*"}, true, time.Now()
+			n.client, n.lastRead = busyRPC{slow: "*"}, time.Now()
+			checked(n)
 		},
 		"an idle proof, a dial and the calls": func(n *NAS, _ chan struct{}) {
 			// The cached session answers nothing, so its proof waits out
 			// the ping; the new one is alive and busy.
-			n.client, n.probed, n.lastRead = silentRPC{new(atomic.Bool)}, true, time.Now().Add(-2*idleProbeAfter)
+			n.client, n.lastRead = silentRPC{new(atomic.Bool)}, time.Now().Add(-2*idleProbeAfter)
+			checked(n)
 			n.dial = func() (rpc, error) {
 				time.Sleep(900 * time.Millisecond)
 				return busyRPC{slow: "*"}, nil
 			}
 		},
 		"waiting in line behind the collector": func(n *NAS, release chan struct{}) {
-			n.client, n.probed, n.lastRead = busyRPC{}, true, time.Now()
+			n.client, n.lastRead = busyRPC{}, time.Now()
+			checked(n)
 			n.line <- struct{}{} // the collector's 60 s page holds the wire
 			go func() { <-release; n.leave() }()
 		},
@@ -162,7 +166,7 @@ func TestAWholeRequestStaysInsideItsBudget(t *testing.T) {
 			t.Parallel()
 			s := healthServer(t)
 			s.budget = budget
-			s.nas = newNAS(func() (rpc, error) { return nil, errors.New("unused") }, []string{"25.04"})
+			s.nas = newNAS(func() (rpc, error) { return nil, errors.New("unused") })
 			s.nas.dialWithin, s.nas.callWithin, s.nas.pingWithin = time.Second, time.Second, time.Second
 			release := make(chan struct{})
 			t.Cleanup(func() { close(release) })
@@ -186,9 +190,10 @@ func TestAWholeRequestStaysInsideItsBudget(t *testing.T) {
 func TestABusyNASIsNotLost(t *testing.T) {
 	busy := busyRPC{slow: "audit.query"}
 	var dials atomic.Int32
-	n := newNAS(func() (rpc, error) { dials.Add(1); return busy, nil }, []string{"25.04"})
+	n := newNAS(func() (rpc, error) { dials.Add(1); return busy, nil })
 	n.callWithin = time.Second
-	n.client, n.probed, n.lastRead = busy, true, time.Now()
+	n.client, n.lastRead = busy, time.Now()
+	checked(n)
 
 	err := n.call(t.Context(), "audit.query", []any{}, nil)
 	if !errors.Is(err, ErrTargetUnreachable) || errors.Is(err, ErrNotSent) {
@@ -209,10 +214,11 @@ func TestABusyNASIsNotLost(t *testing.T) {
 // answers ErrNotSent at once, without dialling.
 func TestASilentNASIsLost(t *testing.T) {
 	var dials atomic.Int32
-	n := newNAS(func() (rpc, error) { dials.Add(1); return silentRPC{new(atomic.Bool)}, nil }, []string{"25.04"})
+	n := newNAS(func() (rpc, error) { dials.Add(1); return silentRPC{new(atomic.Bool)}, nil })
 	n.callWithin, n.pingWithin = time.Second, time.Second
 	silent := silentRPC{new(atomic.Bool)}
-	n.client, n.probed, n.lastRead = silent, true, time.Now()
+	n.client, n.lastRead = silent, time.Now()
+	checked(n)
 
 	if err := n.call(t.Context(), "system.info", []any{}, nil); !errors.Is(err, ErrTargetUnreachable) {
 		t.Fatalf("the silent call answered %v", err)
@@ -235,7 +241,8 @@ func TestASilentNASIsLost(t *testing.T) {
 func TestTheCollectorsCallsGetTheirOwnLimit(t *testing.T) {
 	s, nas, _ := statsServer(t)
 	rec := &recordLimits{rpc: nas}
-	s.nas.client, s.nas.probed, s.nas.lastRead = rec, true, time.Now()
+	s.nas.client, s.nas.lastRead = rec, time.Now()
+	checked(s.nas)
 	s.collectStatsOnce(context.Background())
 	seen := 0
 	for _, got := range rec.limits {
@@ -252,9 +259,10 @@ func TestTheCollectorsCallsGetTheirOwnLimit(t *testing.T) {
 	}
 
 	// And a call that takes longer than a request's bound succeeds within it.
-	slow := newNAS(nil, []string{"25.04"})
+	slow := newNAS(nil)
 	slow.callWithin = time.Second
-	slow.client, slow.probed, slow.lastRead = lateRPC{1500 * time.Millisecond}, true, time.Now()
+	slow.client, slow.lastRead = lateRPC{1500 * time.Millisecond}, time.Now()
+	checked(slow)
 	if err := slow.call(t.Context(), "audit.query", []any{}, nil); err == nil {
 		t.Fatal("a 1.5 s answer beat a 1 s request bound")
 	}
@@ -295,7 +303,7 @@ func (lateRPC) Close() error { return nil }
 // a session dialled since is kept and the floor is not armed for it, and the
 // silent one is closed, not the new one.
 func TestLostForgetsOnlyTheSilentSession(t *testing.T) {
-	n := newNAS(nil, []string{"25.04"})
+	n := newNAS(nil)
 	old, current := silentRPC{new(atomic.Bool)}, silentRPC{new(atomic.Bool)}
 	n.client = current
 	n.lost(old)
@@ -319,7 +327,7 @@ func TestACallAfterAFailedDialFailsFast(t *testing.T) {
 		dials.Add(1)
 		<-release
 		return nil, errors.New("dial tcp: i/o timeout")
-	}, []string{"25.04"})
+	})
 	n.dialWithin = 100 * time.Millisecond
 
 	for i, within := range []time.Duration{n.dialWithin + 400*time.Millisecond, 50 * time.Millisecond} {

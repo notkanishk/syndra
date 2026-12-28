@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -69,8 +70,9 @@ func (w *intentWatcher) Call(method string, timeout int64, params any) (json.Raw
 // watched puts the watcher between the add-on and the fake NAS.
 func watched(t *testing.T, s *server, inner rpc) *intentWatcher {
 	w := &intentWatcher{rpc: inner, t: t, s: s}
-	s.nas = newNAS(func() (rpc, error) { return w, nil }, []string{"25.04"})
-	s.nas.version, s.nas.probed = "25.04.2", true
+	s.nas = newNAS(func() (rpc, error) { return w, nil })
+	s.nas.version = "25.04.2"
+	checked(s.nas)
 	s.nas.selfName, s.nas.selfUID = "syndra", 3001
 	return w
 }
@@ -345,7 +347,8 @@ func TestTheReadPathRefusesAWrite(t *testing.T) {
 
 // The seam cannot be walked around. Every route to the wire is named here
 // with the one function allowed to take it: a NAS write only from send, the
-// purge's own session only inside a mutate, and the raw client only from the
+// purge's own session only inside a mutate (but its one literal
+// core.get_methods read, the version check of §3.1), and the raw client only from the
 // three places that already hold to the rule (invoke under call and sendWrite,
 // the liveness ping, and callOnce). Ping and ping reach the wire only with the
 // literal method "core.ping". And every change to the store's bindings or
@@ -412,7 +415,9 @@ func TestEveryNASWriteGoesThroughTheSeam(t *testing.T) {
 				if at, only := pingOnly[fn.Name.Name]; only && allowed[callee] != nil && !literalPing(call, at) {
 					t.Errorf("%s: %s calls %s with a method other than the literal \"core.ping\"", fset.Position(call.Pos()), fn.Name.Name, callee)
 				}
-				if inMutateOnly[callee] && !enclosedBy(stack, inMutate) {
+				// The purge's own version check reads, on its session, before
+				// anything is written (design-version-check §3.1).
+				if inMutateOnly[callee] && !enclosedBy(stack, inMutate) && !(callee == "callOnce" && literalMethod(call, 2, "core.get_methods")) {
 					t.Errorf("%s: %s outside a mutate is a write with no intent", fset.Position(call.Pos()), callee)
 				}
 				return true
@@ -422,12 +427,15 @@ func TestEveryNASWriteGoesThroughTheSeam(t *testing.T) {
 }
 
 // literalPing says the call's argument at is the string literal "core.ping".
-func literalPing(call *ast.CallExpr, at int) bool {
+func literalPing(call *ast.CallExpr, at int) bool { return literalMethod(call, at, "core.ping") }
+
+// literalMethod says the call's argument at is the string literal method.
+func literalMethod(call *ast.CallExpr, at int, method string) bool {
 	if at >= len(call.Args) {
 		return false
 	}
 	lit, ok := call.Args[at].(*ast.BasicLit)
-	return ok && lit.Value == `"core.ping"`
+	return ok && lit.Value == strconv.Quote(method)
 }
 
 func calleeName(call *ast.CallExpr) string {
@@ -585,7 +593,9 @@ func TestATimedOutWriteIsUnknownNeverRefused(t *testing.T) {
 			}},
 		{"account.purge", `{"call_id":"c1","subject":"sub-1","params":{"elevated_key":"k"}}`,
 			func(s *server, _ *mutatingRPC, wire rpc) {
-				s.elevated = func(string) (rpc, error) { return wire, nil }
+				// Its version check answered (recordingRPC), its delete down the wire.
+				elevated := writesToTheWire{rpc: &recordingRPC{onCall: func(string) {}, onClose: func() {}}, wire: wire}
+				s.elevated = func(string) (rpc, error) { return elevated, nil }
 			}},
 	} {
 		t.Run(tc.op, func(t *testing.T) {

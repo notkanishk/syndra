@@ -2623,9 +2623,9 @@ has the full map.
   read with `stale.reason: unreachable` when the NAS cannot be read (`busy`
   when it is busy), and with nothing to serve 503 `TARGET_UNREACHABLE`
   (nothing was sent), `TARGET_BUSY` (`ErrBusy`) or `NO_CURRENT_READ` ([Fresh reads](#fresh-reads-feature-freshness)).
-- Version gate on `TRUENAS_SUPPORTED_MAJORS`, recorded in
-  `addons/contract/truenas_observed.json`. Credential: a dedicated user with
-  `ACCOUNT_WRITE`, `READONLY_ADMIN`, `SYSTEM_AUDIT_READ`, never `FULL_ADMIN`.
+- Version check per function (`core.get_methods` per service against the
+  shipped capture, `addons/truenas/compat`), never a version list.
+  Credential: a dedicated user with `ACCOUNT_WRITE`, `READONLY_ADMIN`, `SYSTEM_AUDIT_READ`, never `FULL_ADMIN`.
   `ACCOUNT_WRITE` can delete an account and TrueNAS has nothing narrower, so
   the separate purge key is an audit separation, not a capability one.
 - Read operations (`storage.status`, `activity.get`, `health.get`) are never

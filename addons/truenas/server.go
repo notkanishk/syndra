@@ -7,11 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"syndra/addons/strictjson"
+	"syndra/addons/truenas/compat"
 )
 
 // The HTTP surface (design §5).
@@ -143,45 +147,40 @@ func (s *server) handleCapabilities(w http.ResponseWriter, r *http.Request, _ []
 
 // availability answers the capability probe for one operation (4.7).
 //
-// Per operation rather than per target version, because a supported release may
-// still lack a specific method: the research behind this design found methods
-// moving across TrueNAS releases, and UniFi Access carries per-feature floors
-// throughout. An operation the target cannot perform is declared unavailable
-// with a reason and rendered disabled-and-explained, rather than omitted —
-// which leaves an operator wondering whether the feature exists — or left to
-// fail on use.
-//
-// The reasons read differently to an operator and are kept apart for that:
-// an untested major is "we will not", a missing method is "it cannot".
+// Per operation rather than per target version, because a version proves
+// nothing either way (design-version-check §1): an operation is withdrawn or
+// held for the functions it uses, with a reason naming them, and rendered
+// disabled-and-explained rather than omitted or left to fail on use.
 func (s *server) availability(operationID string) (bool, string) {
-	code, why := s.unavailable(operationID)
-	return code == "", why
+	if held := s.unavailable(operationID); held != nil {
+		return false, held.Error()
+	}
+	return true, ""
 }
 
-// unavailable is why an operation cannot run against this target now, as the
-// code a call to it is refused with and the reason; "" when it can. The one
-// source for the manifest's `available` and for handleOperation's gate, so the
-// manifest never offers what the route then refuses.
-func (s *server) unavailable(operationID string) (code, why string) {
-	methods := methodsFor(operationID)
-	if len(methods) == 0 {
-		// Local only (account.release): nothing on the target is involved, so
-		// nothing about the target's version or reachability can withdraw it.
-		return "", ""
-	}
-	// Only a write is withdrawn for the version (TARGET_VERSION_UNSUPPORTED:
-	// the add-on is behind its app, so nothing is sent and the write is held,
-	// registry errors.json); a read answers the outage itself (design §13.1,
-	// the withdrawn row).
-	if supported, why := s.nas.MajorSupported(); !supported && !readOperation(operationID) {
-		return CodeTargetVersionUnsupported, why
-	}
-	for _, method := range methods {
-		if !s.nas.MethodPresent(method) {
-			return CodeOperationFailed, fmt.Sprintf("this target does not expose %s", method)
+// unavailable is the version check's hold on an operation, from the report
+// alone (design-version-check §6), or nil when it may run. The one source for
+// the manifest's `available`, health's `holds` and handleOperation's gate, so
+// the manifest never offers what the route then refuses.
+//
+// A function missing withdraws the operation, read or write. A function
+// changed holds a write; a read stays declared and its reply is marked
+// unchecked (call). Unread holds nothing here: every call answers busy until
+// the check has answered (NAS.ready).
+func (s *server) unavailable(operationID string) *versionHeld {
+	held := &versionHeld{version: s.nas.Version(), verdict: compat.Missing}
+	for _, method := range methodsFor(operationID) {
+		switch v := s.nas.verdictOf(method); {
+		case v == compat.Missing:
+			held.functions = append(held.functions, method)
+		case v == compat.Changed && !readOperation(operationID):
+			held.functions, held.verdict = append(held.functions, method), compat.Changed
 		}
 	}
-	return "", ""
+	if len(held.functions) == 0 {
+		return nil
+	}
+	return held
 }
 
 // methodsFor names the target methods an operation depends on.
@@ -192,9 +191,14 @@ func (s *server) unavailable(operationID string) (code, why string) {
 func methodsFor(operationID string) []string {
 	switch operationID {
 	case "password.set", "password.rotate":
-		return []string{"user.update"}
+		// The account read first (operatedAccount), then the write.
+		return []string{"user.query", "user.update"}
 	case "account.purge":
-		return []string{"user.delete"}
+		// Its pre-read only. user.delete is checked at purge time on the
+		// elevated session (purgeAccount, elevatedDeps): the add-on's own key
+		// may not delete, so the shared report would read it missing on every
+		// version (design-version-check §3.1).
+		return []string{"user.query"}
 	case "account.release":
 		// NO target methods. Releasing is a local decision to stop claiming an
 		// account, and declaring a dependency it does not have would make it
@@ -244,29 +248,47 @@ type VersionFunction struct {
 	Holds   []string `json:"holds,omitempty"`
 }
 
-// versionCheck says the release gate as a version check until the add-on
-// checks its functions (slice 9d): a tested major is unchanged, an untested
-// one changed, a version not read yet unread. It names no function. Checked
-// is when the version, the gate's whole input, was read.
-//
-// ponytail: whole-version verdict from MajorSupported; 9d replaces it with the
-// per-function report and deletes the gate, and sets checked_at where it
-// swaps the report in.
-func (n *NAS) versionCheck() VersionCheck {
-	v := VersionCheck{State: "unchanged", Version: n.Version(), Functions: []VersionFunction{}}
-	if supported, why := n.MajorSupported(); !supported {
-		v.State, v.Note = "changed", why
-		if v.Version == "" {
-			v.State = "unread"
-		}
+// versionCheck is health's version_check, from the report (design-version-
+// check §7): unread while there is none, changed when any function is not
+// unchanged, and per function its verdict and the operations it holds or
+// withdraws (unavailable, so health and the manifest cannot disagree).
+// Whether the version is one a capture was recorded on is not said: it
+// changes nothing anyone does.
+func (s *server) versionCheck() VersionCheck {
+	n := s.nas
+	n.mu.Lock()
+	report, at, version := n.report, n.checkedAt.UTC(), n.version
+	n.mu.Unlock()
+	v := VersionCheck{State: "unread", Version: version, Functions: []VersionFunction{},
+		Note: "The add-on hasn't finished checking TrueNAS yet, and checks again by itself."}
+	if report == nil {
+		return v
 	}
-	if v.State != "unread" {
-		n.mu.Lock()
-		at := n.versionAt.UTC()
-		n.mu.Unlock()
-		if !at.IsZero() {
-			v.CheckedAt = &at
+	v.State, v.Note, v.CheckedAt = "unchanged", "", &at
+	var off []string
+	for _, name := range slices.Sorted(maps.Keys(report)) {
+		f := VersionFunction{Name: name, Effect: "write", Verdict: string(report[name].State), Detail: report[name].Detail}
+		if readMethods[name] {
+			f.Effect = "read"
 		}
+		if report[name].State != compat.Unchanged {
+			off = append(off, name+" ("+f.Verdict+")")
+			for _, op := range operationSet(nil) {
+				if slices.Contains(methodsFor(op.ID), name) && s.unavailable(op.ID) != nil {
+					f.Holds = append(f.Holds, op.ID)
+				}
+			}
+		}
+		v.Functions = append(v.Functions, f)
+	}
+	if len(off) > 0 {
+		fns := "functions"
+		if len(off) == 1 {
+			fns = "function"
+		}
+		v.State = "changed"
+		v.Note = "TrueNAS " + strings.TrimPrefix(version, "TrueNAS-") + " changed " + strconv.Itoa(len(off)) + " " + fns +
+			" Syndra uses: " + strings.Join(off, ", ") + ". They stay off; everything else works. Update the add-on."
 	}
 	return v
 }
@@ -367,7 +389,7 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request, _ []byte) 
 	h := Health{
 		Product:        productName,
 		ProductVersion: s.nas.Version(),
-		VersionCheck:   s.nas.versionCheck(),
+		VersionCheck:   s.versionCheck(),
 		CircuitOpen:    s.nas.CircuitOpen(),
 		Lifecycle:      state,
 		LifecycleNote:  note,
@@ -454,7 +476,7 @@ type Stale struct {
 // `unreachable`.
 func staleSince(at time.Time, err error) *Stale {
 	if errors.Is(err, ErrBusy) {
-		return &Stale{Reason: "busy", RetryAfter: busyRetryAfter,
+		return &Stale{Reason: "busy", RetryAfter: busyWait(err),
 			Note: "The NAS is busy right now; this is the last read, from " + at.UTC().Format(time.RFC3339) + "."}
 	}
 	return &Stale{Reason: "unreachable",

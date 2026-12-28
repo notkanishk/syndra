@@ -16,8 +16,8 @@ import (
 
 // 9f (design-version-check §6.1): a read through a changed function is shown,
 // never concluded from: current false, stale.reason unchecked, the function
-// named in the note. Until 9d the verdict is the release gate's (verdictOf),
-// so an untested major makes every function changed.
+// named in the note. changedAll stands for a report with every function
+// changed.
 
 // uncheckedCopy is design-version-check §9's operator row for a read marked
 // unchecked, word for word: it names who acts and no function (the list is
@@ -26,7 +26,7 @@ const uncheckedCopy = "TrueNAS changed how it answers this. Syndra shows it but 
 
 func TestAReadThroughAChangedFunctionIsUnchecked(t *testing.T) {
 	s := testServer(t, &fakeRPC{users: fixtureUsers, groups: fixtureGroups, version: "27.10.0"})
-	s.nas.version = "27.10.0"
+	changedAll(t, s.nas)
 
 	// Read now, its copy, then a fresh ask inside the cooldown: the copy keeps its wait.
 	for i, path := range []string{"/subjects?fresh=true", "/subjects", "/subjects?fresh=true"} {
@@ -59,25 +59,9 @@ func TestAReadThroughUnchangedFunctionsStaysCurrent(t *testing.T) {
 	}
 }
 
-// A version not read yet is unread, not changed: 9d answers it busy; until
-// then its reads stay as they were.
-func TestAReadOnAVersionNotReadIsNotUnchecked(t *testing.T) {
-	s := testServer(t, &fakeRPC{users: fixtureUsers, groups: fixtureGroups, refuse: map[string]string{"system.version": "no"}})
-	s.nas.version, s.nas.probed = "", false
-	rr := httptest.NewRecorder()
-	s.handleSubjects(rr, httptest.NewRequest(http.MethodGet, "/subjects?fresh=true", nil), nil)
-	var got SubjectsResponse
-	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || rr.Code != http.StatusOK || s.nas.Version() != "" {
-		t.Fatalf("%d %s, version %q", rr.Code, rr.Body, s.nas.Version())
-	}
-	if got.Stale != nil && got.Stale.Reason == "unchecked" {
-		t.Errorf("stale %+v; a version not read marks nothing unchecked", got.Stale)
-	}
-}
-
 func TestAPlanThroughAChangedFunctionIsUnchecked(t *testing.T) {
 	s := testServer(t, &fakeRPC{users: fixtureUsers, groups: fixtureGroups, version: "27.10.0"})
-	s.nas.version = "27.10.0"
+	changedAll(t, s.nas)
 	rr := httptest.NewRecorder()
 	planInto(t, s, rr, `{"subjects":[]}`)
 	var got PlanResponse
@@ -100,11 +84,9 @@ func TestACollectorRunOverAChangedFunctionWritesNoPointAndHoldsTheWatermark(t *t
 	}
 
 	nas.mu.Lock()
-	nas.version = "27.10.0" // every function changed, as the reconnect reads it
+	nas.version = "27.10.0"
 	nas.mu.Unlock()
-	s.nas.mu.Lock()
-	s.nas.version = "27.10.0"
-	s.nas.mu.Unlock()
+	changedAll(t, s.nas)
 	nas.connect(day0.Add(24*time.Hour), "rey_mysterio", "main", "unchecked")
 	*at = day0.Add(26 * time.Hour) // 10 Nov
 	s.collectStatsOnce(t.Context())
@@ -153,9 +135,7 @@ func TestAnUncheckedRunLeavesTheSessionsChainAsItWas(t *testing.T) {
 			nas.mu.Lock()
 			nas.version, nas.shares = "27.10.0", shares
 			nas.mu.Unlock()
-			s.nas.mu.Lock()
-			s.nas.version = "27.10.0"
-			s.nas.mu.Unlock()
+			changedAll(t, s.nas)
 			*at = day0.Add(26 * time.Hour)
 			s.collectStatsOnce(t.Context())
 
@@ -307,7 +287,7 @@ func TestTheMirrorKeepsTheLastCheckedRead(t *testing.T) {
 	}
 
 	fake.version, fake.users = "27.10.0", fixtureUsers[:strings.Index(fixtureUsers, "},")+1]+"]" // one account fewer
-	s.nas.version = "27.10.0"
+	changedAll(t, s.nas)
 	s.fresh.forget()
 	s.handleSubjects(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/subjects?fresh=true", nil), nil)
 

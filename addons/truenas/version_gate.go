@@ -24,6 +24,10 @@ var reachReads = []string{"group.query", "sharing.smb.query", "pool.dataset.quer
 // unknown, when they are not read.
 var homeLimitReads = []string{"sharing.smb.query", "pool.dataset.get_quota"}
 
+// limitFunctions are what setting a home folder's limit calls (convergeQuota):
+// where homes may go, the limit as held, and the write.
+var limitFunctions = append(slices.Clone(reachReads), "pool.dataset.get_quota", "pool.dataset.set_quota")
+
 // applyFunctions is every TrueNAS function an apply may call, its reads and
 // read-back included, from what it will do: the same decisions that drive its
 // writes (decide, and decideHome taking the folder as free, which is the plan's
@@ -45,6 +49,9 @@ func (s *server) applyFunctions(ctx context.Context, current *Subject, desired d
 	if home.path != "" {
 		needs = append(needs, "filesystem.stat") // is the folder free
 	}
+	if desired.wantsHome {
+		needs = append(needs, reachReads...) // decideHome reads where homes may go
+	}
 	switch {
 	case current == nil && !noAccountToSwitchOff(current, desired):
 		needs = append(needs, "group.create", "group.delete", "user.create") // createAndConverge, undoGroup
@@ -52,10 +59,15 @@ func (s *server) applyFunctions(ctx context.Context, current *Subject, desired d
 		needs = append(needs, "user.update")
 	}
 	if desired.managed[FieldHomeQuota] {
-		optional = homeLimitReads                            // observedFields
+		optional = slices.Clone(homeLimitReads)              // observedFields
 		if desired.homeQuota != 0 || desired.homeUnlimited { // quotaOwed reads only then
-			needs = append(needs, reachReads...)
-			needs = append(needs, "pool.dataset.get_quota", "pool.dataset.set_quota")
+			if desired.offWish() != nil {
+				// A lock is never held by its limit (owner, Q14: revocations
+				// land): skipped when not unchanged (convergeQuota), unknown.
+				optional = append(optional, limitFunctions...)
+			} else {
+				needs = append(needs, limitFunctions...)
+			}
 		}
 	}
 	slices.Sort(needs)
@@ -63,21 +75,21 @@ func (s *server) applyFunctions(ctx context.Context, current *Subject, desired d
 }
 
 // gate checks every function this apply will call against the version check,
-// before its first write. Any it needs not unchanged: held, nothing sent. Else
-// ctx carries the functions judged unchanged, and NAS.call and sendWrite refuse
-// any other (unjudged), so no apply calls a function the check did not judge.
-func (s *server) gate(ctx context.Context, current *Subject, desired desiredState) (context.Context, *versionHeld) {
-	version := s.nas.Version()
-	if version == "" {
-		return ctx, &versionHeld{}
-	}
+// before its first write. Any it needs not unchanged: held (versionHeld),
+// nothing sent; busy (notReady) while the check has not answered, which only a
+// reconnect since locate's reads can leave. Else ctx carries the functions
+// judged unchanged, and NAS.call and sendWrite refuse any other (unjudged), so
+// no apply calls a function the check did not judge.
+func (s *server) gate(ctx context.Context, current *Subject, desired desiredState) (context.Context, error) {
 	needs, optional := s.applyFunctions(ctx, current, desired)
-	held := &versionHeld{version: version, verdict: compat.Missing}
+	held := &versionHeld{version: s.nas.Version(), verdict: compat.Missing}
 	judged := make(map[string]bool, len(needs)+len(optional))
 	for _, f := range needs {
 		switch s.nas.verdictOf(f) {
 		case compat.Unchanged:
 			judged[f] = true
+		case compat.Unread:
+			return ctx, s.nas.ready(f)
 		case compat.Missing:
 			held.functions = append(held.functions, f)
 		default:
@@ -108,9 +120,11 @@ func judgedAll(ctx context.Context, fns ...string) bool {
 	return true
 }
 
-// versionHeld is an apply the version check holds: TARGET_VERSION_UNSUPPORTED,
-// details naming the functions it needs that are not unchanged (none while
-// the version is not read), and their verdict: missing when every one is.
+// versionHeld is a call the version check holds, nothing sent:
+// TARGET_VERSION_UNSUPPORTED (writeUnsupported), details naming the functions
+// it needs that are not unchanged, and their verdict: missing when every one
+// is. An apply's (gate), an operation's (unavailable), a write's own
+// (NAS.ready) and the purge's user.delete (purgeAccount).
 type versionHeld struct {
 	version   string
 	functions []string
@@ -118,20 +132,16 @@ type versionHeld struct {
 }
 
 func (h *versionHeld) Error() string {
-	if h.version == "" {
-		return "the target version has not been read yet"
+	what := " changed "
+	if h.verdict == compat.Missing {
+		what = " does not offer this add-on "
 	}
-	return "TrueNAS " + strings.TrimPrefix(h.version, "TrueNAS-") + " changed " + strings.Join(h.functions, ", ") +
-		", which this change needs, so nothing was sent. Update the add-on."
+	return "TrueNAS " + strings.TrimPrefix(h.version, "TrueNAS-") + what + strings.Join(h.functions, ", ") +
+		", which this needs, so nothing was sent. Update the add-on."
 }
 
-// details is the refusal's details member, or nil when it names no function.
-func (h *versionHeld) details() map[string]any {
-	if len(h.functions) == 0 {
-		return nil
-	}
-	return map[string]any{"details": map[string]any{"functions": h.functions, "verdict": h.verdict}}
-}
+// Unwrap says nothing was sent, for a caller that asks no more than that.
+func (h *versionHeld) Unwrap() error { return ErrNotSent }
 
 // gatedKey holds the functions an apply's gate judged.
 type gatedKey struct{}

@@ -3,6 +3,15 @@
 One entry per major or feature: what it is, the schema files it touches, and the
 fixture that changed. This file lives above both majors because it spans them.
 
+## The add-on enforces the version check (slice 9d, 28 Dec 2026)
+
+`design-version-check.md` §3, §6, §8. `details` is now required on every
+`TARGET_VERSION_UNSUPPORTED` (`AUTHORING.md` already said MUST): it names at
+least one function and its verdict. Its `Retry-After` is the TrueNAS add-on's
+longest wait between checks (600 s): a hold ends on a new connection or a new
+add-on, not sooner. Schema: `error.json` (one `allOf` rule). Fixture:
+`error_target_version_unsupported.json` already carries it.
+
 ## The version check holds each change, not the whole send (slice 9h-a, 28 Dec 2026)
 
 `design-version-check.md` §14 (the owner's yes, 28 Dec 2026). An apply is

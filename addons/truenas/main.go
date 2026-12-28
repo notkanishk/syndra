@@ -100,7 +100,6 @@ type config struct {
 	// that the key was issued without one. Distinct from unset, which means
 	// nobody has said either way.
 	keyNeverExpires bool
-	supported       []string
 	statePath       string
 	logDir          string
 	logMaxSize      int64
@@ -162,7 +161,6 @@ func loadConfig() (config, error) {
 		statePath:  envOr("STATE_PATH", "/var/lib/syndra-truenas/state.db"),
 		logDir:     envOr("MUTATION_LOG_DIR", "/var/lib/syndra-truenas"),
 		lifecycle:  envOr("LIFECYCLE_STATE", LifecycleActive),
-		supported:  strings.Split(envOr("TRUENAS_SUPPORTED_MAJORS", "25.04,25.10,26.04"), ","),
 		logMaxSize: int64(envInt("MUTATION_LOG_MAX_BYTES", defaultLogMaxSize)),
 		logKeep:    envInt("MUTATION_LOG_KEEP", defaultLogKeep),
 		// Verifying the NAS certificate is the default and turning it off is a
@@ -222,9 +220,6 @@ func loadConfig() (config, error) {
 	// first request.
 	if c.signingKey, err = deriveHMACKey(c.secret, c.target); err != nil {
 		return config{}, err
-	}
-	for i := range c.supported {
-		c.supported[i] = strings.TrimSpace(c.supported[i])
 	}
 	if c.statsZone, err = loadZone(os.Getenv("TZ")); err != nil {
 		return config{}, err
@@ -315,7 +310,7 @@ func run() error {
 	defer mlog.Close()
 	recoverInDoubt(mlog)
 
-	nas := newNAS(dialTrueNAS(cfg.nasURL, cfg.nasAPIKey, cfg.nasVerify), cfg.supported)
+	nas := newNAS(dialTrueNAS(cfg.nasURL, cfg.nasAPIKey, cfg.nasVerify))
 	// Probed at startup so `/capabilities` can answer with a version straight
 	// away, and non-fatally: an add-on that refused to start because the NAS
 	// was off would be unreachable in exactly the situation an operator is
@@ -326,9 +321,6 @@ func run() error {
 		log.Printf("[STARTUP] could not read the target version yet: %v", err)
 	} else {
 		log.Printf("[STARTUP] target version %s", nas.Version())
-		if ok, why := nas.MajorSupported(); !ok {
-			log.Printf("[STARTUP] WARNING: %s — mutations will be refused, reads continue", why)
-		}
 	}
 
 	life := newLifecycle(cfg.lifecycle)

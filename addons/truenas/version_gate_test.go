@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -66,7 +67,19 @@ func changing(t *testing.T, s *server, method string) {
 		report[name] = compat.Verdict{State: compat.Unchanged}
 	}
 	report[method] = v
-	s.nas.report = report
+	connect(t, s.nas)
+	s.nas.report, s.nas.probeDue = report, s.nas.now()
+}
+
+// connect gives n its session now, as a connection made before the test, so
+// a report set on it is not one a reconnect starts over from.
+func connect(t *testing.T, n *NAS) {
+	t.Helper()
+	if n.client == nil {
+		if c, err := n.dial(); err == nil { // an unreachable NAS stays unconnected
+			n.client, n.lastRead = c, n.now()
+		}
+	}
 }
 
 // held asserts a 503 TARGET_VERSION_UNSUPPORTED naming exactly functions,
@@ -150,22 +163,24 @@ func TestAHeldCreateMakesNoGroupFirst(t *testing.T) {
 	}
 }
 
-// version_check.checked_at is when the check's input landed: absent while
-// unread, set when the version is read, and moved by a reconnect's probe.
-func TestCheckedAtIsWhenTheVersionWasRead(t *testing.T) {
-	fake := &fakeRPC{users: fixtureUsers, groups: fixtureGroups}
-	n := newNAS(func() (rpc, error) { return fake, nil }, []string{"25.04"})
+// version_check.checked_at is when the report was swapped in: absent while
+// unread, set by the probe, and moved by a reconnect's probe.
+func TestCheckedAtIsWhenTheReportLanded(t *testing.T) {
+	s := testServer(t, &fakeRPC{users: fixtureUsers, groups: fixtureGroups})
+	n := s.nas
 	at := time.Date(2026, 12, 28, 9, 0, 0, 0, time.UTC)
 	n.now = func() time.Time { return at }
-	if v := n.versionCheck(); v.State != "unread" || v.CheckedAt != nil {
-		t.Fatalf("unread: want no checked_at, got %+v", v)
+	n.drop()
+	n.report = nil
+	if v := s.versionCheck(); v.State != "unread" || v.CheckedAt != nil || len(v.Functions) != 0 {
+		t.Fatalf("unread: want no checked_at and no functions, got %+v", v)
 	}
 	var rows []nasUser
 	if err := n.call(t.Context(), "user.query", []any{}, &rows); err != nil {
 		t.Fatal(err)
 	}
-	if v := n.versionCheck(); v.CheckedAt == nil || !v.CheckedAt.Equal(at) {
-		t.Fatalf("want checked_at %s, got %+v", at, v)
+	if v := s.versionCheck(); v.State != "unchanged" || v.CheckedAt == nil || !v.CheckedAt.Equal(at) {
+		t.Fatalf("want unchanged, checked_at %s, got %+v", at, v)
 	}
 	first := at
 	at = at.Add(time.Hour)
@@ -173,7 +188,7 @@ func TestCheckedAtIsWhenTheVersionWasRead(t *testing.T) {
 	if err := n.call(t.Context(), "user.query", []any{}, &rows); err != nil {
 		t.Fatal(err)
 	}
-	if v := n.versionCheck(); v.CheckedAt == nil || !v.CheckedAt.Equal(at) || v.CheckedAt.Equal(first) {
+	if v := s.versionCheck(); v.CheckedAt == nil || !v.CheckedAt.Equal(at) || v.CheckedAt.Equal(first) {
 		t.Fatalf("a reconnect checks again: want %s, got %+v", at, v)
 	}
 }
@@ -213,7 +228,8 @@ func TestACallTheGateDidNotJudgeIsRefusedUnsent(t *testing.T) {
 
 // What locate settles is answered as itself, never as the version check's
 // hold on a create it took the missing account for: a binding conflict over
-// two accounts on one uid, and a NAS that cannot be reached. A reply this
+// two accounts on one uid, a NAS that cannot be reached, a stale plan and an
+// absence read out of a capped list. A reply this
 // add-on could not read is the hold's, naming the read.
 func TestLocateOutcomesComeBeforeTheHold(t *testing.T) {
 	c := idCase{binding: Binding{Username: "bob", UID: 300001, UIDKind: uidKindAccount}, nas: `[
@@ -226,11 +242,29 @@ func TestLocateOutcomesComeBeforeTheHold(t *testing.T) {
 	}
 
 	s, _ = applyServer(t, `[]`)
-	s.nas = newNAS(func() (rpc, error) { return nil, errors.New("connection refused") }, []string{"25.04"})
-	s.nas.version, s.nas.probed = "25.04.2", true
+	s.nas = newNAS(func() (rpc, error) { return nil, errors.New("connection refused") })
+	s.nas.version = "25.04.2"
+	checked(s.nas)
 	changing(t, s, "user.create")
 	if rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","fingerprint":"any","desired":{"enabled":true}}`); rr.Code != 503 || problemCode(t, rr) != CodeTargetUnreachable {
 		t.Fatalf("unreachable: want 503 %s, got %d %s", CodeTargetUnreachable, rr.Code, rr.Body.String())
+	}
+
+	// A plan made before the account moved: PLAN_STALE, never held for the
+	// update it would have sent.
+	s, m = homeServer(t, homeUser, nil, nil)
+	changing(t, s, "user.update")
+	if rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","fingerprint":"stale","desired":{"enabled":false}}`); rr.Code != 409 || problemCode(t, rr) != CodePlanStale || len(m.updates) != 0 {
+		t.Fatalf("a stale fingerprint: want 409 %s, got %d %s", CodePlanStale, rr.Code, rr.Body.String())
+	}
+
+	// An absence read out of a capped list: blocked, never held for the
+	// create it would have made.
+	s, m = applyServer(t, `[]`)
+	m.fakeRPC.answers = map[string]string{"user.query": cappedUsers()}
+	changing(t, s, "user.create")
+	if rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"group":["lab_makers"]}}`); rr.Code != 422 || problemCode(t, rr) != CodeApplyBlocked || len(m.creates) != 0 {
+		t.Fatalf("a capped list: want 422 %s, got %d %s", CodeApplyBlocked, rr.Code, rr.Body.String())
 	}
 
 	s, m = applyServer(t, `[]`)
@@ -261,5 +295,37 @@ func TestALockIsNotHeldByAnOptionalRead(t *testing.T) {
 		if _, read := out.Observed[FieldHomeQuota]; read != (f == "") {
 			t.Fatalf("%q changed: observed %v, want the limit read only on an unchanged version", f, out.Observed)
 		}
+	}
+}
+
+// A leaver's lock that also carries a limit is never held by the limit's
+// functions (owner, Q14: revocations land): with any of them changed the lock
+// is sent and the limit is not, read or written, so it stays unknown.
+func TestALockIsNotHeldByItsLimit(t *testing.T) {
+	const body = `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"enabled":false,"home_quota":["10737418240"]}}`
+	for _, f := range []string{"", "pool.dataset.get_quota", "pool.dataset.set_quota", "sharing.smb.query", "filesystem.getacl"} {
+		s, m := homeServer(t, homeUser, map[string]string{"pool.dataset.get_quota": `[]`}, nil)
+		if f != "" {
+			changing(t, s, f)
+		}
+		rr := postApply(t, s, body)
+		if out := decodeOutcome(t, rr); rr.Code != 200 || out.Effect != EffectApplied || len(m.updates) != 1 || m.updates[0]["locked"] != true {
+			t.Fatalf("%q changed: the lock must land: %d %s", f, rr.Code, rr.Body.String())
+		}
+		if sent := lastCallParams(m, "pool.dataset.set_quota") != nil; sent && f != "" {
+			t.Fatalf("%q changed: limit sent %v, want it sent only on an unchanged version: %s %v", f, sent, rr.Body.String(), m.fakeRPC.calls)
+		}
+	}
+}
+
+// A home folder wanted is read from where homes may go (decideHome), so those
+// reads are needs: one changed holds the apply, named, nothing sent, rather
+// than failing on an unjudged read.
+func TestAWantedHomeNeedsWhereHomesMayGo(t *testing.T) {
+	s, m := homeServer(t, homeUser, nil, nil)
+	changing(t, s, "sharing.smb.query")
+	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"enabled":false,"home":["true"]}}`)
+	if rr.Code != 503 || !strings.Contains(rr.Body.String(), `"functions":["sharing.smb.query"]`) || len(m.updates) != 0 {
+		t.Fatalf("want held naming sharing.smb.query, nothing sent: %d %s %v", rr.Code, rr.Body.String(), m.updates)
 	}
 }

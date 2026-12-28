@@ -152,12 +152,8 @@ func (s *server) handleOperation(w http.ResponseWriter, r *http.Request, body []
 		// The manifest's own answer (availability): an operation that touches
 		// nothing on the NAS (account.release) is never refused for its
 		// version, the one that does is refused for it.
-		switch code, why := s.unavailable(name); code {
-		case CodeTargetVersionUnsupported:
-			writeError(w, http.StatusServiceUnavailable, CodeTargetVersionUnsupported, why, nil)
-			return
-		case CodeOperationFailed:
-			writeError(w, http.StatusUnprocessableEntity, CodeOperationFailed, why, nil)
+		if held := s.unavailable(name); held != nil {
+			writeUnsupported(w, held, false)
 			return
 		}
 		s.operateNow(r.Context(), w, name, req)
@@ -597,7 +593,11 @@ func (s *server) purgeAccount(ctx context.Context, req OperationRequest) (Operat
 		return OperationResult{}, http.StatusUnprocessableEntity, err
 	}
 	// Resolved on the shared session (operatedAccount), which can read but
-	// not delete. The elevated one does exactly one thing.
+	// not delete. Its read's verdict is asked again now it has been made: the
+	// session may have reconnected since the route's gate.
+	if held := s.unavailable("account.purge"); held != nil {
+		return OperationResult{}, http.StatusServiceUnavailable, held
+	}
 
 	// A session of its own, closed immediately. Not the long-lived one: an
 	// elevated credential must not outlive the single call it was injected for,
@@ -609,9 +609,24 @@ func (s *server) purgeAccount(ctx context.Context, req OperationRequest) (Operat
 	}
 	defer client.Close()
 
+	// user.delete is checked on the session that sends it, against its own
+	// table (design-version-check §3.1): the shared key may not delete, so the
+	// shared report never holds it. One connection cannot change version, so
+	// the check and the delete need nothing between them. Missing here says
+	// the pasted key may not delete.
+	var listing map[string]json.RawMessage
+	if err := callOnce(ctx, client, "core.get_methods", []any{"user"}, &listing); err != nil {
+		return OperationResult{}, http.StatusServiceUnavailable,
+			fmt.Errorf("%w: the elevated session's methods could not be read: %v", ErrNotSent, err)
+	}
+	if v := compat.Check(baselines, elevatedDeps, listing).Verdict("user.delete"); v.State != compat.Unchanged {
+		return OperationResult{}, http.StatusServiceUnavailable,
+			&versionHeld{version: s.nas.Version(), functions: []string{"user.delete"}, verdict: v.State}
+	}
+
 	// Through the seam like every write, on its own session: callOnce, not send.
 	if err := s.mutate(who, "user.delete", func() error {
-		return callOnce(ctx, client, "user.delete", []any{r.Account.ID})
+		return callOnce(ctx, client, "user.delete", []any{r.Account.ID}, nil)
 	}); err != nil {
 		return OperationResult{}, statusFor(err), failedWrite(err, "deletion")
 	}

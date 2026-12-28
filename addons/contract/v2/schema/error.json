@@ -93,7 +93,7 @@
     },
     "details": {
       "type": "object",
-      "description": "TARGET_VERSION_UNSUPPORTED: the app functions the add-on is behind on, the field when one is known, and their verdict.",
+      "description": "TARGET_VERSION_UNSUPPORTED, where it is required: the app functions the add-on is behind on, the field when one is known, and their verdict.",
       "properties": {
         "functions": {
           "type": "array",
@@ -251,6 +251,23 @@
           "limit",
           "unit",
           "count"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "TARGET_VERSION_UNSUPPORTED"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "then": {
+        "required": [
+          "details"
         ]
       }
     }

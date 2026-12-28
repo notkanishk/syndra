@@ -5,9 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"syndra/addons/truenas/compat"
 )
 
 // 4.3, 4.7, 4.10 — the session guard and the per-operation capability probe.
@@ -33,7 +36,7 @@ func (d *dialCounter) dial() (rpc, error) {
 // twentieth read of an ordinary sweep.
 func TestTheSessionIsReusedAcrossCalls(t *testing.T) {
 	d := &dialCounter{rpc: &fakeRPC{users: `[]`, groups: `[]`, version: "25.04.2"}}
-	n := newNAS(d.dial, []string{"25.04"})
+	n := newNAS(d.dial)
 
 	for range 5 {
 		if _, err := n.SystemVersion(t.Context()); err != nil {
@@ -48,7 +51,7 @@ func TestTheSessionIsReusedAcrossCalls(t *testing.T) {
 // A burst of failures must cost a bounded number of logins, not one each.
 func TestTheReconnectCooldownBoundsLoginAttempts(t *testing.T) {
 	d := &dialCounter{err: errors.New("connection refused")}
-	n := newNAS(d.dial, []string{"25.04"})
+	n := newNAS(d.dial)
 	n.now = func() time.Time { return time.Unix(1_700_000_000, 0) }
 
 	for range 20 {
@@ -64,7 +67,7 @@ func TestTheReconnectCooldownBoundsLoginAttempts(t *testing.T) {
 func TestARateLimitOpensTheCircuitImmediately(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	d := &dialCounter{err: errors.New("rate limit exceeded")}
-	n := newNAS(d.dial, []string{"25.04"})
+	n := newNAS(d.dial)
 	n.now = func() time.Time { return now }
 
 	if _, err := n.SystemVersion(t.Context()); err == nil {
@@ -115,7 +118,7 @@ func TestARateLimitOpensTheCircuitImmediately(t *testing.T) {
 func TestRepeatedFailuresOpenTheCircuit(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	d := &dialCounter{err: errors.New("connection refused")}
-	n := newNAS(d.dial, []string{"25.04"})
+	n := newNAS(d.dial)
 	n.now = func() time.Time { return now }
 
 	for range breakerThreshold {
@@ -146,78 +149,61 @@ func TestHealthDistinguishesAnOpenCircuitFromAnOutage(t *testing.T) {
 	}
 }
 
-// 4.7/4.10 — an operation whose method the target lacks is reported unavailable
-// with a reason, and refused rather than attempted.
-func TestAnOperationWhoseMethodIsAbsentIsUnavailableWithAReason(t *testing.T) {
+// 4.7/4.10 — an operation whose function the target no longer lists is
+// withdrawn with a reason naming it, read or write (design-version-check §6):
+// a missing audit.query withdraws activity.get, and nothing else.
+func TestAMissingFunctionWithdrawsItsOperationWithAReason(t *testing.T) {
 	s, _ := applyServer(t, `[]`)
-	// A release without the audit API.
-	s.nas.methods = map[string]bool{
-		"user.update": true, "user.delete": true,
-		"system.info": true, "alert.list": true, "pool.query": true, "service.query": true,
-	}
+	s.nas.report = compat.Check(baselines, deps, edited(t, "audit.query", true))
 
 	byID := map[string]Operation{}
 	for _, op := range operationSet(s) {
 		byID[op.ID] = op
 	}
-	if byID["activity.get"].Available {
-		t.Fatal("an operation whose method is absent must be unavailable")
-	}
-	if !strings.Contains(byID["activity.get"].UnavailableReason, "audit.query") {
-		t.Errorf("the reason must name the method: %q", byID["activity.get"].UnavailableReason)
-	}
-	// Omitting it would leave an operator wondering whether the feature exists.
 	if _, present := byID["activity.get"]; !present {
 		t.Fatal("an unavailable operation must still be declared")
 	}
-	// The rest are unaffected: this is per operation, not per target version.
-	if !byID["password.set"].Available {
-		t.Errorf("an unrelated operation must stay available: %q", byID["password.set"].UnavailableReason)
+	if byID["activity.get"].Available || !strings.Contains(byID["activity.get"].UnavailableReason, "audit.query") {
+		t.Fatalf("activity.get: want withdrawn naming audit.query, got %+v", byID["activity.get"])
+	}
+	for id, op := range byID {
+		if id != "activity.get" && !op.Available {
+			t.Errorf("%s withdrawn by a function it does not use: %q", id, op.UnavailableReason)
+		}
 	}
 }
 
-// A target that will not enumerate its methods is not a target with none.
-// Declaring everything unavailable on one failed read would withdraw the whole
-// surface during an outage.
-func TestAnUnreadMethodListDoesNotWithdrawTheSurface(t *testing.T) {
+// Before the check has answered nothing is withdrawn or held: every call
+// answers busy instead (NAS.ready), so the manifest stays as it is.
+func TestAnUnreadReportWithdrawsNothing(t *testing.T) {
 	s, _ := applyServer(t, `[]`)
-	s.nas.methods = nil
-
+	s.nas.report = nil
 	for _, op := range operationSet(s) {
 		if !op.Available {
-			t.Errorf("%s must stay available when the method list is unknown: %q", op.ID, op.UnavailableReason)
+			t.Errorf("%s must stay declared while the check has not answered: %q", op.ID, op.UnavailableReason)
 		}
 	}
 }
 
-// The two reasons read differently to an operator — "we will not" and "it
-// cannot" — and the version check comes first for a write, because on an
-// untested major no write is offered whatever the method list says. A read is
-// never withdrawn for the version, but its absent method still withdraws it.
-func TestAnUntestedMajorOutranksTheMethodProbe(t *testing.T) {
+// A changed user.update holds the writes through it, password.set among them,
+// on any version; the reads stay declared, their replies marked unchecked.
+func TestAChangedFunctionHoldsItsWritesAndLeavesReadsDeclared(t *testing.T) {
 	s, _ := applyServer(t, `[]`)
-	s.nas.version = "27.10.0"
-	s.nas.methods = map[string]bool{}
-
+	s.nas.version = "TrueNAS-27.04.0"
+	s.nas.report = compat.Check(baselines, deps, edited(t, "user.update", false))
 	for _, op := range operationSet(s) {
-		if op.ID == "account.release" {
-			// Local only: no target version can withdraw it.
-			if !op.Available {
-				t.Errorf("account.release touches nothing on the target and must stay available, got %q", op.UnavailableReason)
-			}
-			continue
+		usesIt := slices.Contains(methodsFor(op.ID), "user.update")
+		if op.Available == usesIt {
+			t.Errorf("%s: available %v (%q), want held only when it writes through user.update", op.ID, op.Available, op.UnavailableReason)
 		}
-		if readOperation(op.ID) {
-			if op.Available || !strings.Contains(op.UnavailableReason, "does not expose") {
-				t.Errorf("%s: a read whose method is absent is withdrawn for the method, got available %v %q", op.ID, op.Available, op.UnavailableReason)
-			}
-			continue
+		if usesIt && !strings.Contains(op.UnavailableReason, "user.update") {
+			t.Errorf("%s: the reason must name the function: %q", op.ID, op.UnavailableReason)
 		}
-		if op.Available {
-			t.Errorf("%s must be unavailable on an untested major", op.ID)
-		}
-		if !strings.Contains(op.UnavailableReason, "27.10") {
-			t.Errorf("%s: the version reason must win, got %q", op.ID, op.UnavailableReason)
+	}
+	s.nas.report = compat.Check(baselines, deps, edited(t, "user.query", false))
+	for _, op := range operationSet(s) {
+		if readOperation(op.ID) && !op.Available {
+			t.Errorf("%s: a read through a changed function stays declared, got %q", op.ID, op.UnavailableReason)
 		}
 	}
 }
@@ -227,14 +213,14 @@ func TestAnUntestedMajorOutranksTheMethodProbe(t *testing.T) {
 // sent, answers the outage the contract way: 503 TARGET_UNREACHABLE.
 func TestAnUnreadVersionWithdrawsNoRead(t *testing.T) {
 	s, _ := applyServer(t, `[]`)
-	s.nas = newNAS(func() (rpc, error) { return nil, errors.New("dial tcp: i/o timeout") }, []string{"25.04"})
+	s.nas = newNAS(func() (rpc, error) { return nil, errors.New("dial tcp: i/o timeout") })
 
 	for _, op := range operationSet(s) {
 		if readOperation(op.ID) && !op.Available {
 			t.Errorf("%s withdrawn before the version was read: %q", op.ID, op.UnavailableReason)
 		}
-		if op.ID == "password.set" && op.Available {
-			t.Error("a write must wait for the version")
+		if !op.Available {
+			t.Errorf("%s withdrawn before the check answered: %q", op.ID, op.UnavailableReason)
 		}
 	}
 	rr := postOperation(t, s, "health.get", `{"call_id":"c1","subject":""}`)
