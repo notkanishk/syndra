@@ -315,7 +315,6 @@ describe("a requeue's next step", () => {
     expect(named(r, false).detail).toBe("TrueNAS didn't answer for one change. Once TrueNAS answers, press Send on Pending changes to try again.");
   });
 
-
   it("names no system, never Zitadel, when a send with no passes can't say which (switch unknown)", () => {
     expect(named(result({ requeued: 1 }), null).next).toBe("Open Pending changes to see what has not reached the connected system yet.");
   });

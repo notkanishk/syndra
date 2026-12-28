@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -499,5 +500,11 @@ func TestARevocationDuringAChangedReportMayWaitForTheAddOn(t *testing.T) {
 	body = revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
 	if strings.Contains(body, "by itself") || !strings.Contains(body, "Syndra keeps trying to reach it. Until it is applied, the account there still works. It waits in Pending changes until you press Send.") {
 		t.Errorf("drain off, add-on held down: %s", body)
+	}
+
+	propagation.SetDrainEvery(time.Minute)
+	body = revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
+	if !regexp.MustCompile(`Syndra keeps trying to reach it\. Until it is applied, the account there still works\. Syndra applies it by itself when \S+ answers\.`).MatchString(body) {
+		t.Errorf("drain on, add-on held down: %s", body)
 	}
 }
