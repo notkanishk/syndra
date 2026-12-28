@@ -288,6 +288,12 @@ key, the designed features' included.
       "available": true
     },
     {
+      "id": "function.retry",
+      "scope": "admin",
+      "confirm": true,
+      "available": true
+    },
+    {
       "id": "account.purge",
       "scope": "admin",
       "confirm": true,
