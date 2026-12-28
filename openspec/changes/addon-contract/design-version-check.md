@@ -414,7 +414,10 @@ A read reply already says whether it can be concluded from: `current`, and
 `stale` when it cannot (`common/stale.json`). The flag is one more reason
 there, **`stale.reason: "unchecked"`**, with `current: false` and the
 add-on's sentence in `note`. `taken_at` stays the real moment of the read.
-It is set for a `changed` function only.
+It is set for a function the report does not judge `unchanged`:
+`changed`, and also `missing` or unread, failing closed; and for any read
+whose connection was replaced before it answered. The check's own reads
+(`system.version`, `auth.me`, `core.get_methods`) are never marked.
 
 Why not a new sibling field: every consumer already refuses to conclude from
 a reply that is not current. A new field would be safe only once every
