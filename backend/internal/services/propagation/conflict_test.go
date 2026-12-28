@@ -357,8 +357,15 @@ func TestAReplanThatGivesNoFingerprintSaysWhy(t *testing.T) {
 		"refused for the app's version": {
 			plan: addons.PlanResult{Outcome: addons.OutcomeUnreached, Status: 503,
 				Code: addons.CodeTargetVersionUnsupported,
-				Why:  addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update", RetryAfter: 3600}, HeldBy: []string{"user.update"}},
+				Why:  addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update", RetryAfter: 3600}, Held: addons.VersionHold{Functions: []string{"user.update"}}},
 			settle: deferred, why: "TrueNAS changed something this needs; nothing was sent. Update the add-on.",
+			held: []string{"user.update"}, delay: time.Hour,
+		},
+		"refused for a function the add-on stopped": {
+			plan: addons.PlanResult{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported,
+				Why:  addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update", RetryAfter: 3600},
+				Held: addons.VersionHold{Functions: []string{"user.update"}, Verdict: "unchanged", Stopped: true}},
+			settle: deferred, why: "Syndra's add-on stopped a function this needs after TrueNAS accepted a change twice and didn't make it; nothing was sent. Check the account in TrueNAS, then press Try again",
 			held: []string{"user.update"}, delay: time.Hour,
 		},
 		"refused for the app's version, naming no function": {

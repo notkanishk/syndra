@@ -151,14 +151,10 @@ type PlanResult struct {
 	// re-plan is held for the app's version on TARGET_VERSION_UNSUPPORTED,
 	// whatever functions it names.
 	Code string `json:"-"`
-	// HeldBy is a TARGET_VERSION_UNSUPPORTED refusal's details.functions, as
-	// ApplyResponse.HeldBy: what a held re-plan records (held_by,
-	// design-version-check §14). Nil on any other reply.
-	HeldBy []string `json:"-"`
-	// HeldVerdict is its details.verdict, as ApplyResponse.HeldVerdict.
-	HeldVerdict string `json:"-"`
-	// HeldStopped is its details.stopped, as ApplyResponse.HeldStopped.
-	HeldStopped bool `json:"-"`
+	// Held is a TARGET_VERSION_UNSUPPORTED refusal's details, as
+	// ApplyResponse.Held: what a held re-plan records (held_by,
+	// design-version-check §14). Zero on any other reply.
+	Held VersionHold `json:"-"`
 }
 
 // Read is the plan's `read`, or NotRead when no plan may be issued from it:
@@ -361,7 +357,7 @@ func planChunk(ctx context.Context, a *Addon, target string, subjects []PlanSubj
 		LifecycleRefusal: resp.LifecycleRefusal, Code: resp.Code,
 	}
 	if resp.Code == CodeTargetVersionUnsupported {
-		out.HeldBy, out.HeldVerdict, out.HeldStopped = heldDetails(resp.Body)
+		out.Held = heldDetails(resp.Body)
 	}
 	if resp.Outcome == OutcomeSucceeded {
 		var decoded planWire

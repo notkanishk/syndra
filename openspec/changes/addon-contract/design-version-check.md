@@ -931,14 +931,16 @@ the held row's, whole.
   the add-on. Both: check the account, update the add-on, then Try again;
   the update first, since a trial through a function the add-on still holds
   for its schema tests nothing. The words are §9's rows.
-  A refusal's own `details` are read with the report, in the same function
-  (`holdNeeds`): they are newer than a report kept before a stop the add-on
-  stored since its last poll. The refusal says when it is a stop:
-  `details.stopped: true` (contract 2, no back-compat; owner, 29 Dec 2026).
-  Absent is no stop, whatever the verdict, since the add-on also refuses
-  `unchanged` when a reply fails its strict decode (§7). So stopped is the
-  flag, else the report's own record; the update is asked when the verdict
-  is `changed` or `missing`, or when the refusal is no stop. Never
+  A refusal's own `details` (one `addons.VersionHold`) are read in the same
+  function (`holdNeeds`), and when it carries a verdict the refusal alone
+  decides: it is newer than any report Syndra kept, which may predate a stop
+  the add-on stored since its last poll, or keep a record Try again has
+  since cleared. The refusal says when it is a stop: `details.stopped: true`
+  (contract 2, no back-compat; owner, 29 Dec 2026). Absent is no stop,
+  whatever the verdict and whatever the report, since the add-on also
+  refuses `unchanged` when a reply fails its strict decode (§7). The update
+  is asked when the verdict is `changed` or `missing`, or when the refusal
+  is no stop. The report decides only when there is no refusal. Never
   `unchanged` alone read as a stop.
 - **The report is re-run at once.** Storing, rewriting, narrowing or
   deleting a record re-runs `Check` with the records as they now stand, in

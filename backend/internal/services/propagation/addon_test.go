@@ -1222,7 +1222,7 @@ func TestBusyCopySaysWhoSendsItNext(t *testing.T) {
 // background drain runs and claims the row, otherwise the operator's Send.
 func TestHeldCopySaysWhoSendsItNext(t *testing.T) {
 	held := func(row models.PendingPropagation) string {
-		return versionHeldWhy("TrueNAS", row, nil, "", false, addons.VersionCheck{})
+		return versionHeldWhy("TrueNAS", row, addons.VersionHold{}, addons.VersionCheck{})
 	}
 	const lede = "TrueNAS changed something this needs; nothing was sent. Update the add-on. "
 	if got, want := held(addonRow("o1")), lede+"Syndra sends it again by itself."; got != want {
@@ -1271,7 +1271,7 @@ func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
 		if held != "" {
 			names = strings.Split(held, ",")
 		}
-		if got := versionHeldWhy("TrueNAS", addonRow("o1"), names, "", false, report); got != want {
+		if got := versionHeldWhy("TrueNAS", addonRow("o1"), addons.VersionHold{Functions: names}, report); got != want {
 			t.Errorf("held by %q: %q, want %q", held, got, want)
 		}
 	}
@@ -1283,16 +1283,26 @@ func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
 	t.Cleanup(swap(&addonState, func(string) addons.HealthState {
 		return addons.HealthState{State: addons.StateAnswering, VersionCheck: report}
 	}))
-	h.resp = addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported, HeldBy: []string{"user.update"}}
+	h.resp = addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported, Held: addons.VersionHold{Functions: []string{"user.update"}}}
 	if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != stopped {
 		t.Fatalf("the pass: %q %v, want %q", why, err, stopped)
 	}
 
-	// A schema change since the poll, on a function the kept report has
-	// stopped: the refusal's changed asks for the update too.
-	h.resp.HeldVerdict = "changed"
-	if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != both {
-		t.Fatalf("changed since the poll: %q %v, want %q", why, err, both)
+	// A refusal decides alone (design-version-check §12, "absent is no stop,
+	// whatever the verdict"): a kept report's record, perhaps cleared by Try
+	// again and not yet polled, never turns a refusal with no stop flag into
+	// a stop. A schema change on a still-stopped function asks for both.
+	for _, c := range []struct {
+		verdict string
+		flag    bool
+		want    string
+	}{
+		{"unchanged", false, update}, {"changed", false, update}, {"changed", true, both},
+	} {
+		h.resp.Held.Verdict, h.resp.Held.Stopped = c.verdict, c.flag
+		if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != c.want {
+			t.Errorf("verdict %q, stopped %v, report holding a record: %q %v, want %q", c.verdict, c.flag, why, err, c.want)
+		}
 	}
 
 	// A stop stored after the last health poll: the kept report has no record
@@ -1313,14 +1323,19 @@ func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
 		{"unchanged", false, update}, {"changed", false, update}, {"missing", false, update}, {"", false, update},
 		{"unchanged", true, stopped}, {"changed", true, both}, {"missing", true, both},
 	} {
-		h.resp.HeldVerdict, h.resp.HeldStopped = c.verdict, c.flag
+		h.resp.Held.Verdict, h.resp.Held.Stopped = c.verdict, c.flag
 		if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != c.want {
 			t.Errorf("verdict %q, stopped %v, before the poll: %q %v, want %q", c.verdict, c.flag, why, err, c.want)
 		}
 	}
-	// The answer itself, not only its sentence: a refusal that is no stop asks for an update.
-	if stopped, update := holdNeeds(addons.VersionCheck{}, []string{"user.update"}, "unchanged", false); stopped || !update {
-		t.Errorf("a decode failure's refusal: stopped %v update %v, want an update", stopped, update)
+	// The answer itself, not only its sentence: a refusal that is no stop asks
+	// for an update, even when the report still holds a record.
+	for _, r := range []addons.VersionCheck{{}, report} {
+		for _, verdict := range []string{"unchanged", "changed"} {
+			if stopped, update := holdNeeds(r, addons.VersionHold{Functions: []string{"user.update"}, Verdict: verdict}); stopped || !update {
+				t.Errorf("a %s refusal with no stop flag, report %v: stopped %v update %v, want an update only", verdict, r.State, stopped, update)
+			}
+		}
 	}
 }
 

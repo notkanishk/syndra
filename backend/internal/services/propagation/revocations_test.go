@@ -393,7 +393,7 @@ func TestAVersionHoldHoldsTheRowAndSendsTheOneBehindIt(t *testing.T) {
 		h.dispatched = append(h.dispatched, req)
 		if req.CallID == "held" {
 			return addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported,
-				Why: addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update"}, HeldBy: []string{"user.update"}}
+				Why: addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update"}, Held: addons.VersionHold{Functions: []string{"user.update"}}}
 		}
 		return addons.ApplyResponse{Outcome: addons.OutcomeSucceeded}
 	}))

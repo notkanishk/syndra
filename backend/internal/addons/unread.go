@@ -141,8 +141,7 @@ func Unread(r CallResponse) Why {
 	case r.Code == CodeTargetVersionUnsupported:
 		// The add-on behind its app: the functions it names are the detail, and
 		// it says when to ask again (design-version-check §7).
-		held, _, _ := heldDetails(r.Body)
-		return Why{Reason: ReasonAddonOutdated, Detail: strings.Join(held, ", "), RetryAfter: r.RetryAfter}
+		return Why{Reason: ReasonAddonOutdated, Detail: strings.Join(heldDetails(r.Body).Functions, ", "), RetryAfter: r.RetryAfter}
 	case r.Code == codeTargetBusy:
 		return Why{Reason: ReasonBusy, Detail: problemDetail(r.Body), RetryAfter: max(1, r.RetryAfter)}
 	case r.Code == codeTargetUnreachable, r.Code == codeNoCurrentRead, r.Code == codeTargetUnreadable:
@@ -173,11 +172,24 @@ func Unread(r CallResponse) Why {
 	return Why{Reason: ReasonReadRefused, Detail: problemDetail(r.Body)}
 }
 
-// heldDetails is a TARGET_VERSION_UNSUPPORTED refusal's details: functions,
-// the app functions the add-on is behind on, nil when it names none; its
-// verdict ("" when absent); and stopped, whether the refusal is a stop
-// (details.stopped, absent is not: design-version-check §12).
-func heldDetails(body []byte) (functions []string, verdict string, stopped bool) {
+// VersionHold is a TARGET_VERSION_UNSUPPORTED refusal's details, the one value a
+// held apply or plan carries (ApplyResponse.Held, PlanResult.Held).
+type VersionHold struct {
+	// Functions are the app functions the add-on is behind on, which the row
+	// records (held_by, design-version-check §14); nil when it names none.
+	Functions []string
+	// Verdict is details.verdict: changed or missing asks for an update (the
+	// verdict is the schema's alone, §12.2); "" when there is no refusal or
+	// it says none.
+	Verdict string
+	// Stopped is details.stopped: the add-on stopped a function it needs.
+	// Absent is not a stop (§12).
+	Stopped bool
+}
+
+// heldDetails is a TARGET_VERSION_UNSUPPORTED refusal's details, the zero
+// VersionHold when they do not decode strictly as a whole.
+func heldDetails(body []byte) VersionHold {
 	var p struct {
 		Details struct {
 			Functions []string `json:"functions"`
@@ -186,9 +198,9 @@ func heldDetails(body []byte) (functions []string, verdict string, stopped bool)
 		} `json:"details"`
 	}
 	if DecodeReply(body, &p) != nil {
-		return nil, "", false
+		return VersionHold{}
 	}
-	return boundFunctions(p.Details.Functions), p.Details.Verdict, p.Details.Stopped
+	return VersionHold{Functions: boundFunctions(p.Details.Functions), Verdict: p.Details.Verdict, Stopped: p.Details.Stopped}
 }
 
 // boundFunctions is the add-on's function names held to a bound, as a hold
