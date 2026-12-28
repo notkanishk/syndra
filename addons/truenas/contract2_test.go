@@ -432,7 +432,9 @@ func TestV2SchemasRefuseWhatTheyShould(t *testing.T) {
 		{"a record on a read function", "health.json", "health_held.json", v2Edit("effect", "read", "version_check", "functions", 0)},
 		{"a record without seen_at", "health.json", "health_held.json", v2Edit("seen_at", nil, "version_check", "functions", 0, "observed", 0)},
 		{"a record seen at a time not in UTC", "health.json", "health_held.json", v2Edit("seen_at", "2026-12-27T14:05:12+05:30", "version_check", "functions", 0, "observed", 0)},
-		{"a record seen at a time that is not RFC 3339", "health.json", "health_held.json", v2Edit("seen_at", "27 Dec 2026", "version_check", "functions", 0, "observed", 0)},
+		// Ends in Z, so only the date-time format can refuse it: month 13, day 45.
+		{"a record seen at a time that is not RFC 3339", "health.json", "health_held.json", v2Edit("seen_at", "2026-13-45T00:00:00Z", "version_check", "functions", 0, "observed", 0)},
+		{"a record with an empty subject", "health.json", "health_held.json", v2Edit("subject", "", "version_check", "functions", 0, "observed", 0)},
 		{"a record without narrowed", "health.json", "health_held.json", v2Edit("narrowed", nil, "version_check", "functions", 0, "observed", 0)},
 		{"a record with an empty reason", "health.json", "health_held.json", v2Edit("detail", "", "version_check", "functions", 0, "observed", 0)},
 		{"an empty list of records", "health.json", "health_held.json", v2Edit("observed", []any{}, "version_check", "functions", 0)},

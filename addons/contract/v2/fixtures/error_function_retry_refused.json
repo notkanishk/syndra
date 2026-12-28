@@ -2,7 +2,7 @@
   "type": "urn:syndra:addon:error:OPERATION_FAILED",
   "title": "Operation failed",
   "status": 409,
-  "detail": "TrueNAS has no stopped record of user.update to try again, so nothing was armed.",
+  "detail": "The add-on has nothing stopped for this account, so there was nothing to try.",
   "code": "OPERATION_FAILED",
   "retry": "never"
 }

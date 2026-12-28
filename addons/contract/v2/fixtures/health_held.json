@@ -5,8 +5,8 @@
   "version_check": {
     "state": "changed",
     "version": "TrueNAS-26.04.0",
-    "note": "TrueNAS stopped 1 function Syndra uses after it misbehaved.",
-    "checked_at": "2026-11-10T09:12:03Z",
+    "note": "Syndra's add-on stopped 1 function after TrueNAS accepted a change twice and didn't make it. Check the account in TrueNAS, then press Try again on the system's page.",
+    "checked_at": "2026-12-28T04:10:47Z",
     "functions": [
       {
         "name": "user.update",
@@ -38,7 +38,7 @@
       }
     ]
   },
-  "last_read_at": "2026-11-10T09:29:41Z",
+  "last_read_at": "2026-12-28T04:29:41Z",
   "credential_scopes": [
     "account.write",
     "audit.read"
@@ -57,6 +57,6 @@
   "log_head": "sha256:7be1c0a94d2f",
   "log_records": 1284,
   "target_reads": 412,
-  "snapshot_taken_at": "2026-11-10T09:25:00Z",
-  "checked_at": "2026-11-10T09:30:00Z"
+  "snapshot_taken_at": "2026-12-28T04:25:00Z",
+  "checked_at": "2026-12-28T04:30:00Z"
 }

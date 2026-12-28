@@ -171,6 +171,20 @@ var operationPolicy = map[string]OperationPolicy{
 		},
 		Effect: EffectAccount,
 	},
+	// Arm one trial of a function the add-on stopped after it misbehaved in
+	// use (design-version-check §12.4): only the waiting change named by
+	// trial_call_id may write through it, and that change's own read-back
+	// alone clears the record. Declared as account.release is: admin,
+	// confirmed, local to the add-on. Nothing dispatches it yet (slice 9j.4).
+	"function.retry": {
+		Scope:   ScopeAdmin,
+		Confirm: true,
+		Params: []ParamSpec{
+			{Name: "function", Type: "string", Required: true},
+			{Name: "trial_call_id", Type: "string", Required: true},
+		},
+		Effect: EffectAccount,
+	},
 	// A member asking about their own storage account: whether it can be used
 	// yet, and how much room is left.
 	//

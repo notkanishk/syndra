@@ -11,7 +11,7 @@ fixture that changed. This file lives above both majors because it spans them.
 function seen misbehaving in use. `seen_at` is RFC 3339 in UTC. The schema
 holds four rules: never empty, at most one record that is the function's
 own, never on an `unchanged` function, and only on a `write` function.
-`function.retry {function, call_id}` is an operation like any other. Its
+`function.retry {function, trial_call_id}` is an operation like any other. Its
 registry entry is in the design word for word and lands with the backend's
 policy entry. Schema: `health.json`. Fixtures, new: `health_held.json`,
 `operation_request_function_retry.json`,
