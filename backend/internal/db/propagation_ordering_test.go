@@ -145,7 +145,7 @@ func TestRevocationClaimReturnsOnlyWithdrawalsAndNeverOvertakesOlderIntent(t *te
 	// op_type; an add-on apply carries a resolved set and cannot be read for it,
 	// so its snapshot records it and the claim reads the row's copy.
 	if !strings.Contains(body, "sendsOnItsOwn") ||
-		!strings.Contains(src, "const sendsOnItsOwn = `(p.op_type = 'revoke' OR p.withdraws_only)`") {
+		!strings.Contains(src, `var sendsOnItsOwn = withdrawsOn("p")`) || withdrawsOn("p") != "(p.op_type = 'revoke' OR p.withdraws_only)" {
 		t.Fatal("the background claim must return only withdrawals: 'add' confers, 'replace' both confers and withdraws, and an undeclared 'apply' may do either")
 	}
 	// And nothing widens it. runnerSends is sendsOnItsOwn followed only by
@@ -255,11 +255,20 @@ func TestRetentionAndThePendingSetAgreeWithTheStatusVocabulary(t *testing.T) {
 // backtick-quoted or not.
 func constValue(t *testing.T, src, name string) string {
 	t.Helper()
-	m := regexp.MustCompile(`(?s)const ` + regexp.QuoteMeta(name) + ` = ` + "`" + `(.*?)` + "`").FindStringSubmatch(src)
+	def := constDef(t, src, name)
+	m := regexp.MustCompile(`(?s)^(?:const|var) ` + regexp.QuoteMeta(name) + ` = ` + "`" + `(.*?)` + "`$").FindStringSubmatch(def)
 	if m == nil {
 		t.Fatalf("const %s not found", name)
 	}
 	return m[1]
+}
+
+// withdrawsIn spells out each withdrawsOn(alias) a declaration concatenates,
+// so the statement is asserted as Postgres reads it.
+var withdrawsCall = regexp.MustCompile("` \\+ withdrawsOn\\(\"(\\w+)\"\\) \\+ `")
+
+func withdrawsIn(s string) string {
+	return withdrawsCall.ReplaceAllStringFunc(s, func(m string) string { return withdrawsOn(withdrawsCall.FindStringSubmatch(m)[1]) })
 }
 
 // constDef is the text of a const declaration in src, from its name to the end
@@ -279,11 +288,14 @@ func constDef(t *testing.T, src, name string) string {
 	t.Helper()
 	i := strings.Index(src, "const "+name+" =")
 	if i < 0 {
+		i = strings.Index(src, "var "+name+" =")
+	}
+	if i < 0 {
 		t.Fatalf("no const %s", name)
 	}
 	j := strings.Index(src[i:], "\n\n")
 	if j < 0 {
-		return src[i:]
+		return withdrawsIn(src[i:])
 	}
-	return src[i : i+j]
+	return withdrawsIn(src[i : i+j])
 }

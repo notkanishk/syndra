@@ -174,7 +174,8 @@ func observeInterval() time.Duration {
 var startupWaits = []time.Duration{2 * time.Second, 3 * time.Second, 5 * time.Second, 10 * time.Second, 15 * time.Second, 30 * time.Second, 45 * time.Second}
 
 // startHealthProbes runs the first addons.ProbeAll and returns when it is done
-// (at most one probe timeout: the targets are probed in parallel), then leaves
+// (at most one probe's wait for the writer, its read and its release: the
+// targets are probed in parallel), then leaves
 // the periodic probe running from one interval on.
 func startHealthProbes(ctx context.Context) {
 	if len(addonsRegistered()) == 0 {
