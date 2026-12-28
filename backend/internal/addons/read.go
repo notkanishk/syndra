@@ -822,8 +822,7 @@ func probe(ctx context.Context, target string) {
 	if _, err := Get(target); err != nil {
 		return
 	}
-	h := readHealth(ctx, target)
-	changed := monitor.observe(target, h, timeNow().UTC())
+	changed := monitor.observe(target, readHealth(ctx, target), timeNow().UTC())
 	if !changed {
 		return
 	}
@@ -836,14 +835,22 @@ func probe(ctx context.Context, target string) {
 		monitor.markUnreleased(target)
 		log.Printf("[ADDON-HEALTH] %s's version report changed but its held changes could not be released: %v (tried again at the next probe)", target, err)
 	}
-	// The one emitter of a stopped function's events (design-version-check
-	// §12.2), after the report is stored. An unread report lists no record,
-	// so it is never handed: it would clear every hold.
-	if report := h.VersionCheck; report.State != CheckUnread {
-		if err := recordFunctionHolds(ctx, target, report.Version, report.holds()); err != nil {
-			monitor.markUnreleased(target)
-			log.Printf("[ADDON-HEALTH] %s's stopped functions could not be recorded: %v (tried again at the next probe)", target, err)
-		}
+	recordStopped(ctx, target)
+}
+
+// recordStopped is the one emitter of a stopped function's events
+// (design-version-check §12.2): the report just stored, handed to the store
+// that tells each hold once. Only after an answered report changed; an unread
+// report lists no record, so it is never handed: it would clear every hold.
+// A failure is flagged as a failed release is, so the next probe hands it again.
+func recordStopped(ctx context.Context, target string) {
+	report := monitor.state(target, timeNow().UTC()).VersionCheck
+	if report.State == CheckUnread {
+		return
+	}
+	if err := recordFunctionHolds(ctx, target, report.Version, report.holds()); err != nil {
+		monitor.markUnreleased(target)
+		log.Printf("[ADDON-HEALTH] %s's stopped functions could not be recorded: %v (tried again at the next probe)", target, err)
 	}
 }
 
