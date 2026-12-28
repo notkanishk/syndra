@@ -886,8 +886,28 @@ the held row's, whole.
 - **Staff are told three ways,** from one emitter, on the monitor's first
   health answer that shows the hold: a Home attention item, the system
   page's notice (§9's `changed` notice, with the reason), and an audit event
-  (`addon.function_held`: system, function, the TrueNAS version, the reason,
-  the row).
+  (`addon.function_held`: the system as its `resource_id`, the subject as its
+  person, and in `details` the function, the TrueNAS version, the reason,
+  whether it is narrowed, and `seen_at`). **No row:** the owner
+  decided on 28 Dec 2026 to leave the row out of `addon.function_held` and
+  `addon.function_cleared`. `observed[]` carries no `call_id`, and carrying
+  one would be a later contract change.
+- **Once per hold.** A hold is (target, function, subject, narrowed,
+  `seen_at`) from `observed[]`; a rewritten record has a new `seen_at`, so it
+  is a new hold, and a function-wide stop later narrowed to its account logs
+  cleared for the function and held for the account (owner, 28 Dec 2026).
+  The emitter is `addons.releaseIfChanged` (after probe's and Recheck's
+  reads), handed the report `observe` just stored, and only when it changed;
+  a failed read, or a report not read (`VersionCheck.Read`: unread, absent
+  or a state this Syndra does not know), hands it nothing, so it clears
+  nothing. `audit_logs` is the store (`db.RecordFunctionHolds`): held is a
+  record of the report, cleared is a held event whose record the report no
+  longer lists, each written `ON CONFLICT DO NOTHING` against migration
+  000105's partial unique index on the hold, so two writers write it once.
+  So once holds across a restart with nothing else kept. The
+  Home item reads `VersionCheck.Stopped` (any record) off the monitor's last
+  answered report, so a hold narrowed to one account, which leaves the state
+  `unchanged`, shows too.
 - **One field, one fact** (owner, 28 Dec 2026). `functions[].verdict`
   (`unchanged`, `changed`, `missing`) is the schema's own verdict, and
   nothing else. `version_check.state` is `changed` if and only if some
@@ -1112,6 +1132,16 @@ trial does neither: the report is the same.
   would miss it. While the narrowed record stands, the count also takes
   that account's latest removal row ended there: someone who left still has
   access, which is what the count is for.
+- **Its removal's reply says so.** A revocation's reply (`notYetLanded`)
+  reads the report and the person removed once (`propagation.RemovalNeeds`,
+  with `holdNeeds`, the held row's own reading): a narrowed record for that
+  person is certain (`certain`), since their row ends `blocked` until Try
+  again, so the reply says it waits; one for anyone else holds nothing of
+  theirs. A function stopped for everyone only may hold the removal: the
+  row is not sent before the reply, so it has no `held_by`, and Syndra
+  cannot know before sending which functions a removal uses (§14), so the
+  reply says it "may wait on its add-on" and what to do if it does (owner,
+  28 Dec 2026; PR 307 fix round 4).
 
 Only an observed record can be tried again. A schema change has no button:
 the add-on does not know the new shape, and one more try would be sending

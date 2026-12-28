@@ -826,7 +826,7 @@ func probe(ctx context.Context, target string) {
 	if _, err := Get(target); err != nil {
 		return
 	}
-	_, _ = lockedRead(ctx, target, true)
+	_, _ = lockedRead(ctx, target, foldMisses)
 }
 
 // ReasonCheckInProgress is Try again's read that could not take the target's
@@ -852,7 +852,7 @@ func Recheck(ctx context.Context, target string) TargetHealth {
 	if _, err := Get(target); err != nil {
 		return TargetHealth{Outcome: OutcomeUnreached, Err: err}
 	}
-	h, err := lockedRead(ctx, target, false)
+	h, err := lockedRead(ctx, target, answersOnly)
 	switch {
 	case errors.Is(err, errWriterBusy):
 		return TargetHealth{Outcome: OutcomeUnreached, Err: err, Why: Why{Reason: ReasonCheckInProgress}}
@@ -861,6 +861,13 @@ func Recheck(ctx context.Context, target string) TargetHealth {
 	}
 	return h
 }
+
+// lockedRead's misses: the probe folds a miss into the monitor (foldMisses);
+// Recheck keeps an answer only (answersOnly), as Health says.
+const (
+	foldMisses  = true
+	answersOnly = false
+)
 
 // lockedRead is the probe's and Recheck's one step as the target's writer
 // (healthMonitor.writer): take the writer, read with a fresh probeTimeout,
@@ -914,6 +921,23 @@ func releaseIfChanged(ctx context.Context, target string, report VersionCheck, c
 		monitor.markUnreleased(target)
 		log.Printf("[ADDON-HEALTH] %s's version report (%s, version %s) changed but its held changes could not be released: %v (tried again at the next probe)", target, report.State, report.Version, err)
 	}
+	recordStopped(release, target, report)
+}
+
+// recordStopped is the one emitter of a stopped function's events
+// (design-version-check §12.2): report, the one observe just stored, handed
+// to the store that tells each hold once. Only after an answered report
+// changed, and only a read one (VersionCheck.Read): any other lists no record
+// it can vouch for, and handed it would clear every hold. A failure is flagged
+// as a failed release is, so the next probe hands it again.
+func recordStopped(ctx context.Context, target string, report VersionCheck) {
+	if !report.Read() {
+		return
+	}
+	if err := recordFunctionHolds(ctx, target, report.Version, report.records()); err != nil {
+		monitor.markUnreleased(target)
+		log.Printf("[ADDON-HEALTH] %s's stopped functions could not be recorded: %v (tried again at the next probe)", target, err)
+	}
 }
 
 // LastHealth is the monitor's last probe of a target: what a page shows
@@ -964,13 +988,21 @@ type VersionCheck struct {
 }
 
 // VerdictUnchanged is a function the add-on's app answers as it was built
-// for; CheckChanged a report with at least one function changed or missing.
-// Both are the schema's alone: a function the add-on stopped says so in its
-// observed records, never in its verdict (design-version-check §12.2).
+// for; CheckUnchanged and CheckChanged are the two states of a report the
+// add-on read (changed: at least one function's verdict changed or missing);
+// unread is one it could not. All are the schema's alone: a function the
+// add-on stopped says so in its observed records, never in its verdict
+// (design-version-check §12.2).
 const (
 	VerdictUnchanged = "unchanged"
+	CheckUnchanged   = "unchanged"
 	CheckChanged     = "changed"
 )
+
+// Read says the add-on read its app for this report: a state it names as
+// read. Unread, absent and any state this Syndra does not know are not, so
+// nothing is concluded from their functions (fail closed).
+func (c VersionCheck) Read() bool { return c.State == CheckUnchanged || c.State == CheckChanged }
 
 // Halts says the add-on holds changes (design-version-check §12.2, "the pass
 // halts on holds"): a function's schema changed or went missing (State), or
@@ -1059,6 +1091,30 @@ func (w healthWire) view(target string, status int, c Clock) TargetHealth {
 		UnauditedShares: w.UnauditedShares, SharesReadable: w.SharesReadable,
 		Outcome: OutcomeSucceeded, Status: status,
 	}
+}
+
+// Stopped says the add-on stopped a function, or a function for one account,
+// after it misbehaved in use (design-version-check §12.2): any observed
+// record. The one test of the fact; a narrowed record alone leaves State
+// unchanged, so State never says it.
+func (c VersionCheck) Stopped() bool {
+	return slices.ContainsFunc(c.Functions, func(f VersionFunction) bool { return len(f.Observed) > 0 })
+}
+
+// records is every observed record of the report, as the emitter keys them.
+// A record with no subject or no seen_at breaks the contract and is never a
+// real stop, so it is skipped.
+func (c VersionCheck) records() []db.FunctionHold {
+	var out []db.FunctionHold
+	for _, f := range c.Functions {
+		for _, r := range f.Observed {
+			if r.Subject == "" || r.SeenAt == "" {
+				continue
+			}
+			out = append(out, db.FunctionHold{Function: f.Name, Subject: r.Subject, SeenAt: r.SeenAt, Detail: r.Detail, Narrowed: r.Narrowed})
+		}
+	}
+	return out
 }
 
 // ErrLifecycleRefused is the add-on answering a lifecycle change with no: it

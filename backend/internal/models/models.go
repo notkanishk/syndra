@@ -967,6 +967,21 @@ type GovernanceSummary struct {
 	// yes, and nobody has since seen it land." Folding them together would
 	// hide which one an operator is looking at.
 	UnconfirmedWrites UnconfirmedWriteSummary `json:"unconfirmed_writes"`
+	// StoppedSystems are the systems whose add-on stopped a function, or a
+	// function for one account, after their app accepted a change twice and
+	// didn't make it (design-version-check §12.2, §12.5): Home's item. From
+	// the health monitor's last answered report, so no page read reaches the
+	// add-on.
+	StoppedSystems []StoppedSystem `json:"stopped_systems"`
+}
+
+// StoppedSystem is one system Home names for a stopped function: its product,
+// for "{product} didn't do what Syndra asked on {system}", and the people who
+// left that it keeps access for (the waiting-removals count, §9).
+type StoppedSystem struct {
+	Target   string `json:"target"`
+	Product  string `json:"product,omitempty"`
+	Removals int    `json:"removals"`
 }
 
 // UnconfirmedWrite is one accepted write no read has since observed.
