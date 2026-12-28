@@ -211,6 +211,12 @@ describe("a wait that can be stopped (D-1 #11)", () => {
     expect(stop.closest("p")).toBeNull();
   });
 
+  // jsdom has no layout: at 320 the rule that stops the line running past the card is the class.
+  it("lets its line break anywhere", () => {
+    render(<RetryWait name="TrueNAS" retry={retry} onStop={() => {}} />);
+    expect(screen.getByRole("button", { name: "Stop waiting" }).closest("[data-card-row]")!.querySelector("span[id]")).toHaveClass("[overflow-wrap:anywhere]");
+  });
+
   it("draws nothing but its status region before a wait", () => {
     const { container } = render(<RetryWait name="TrueNAS" retry={{ ...retry, waiting: false }} onStop={() => {}} />);
     expect(screen.queryByRole("button", { name: "Stop waiting" })).toBeNull();

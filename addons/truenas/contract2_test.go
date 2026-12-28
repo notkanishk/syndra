@@ -113,6 +113,7 @@ var v2Messages = []struct{ fixture, schema string }{
 	{"manifest_truenas.json", "manifest.json"},
 	{"manifest_inventory.json", "manifest.json"},
 	{"health.json", "health.json"},
+	{"health_held.json", "health.json"},
 	{"subjects.json", "subjects.json"},
 	{"subjects_stale.json", "subjects.json"},
 	{"subjects_cooldown.json", "subjects.json"},
@@ -130,6 +131,9 @@ var v2Messages = []struct{ fixture, schema string }{
 	{"operation_response_health_result.json", "operation_response.json"},
 	{"operation_response_records.json", "operation_response.json"},
 	{"operation_response_no_change.json", "operation_response.json"},
+	{"operation_request_function_retry.json", "operation_request.json"},
+	{"operation_response_function_retry.json", "operation_response.json"},
+	{"error_function_retry_refused.json", "error.json"},
 	{"status.json", "common/status.json"},
 	{"records.json", "common/records.json"},
 	{"activity.json", "common/activity.json"},
@@ -422,6 +426,18 @@ func TestV2SchemasRefuseWhatTheyShould(t *testing.T) {
 		{"health without version_check", "health.json", "health.json", v2Edit("version_check", nil)},
 		{"version_check with a state outside the set", "health.json", "health.json", v2Edit("state", "tested", "version_check")},
 		{"version_check function with a verdict outside the set", "health.json", "health.json", v2Edit("verdict", "trusted", "version_check", "functions", 0)},
+		// A function seen misbehaving in use (design-version-check §12.5).
+		{"a function's own record on an unchanged function", "health.json", "health_held.json", v2Edit("verdict", "unchanged", "version_check", "functions", 0)},
+		{"two records that are the function's own", "health.json", "health_held.json", v2Edit("narrowed", false, "version_check", "functions", 0, "observed", 1)},
+		{"a record on a read function", "health.json", "health_held.json", v2Edit("effect", "read", "version_check", "functions", 0)},
+		{"a record without seen_at", "health.json", "health_held.json", v2Edit("seen_at", nil, "version_check", "functions", 0, "observed", 0)},
+		{"a record seen at a time not in UTC", "health.json", "health_held.json", v2Edit("seen_at", "2026-12-27T14:05:12+05:30", "version_check", "functions", 0, "observed", 0)},
+		// Ends in Z, so only the date-time format can refuse it: month 13, day 45.
+		{"a record seen at a time that is not RFC 3339", "health.json", "health_held.json", v2Edit("seen_at", "2026-13-45T00:00:00Z", "version_check", "functions", 0, "observed", 0)},
+		{"a record with an empty subject", "health.json", "health_held.json", v2Edit("subject", "", "version_check", "functions", 0, "observed", 0)},
+		{"a record without narrowed", "health.json", "health_held.json", v2Edit("narrowed", nil, "version_check", "functions", 0, "observed", 0)},
+		{"a record with an empty reason", "health.json", "health_held.json", v2Edit("detail", "", "version_check", "functions", 0, "observed", 0)},
+		{"an empty list of records", "health.json", "health_held.json", v2Edit("observed", []any{}, "version_check", "functions", 0)},
 
 		// calls and stats
 		{"call in doubt carrying a reply", "call.json", "call.json", v2Edit("state", "in_doubt")},
@@ -477,6 +493,9 @@ func TestV2SchemasAcceptWhatTheyShould(t *testing.T) {
 		{"a stale reply that says only why", "subjects.json", "subjects_stale.json", v2Also(v2Edit("retry_after", nil, "stale"), v2Edit("note", nil, "stale"))},
 		{"a stale reply that says unreachable", "subjects.json", "subjects_stale.json", v2Edit("reason", "unreachable", "stale")},
 		{"a stale reply that says unchecked and names its functions", "subjects.json", "subjects_stale.json", v2Also(v2Edit("reason", "unchecked", "stale"), v2Edit("functions", []any{"group.query", "user.query"}, "stale"))},
+		{"an unchanged function with only one account's records", "health.json", "health_held.json", v2Also(
+			v2Edit("verdict", "unchanged", "version_check", "functions", 0), v2Edit("narrowed", true, "version_check", "functions", 0, "observed", 0))},
+		{"a missing function that still holds its own record", "health.json", "health_held.json", v2Edit("verdict", "missing", "version_check", "functions", 0)},
 		{"an unread version check names no function", "health.json", "health.json", v2Also(
 			v2Edit("state", "unread", "version_check"), v2Edit("version", nil, "version_check"), v2Edit("functions", []any{}, "version_check"))},
 		{"a held write names its field", "error.json", "error_target_version_unsupported.json", v2Edit("field", "smb", "details")},

@@ -885,6 +885,25 @@ the held row's, whole.
   page's notice (§9's `changed` notice, with the reason), and an audit event
   (`addon.function_held`: system, function, the TrueNAS version, the reason,
   the row).
+- **The verdict is re-run at once.** Storing, rewriting, narrowing or
+  deleting a record re-runs `Check` with the records as they now stand, in
+  the same `s.mutate` that writes the record, so no `health` answer between
+  the two shows a function with its own record as `unchanged`, or a cleared
+  one as `changed` (the schema's rule, §12.5). `version_check.checked_at`
+  moves to that moment: the report changed, though no schema was read.
+- **The note says what to do.** While a function's own record stands,
+  `version_check.note` names the add-on as the actor and ends on checking
+  the account and Try again, never on "Update the add-on", which a
+  misbehaviour does not call for: "Syndra's add-on stopped {m} function(s)
+  after {product} accepted a change twice and didn't make it. Check the
+  account in {product}, then press Try again on the system's page." With a
+  changed function too, the note says both, and "Update the add-on" stays
+  with the changed function's part. While only narrowed records stand, the
+  state stays `unchanged` and the note says the same of the accounts:
+  "Syndra's add-on stopped a change for {n} account(s) after {product}
+  accepted it twice and didn't make it. Check the account in {product},
+  then press Try again on the system's page." No note names a function or
+  an account; the records do.
 
 ### 12.3 Persistence
 
@@ -894,6 +913,12 @@ the held row's, whole.
 second record: it never overwrites the first, and the two never flip. Each
 record holds the TrueNAS version, the reason, the account, the row's
 `call_id`, when, and the trial while one is armed (§12.4).
+
+**A subject has at most one record per function.** Storing a record for
+subject S deletes, in the same `mutate`, any other record of that function
+for S, so a function's own record and a narrowed one never name the same
+account. That is what lets Try again name a record by its subject alone
+(§12.5), with `seen_at` as its precondition.
 
 It must persist: it is evidence of something that happened, and a restart
 cannot derive it again without making the same bad write. It lives in the
@@ -950,12 +975,14 @@ fallback for "no row waiting": step 1 always has a row.
        carry falsely. Both existing callers keep that sentence: the role-change caller and
        `ConvergeSubjectOn`'s (holds made or lifted, directory deactivations,
        project changes; `grant_convergence.go:15`, `:216-221`). Try
-       again passes "Sent to see if {function} works now (Try again)."
+       again passes "Sent to see if it works now (Try again)." (§12.5: Syndra's
+       own sentences name no function.)
      - **No row.** With no accepted manifest, `convergeOn` logs, queues
        nothing and returns no error (`lifecycle_trigger.go:156-163`), so
        that a role change is not rolled back. It now returns an empty id
-       there. Try again reads an empty id as "no trial": it refuses, arms
-       nothing and sends nothing (§12.5's copy).
+       there. Try again reads an empty id as "no trial": it arms nothing,
+       sends nothing, and answers the ending `no_row`, 200 (§12.5). It is an
+       ending, not a refusal.
 
    **Why the backend picks, not the operator.** A picker asks staff which
    waiting change writes a closed field through this function, which they
@@ -966,13 +993,13 @@ fallback for "no row waiting": step 1 always has a row.
    else (`locked`, the lifecycle switch alone: `sendsOnItsOwn`,
    `db/propagations.go:311`). And it answers the case a picker cannot:
    nothing waiting.
-2. **It arms the record** with `function.retry {function, call_id}`: the
-   row's id, which is the `call_id` its apply will carry
+2. **It arms the record** with `function.retry {function, trial_call_id}`:
+   the row's id, which is the `call_id` its apply will carry
    (`propagation/addon.go:204`), with the row's subject as the operation's
    subject. Declared as `account.release` is, in the three places that
    declare one: the add-on's manifest (`capabilities.go:194`:
    `Scope: "admin"`, `Confirm: true`), the backend's policy
-   (`addons/policy.go:163`; `function` and `call_id` required strings) and
+   (`addons/policy.go:163`; `function` and `trial_call_id` required strings) and
    `registry/operations.json`. Signed like every operation, refused without
    the confirmation, audited as `addon.function_retried` (system, function,
    TrueNAS version, the row, who). It is local: `methodsFor` names no
@@ -981,7 +1008,9 @@ fallback for "no row waiting": step 1 always has a row.
    release does (`operations.go:483`), so the add-on's own log has the
    arming or it did not happen. It answers the record keyed by the function
    and that subject, else the function's; with neither (a schema change, or
-   no hold) it refuses and arms nothing.
+   no hold) it refuses and arms nothing. If `function.retry` did not land
+   (unreached, or sent and its answer lost), the row is not sent: the
+   arm is unknown, and the ending is `unsent` (§12.5).
 3. **It sends that one row** through the add-on pass: `DrainAddon`'s lock,
    then `claimOne(ctx, target, id)` (`db.ClaimPropagationByID` already
    takes the target, `db/propagations.go:449`; `DrainOne` passes Zitadel's,
@@ -1030,6 +1059,16 @@ nothing. The next Try again overwrites it. While it is set:
 | nothing was sent (busy, unreachable, `TARGET_CHANGED`) | kept; arm kept |
 | any other ending (refused, stale plan, in doubt, `applied` and `Unverified`) | kept; arm spent |
 
+A narrowed record's trial row is queued by `convergeOn` (step 1) before
+`function.retry` (step 2). If `function.retry` is then refused (409), the
+row stays queued; the next pass sends it, the account still plans as
+`blocked`, and the row ends at `blocked` carrying Try again's reason, "Sent
+to see if it works now (Try again).", on Pending changes.
+
+Deleting, narrowing or rewriting a record re-runs the verdict in the same
+`mutate` and moves `version_check.checked_at` (§12.2). Arming or spending a
+trial does neither: the report is the same.
+
 - **A fault that is one account's own.** A narrowed record means the
   function works and not for that account. Its writes through the function
   answer `blocked` without being sent, others flow, the pass is not halted
@@ -1051,28 +1090,215 @@ it blind.
 
 ### 12.5 Contract and copy
 
-`version_check.functions[]` gains optional `observed`: one
-`{subject, detail, narrowed}` per stored record. It is a list because two
-accounts can each hold a narrowed record on one function (§12.3). The
-function's `verdict` is `changed` only while a record that is not narrowed
-stands. `registry/operations.json` gains `function.retry`. Three audit
-events. No new error code, reason or read state.
+Settled 28 Dec 2026, by the owner, from the 9j board
+(`design_handoff_syndra/version-check-9j/design/version-check-9j-prototype.html`;
+its `?lay=copy` view prints the words): **option A, the notice acts.** The
+reason, the step and **Try again** sit in the one Notice. The question opens
+on its own line under the button, and the answer lands beside it. Once no
+record stands, the seat shows the outcome as 9h's does after Read again
+(a word, a sentence and a step, healthy dot). And yes to the board's six
+questions:
+
+1. Build A.
+2. People read that a function is **stopped**, never "held" or "on hold":
+   "On hold" is a person's access with a review date (`Withheld.tsx`). "Still
+   held" is "still stopped". This design and the code keep "hold" for the
+   mechanism; only the words people read change.
+3. Syndra's own sentences name no function. A function's name shows only in
+   the add-on's reason, shown as written, and in Advanced's list.
+4. The one-account line says only what was seen. It never says the function
+   works for anyone else.
+5. The list shows when each record was seen: `observed[].seen_at` below. The
+   store already keeps the time (§12.3).
+6. Any other ending of the trial (refused, a stale plan, in doubt, applied
+   but not confirmed) gets the "Not confirmed" row.
+
+The words are copy guide §19's rows for 9j (`plain-language-copy/design.md`,
+"When a function stopped after it misbehaved"). They replace this section's
+earlier table, which named the function in Syndra's sentences. Two rows stay
+here, because the board does not draw them:
 
 | Reader, where | Says |
 |---|---|
 | Operator, Home | {product} didn't do what Syndra asked on {system}. {k} people who left still have access. |
-| Operator, system page | {product} accepted a change and didn't make it: {reason}. Syndra has stopped using {function} so it can't repeat this. Other changes that need it wait. **Try again** sends one change to see if it works now. |
-| the same, narrowed | {function} works, but not for {account}: {reason}. Check that account in {product}, then **Try again**. |
-| Operator, the confirmation | Send one change to see if {function} works now? Syndra sends one waiting change and nothing else. · narrowed: Syndra sends {account}'s change and nothing else. |
-| Operator, after Try again, it took | {function} works again. Syndra is sending what waited. Nothing for you to do. |
-| the same, narrowed by it | as "the same, narrowed" above. |
-| Operator, after Try again, it didn't | Still the same: {reason}. Nothing else was sent. Check {product}, or update the add-on. |
-| Operator, after Try again, nothing was tested | That change didn't need {function}, so nothing was tested. Press **Try again** to send the next one. |
-| the same, narrowed, nothing to change | Still held; nothing was tested. {account} is already as Syndra wants it, so nothing was sent. When their access next changes, that change stops here as held: press **Try again** then and it is sent. |
-| Operator, after Try again, no row could be made (no accepted manifest, §12.4 step 1) | Still held, and nothing was sent: copy guide §19's `WhyNoManifest` sentence for why. Press **Try again** once {system} answers. |
-| Operator, after Try again, nothing was sent | copy guide §19's sentence for why, then: Nothing was tested. Press **Try again** when {system} answers. |
-| Operator, a change that took on the second try, and the held row | §12.1's table. |
 | Member | as §9's "a write held". |
+
+The trial row's reason (§12.4 step 1) names no function either: "Sent to see
+if it works now (Try again)."
+
+#### On the wire: `observed` (add-on to backend to page)
+
+`version_check.functions[].observed` is optional: one record per stored
+record (§12.3). Schema `health.json#/$defs/ObservedRecord`; fixture
+`health_held.json`. The backend carries the list through to the page field
+for field: `VersionFunction` in `addons/read.go` gains `observed` (9j.4), so
+the page's `TargetHealth.version_check` holds these same fields.
+
+| Field | Type | Says |
+|---|---|---|
+| `subject` | string, required | The subject whose apply made the record. The page shows the person's name, never the id. |
+| `detail` | string, required | The add-on's reason, shown as written: "user.update: asked locked: true, read locked: false". Closed fields only. |
+| `narrowed` | boolean, required | `true`: the record is that account's alone (§12.4). `false`: the function's own record. |
+| `seen_at` | string, required | When the add-on saw the second mismatch, RFC 3339 in UTC (`…Z`). A trial that mismatches twice rewrites the record and sets it anew. Narrowing keeps it. Arming or spending a trial leaves it. |
+
+The schema holds four rules. `observed` is absent when there is no record,
+never empty. At most one record is the function's own. A function with its
+own record is never `unchanged`. Only a `write` function has records. The
+order carries no meaning; the page lists them A to Z by name.
+
+#### On the wire: `function.retry` (backend to add-on)
+
+An operation like any other, `POST /operations/function.retry`. It is
+declared in the same three places as `account.release`: the add-on's
+manifest, the backend's policy and `registry/operations.json`. The registry
+entry, word for word:
+
+```json
+"function.retry": {
+  "meaning": "Arm one trial of a function the add-on stopped after it misbehaved in use (design-version-check §12.4): the record keyed by the function and the subject, else the function's own, takes trial {call_id: trial_call_id, subject}. trial_call_id is the waiting change's id, which its apply will carry as its call_id; only that apply may write through the function, and its read-back alone clears the record. Local: nothing is sent to the target. Refused (OPERATION_FAILED, 409) when neither record stands, a function whose shape changed included, and nothing is armed.",
+  "scope": "admin",
+  "subject": true,
+  "confirm": true,
+  "params": [
+    {"name": "function", "type": "string", "required": true, "secret": false},
+    {"name": "trial_call_id", "type": "string", "required": true, "secret": false}
+  ],
+  "secret_params": [],
+  "effect": "account",
+  "secret_result": false
+}
+```
+
+It lands together with the policy entry (`addons/policy.go`, beside
+`account.release`) and the page's label for it in What it can do
+(`OPERATION_LABEL`), because two tests tie the three to the registry. The
+label is not on the board, so it waits for the owner (tasks 9j.4).
+
+- **Request** (`operation_request.json`; fixture
+  `operation_request_function_retry.json`). `subject` is the trial row's
+  subject. `call_id` is this operation call's own id, fresh, like every
+  operation's. `params.function` is the function's name as the add-on lists
+  it. `params.trial_call_id` is the trial row's id, which that row's apply
+  carries as its own `call_id`. Named apart from the request's own
+  `call_id` so the two cannot be read for each other.
+- **Answer, 200** (`operation_response.json`; fixture
+  `operation_response_function_retry.json`).
+  `{operation: "function.retry", subject, outcome: "succeeded", detail}`.
+  Never `no_change`: a second Try again overwrites the arm (§12.4). No
+  `account_id`, no `result`.
+- **Refused, 409 `OPERATION_FAILED`** (fixture
+  `error_function_retry_refused.json`), with the add-on's sentence, when
+  neither the record keyed by the function and the subject nor the
+  function's own stands. That covers no record, another account's narrowed
+  record only, and a function whose shape changed. Nothing is armed. Its
+  sentence names the add-on as the actor and no function, so the page can
+  show it as written: "The add-on has nothing stopped for this account, so
+  there was nothing to try." Every
+  other refusal is the one every operation can get, as for
+  `account.release`.
+
+#### On the wire: Try again (page to backend)
+
+`POST /api/v1/targets/{target}/functions/{function}/retry`, operator only,
+beside `…/bindings/{subject}/release`. Body, strictly decoded:
+
+```json
+{"subject": "289471021834760197", "seen_at": "2026-12-27T08:35:12Z", "confirmed": true}
+```
+
+- `subject` names the pressed record. A subject has at most one record per
+  function (§12.3), so the subject is the record.
+- `seen_at` is that record's `seen_at` as the page read it: a precondition,
+  as `releaseRequest.Version` is for a release (RFC 9110 §13.1.1, If-Match).
+  A record rewritten, narrowed into another, or gone since the page was
+  read is not the record the person pressed. It is compared as the exact
+  string the add-on sent: the backend and the page carry it untouched and
+  never re-marshal it. A rewrite's `seen_at` is strictly later than the one
+  it replaces (the add-on's side, sub-second if needed), so a rewritten
+  record never shows the time of the one it replaced.
+- `confirmed` is the person's yes to the question.
+
+One call, in this order. The first step that ends the call answers.
+
+1. **No confirmation.** `confirmed` missing or false: 422
+   `CONFIRMATION_REQUIRED`. Nothing is read, locked, armed or sent.
+2. **The drain lock.** Taken as every holder takes it
+   (`TryAcquireDrainLock`, `db/propagations.go:29`): once, no wait. Every
+   taker today (`DrainAddon`, `DrainOne`, `DrainRevocations`) answers
+   `drain_in_progress` at once when it is held, and none waits, so there is
+   no existing wait to borrow; Try again's bound is the same, zero. Held:
+   ending `unsent`, `why` `{reason: "drain_in_progress"}`, the reason those
+   takers already answer, which the page words "Another send was running".
+   Nothing is armed or sent.
+3. **The before read.** `/health` once, under the lock. It fails: ending
+   `unsent` with the read's `why`. The function's `observed` has no record
+   for `subject`, or that record's `seen_at` is not the body's: 409
+   `RETRY_REFUSED`. Otherwise R, the record as this read shows it (`subject`
+   S, `narrowed`, `seen_at`), is what the endings below compare against.
+4. **§12.4's steps 1 to 3**, still under the lock: pick the row (none:
+   ending `no_row`), `function.retry` (refused: 409 `RETRY_REFUSED`; not
+   landed, whether unreached or sent and unanswered, as `handleReleaseBinding`
+   splits them through `notLandedOf`: ending `unsent` with that call's
+   `why`, and the row is not sent), then that one row.
+5. **The after read.** `/health` once more, and the ending.
+
+**Every ending is 200**, the body below. **The only refusals are 422
+`CONFIRMATION_REQUIRED` and 409 `RETRY_REFUSED`**, as Syndra's error body,
+with no ending, besides the errors every route can return (strict decoding
+400, 403, 404). 409's message is the add-on's sentence when it gave one
+(its refusal of `function.retry`), else Syndra's (copy guide §19): "Nothing
+was sent. What Syndra stopped has changed since this page was read, so there
+was nothing to try. Press Read again."
+
+```json
+{"ending": "took", "narrowed": false, "subject": "289471021834760197"}
+```
+
+- `ending` is one of `took`, `other`, `same`, `untested`, `already`,
+  `unsent`, `no_row`, `unproved`.
+- `narrowed` is R's `narrowed` from the before read. It picks the row's
+  account variant.
+- `subject` is the account the sentence names. For `same` that is the
+  rewritten record's subject (the trial's account). For every other ending
+  it is R's subject.
+- `why` is present for `unsent` and `no_row` only. It has the shape of the
+  `addons.Why` every 503 carries (`{reason, cause?, detail?, retry_after?}`),
+  but the reply is 200: the press was answered, and what it found was that
+  nothing went out. The page words it with `whyLine`, section 13.1's table;
+  `drain_in_progress` has its own §19 row.
+- `version_changed` is `true` on `unproved` only, when R's key is gone and
+  the after read's `version_check.version` is not the before read's (row
+  8). It picks §19's version-changed row, which claims nothing about what
+  stays stopped. Absent otherwise.
+
+How the backend picks the ending. "After" is the function's `observed` in
+the read made after the trial row was dispatched. Rows 3 to 5 decide by the two reads alone:
+whether a record stands is observed from the add-on, as every holding is,
+never inferred from the apply's answer. Under the lock only two things
+delete a record: the trial's own read-back, and a connect on another
+TrueNAS version (§12.4). So a gone key proves the trial only while the
+after read's `version_check.version` is the before read's. The first row that fits
+wins.
+
+| # | What happened | `ending` | Copy guide §19 row (9j) |
+|---|---|---|---|
+| 1 | Step 1 found no row and `convergeOn` made none (no accepted manifest) | `no_row`, `why` = `WhyNoManifest` | After Try again, no change could be made |
+| 2 | Nothing went out: the drain lock was held (`why` `drain_in_progress`), the before read failed, `function.retry` did not land (unreached, or sent and unanswered; the row is not sent), or the row's apply answered "nothing was sent" (busy, unreachable, `TARGET_CHANGED`, `ErrNotSent`; the row stays queued and the arm stands) | `unsent`, `why` = that step's | After Try again, nothing was sent (the lock held: After Try again, another send was running) |
+| 3 | After, R's key is gone and the version is the before read's. R was the function's own, and a narrowed record for S stands with R's `seen_at` | `other` | After Try again, it took for another account |
+| 4 | After, R's key is gone and the version is the before read's | `took` | After Try again, it took (narrowed: the same, an account's own) |
+| 5 | After, R's key stands with a new `seen_at` | `same` | After Try again, it didn't |
+| 6 | After, R's key stands as it was, and the apply answered 200 `applied` without `unverified`: it wrote no closed field that failed | `untested` | After Try again, nothing was tested |
+| 7 | After, R's key stands as it was, and the apply answered 200 `no_change` | `already` | narrowed: After Try again, an account already as Syndra wants it; the function's own: After Try again, nothing was tested |
+| 8 | Anything else: refused, `PLAN_STALE`, in doubt, `applied` and `unverified`, the read after failed; or R's key gone and the version changed (`version_changed: true`) | `unproved` | After Try again, any other ending (narrowed: the same, an account's own); with `version_changed`: After Try again, TrueNAS changed version |
+
+Against §12.4's table: deleted is row 4, narrowed row 3, rewritten row 5,
+"wrote no closed field" rows 6 and 7 (by the apply's answer), "nothing was
+sent" row 2, and "any other ending" row 8. Rows 1 and 2 also end before
+the row is sent, and row 8 also takes a failed after read and a changed
+version. `seen_at` is what tells a
+rewritten record (row 5) from a kept one (rows 6 to 8), so no other field is
+needed on the wire. "Nothing was sent" and "no change could be made" carry
+§19's sentence for why and nothing else of Syndra's.
 
 ### 12.6 Slice 9j
 
@@ -1081,7 +1307,7 @@ One PR, after 9i, in the order of `tasks.md` 9j. Add-on: `closed` and
 admission in `send`. Backend: the policy entry, the pick, `convergeOn`'s
 id, the one-row add-on pass, the three events, the Home item. UI: the
 reason, the button with its confirmation, the narrowed line; board first.
-Backend also: `convergeOn`'s reason, its empty id refused, and the
+Backend also: `convergeOn`'s reason, its empty id answered 200 `no_row`, and the
 narrowed account's removal in the count.
 
 *Tests,* against the fake NAS. Each fails without its step.
@@ -1136,8 +1362,18 @@ narrowed account's removal in the count.
   the first other apply for it, and the sweep queues nothing more. The
   trial row's reason is Try again's sentence, and a role change's row
   still says "Their roles changed.". With no accepted manifest, Try again
-  queues nothing, refuses, and the record's arm is unchanged. A removal for
-  a narrowed account, ended at its plan's `blocked`, is in the count.
+  queues nothing, answers 200 `no_row`, and the record's arm is unchanged. A
+  removal for a narrowed account, ended at its plan's `blocked`, is in the
+  count.
+- *The route.* Without `confirmed`, 422 and no read. With the drain lock
+  held, `unsent` (busy) and nothing armed. A `seen_at` that is not the
+  record's, or a subject with no record, is 409 `RETRY_REFUSED` and nothing
+  is armed or sent. A before read that fails is `unsent` with its `why`. A
+  `function.retry` sent and unanswered sends no row and answers `unsent`.
+  Every ending is 200. An apply answered `no_change` is `already`, one that
+  wrote no closed field is `untested`. Storing, narrowing and deleting a
+  record each show in the next `health` with its verdict and a later
+  `checked_at`, with no connect between.
 
 *Mutation:* compare every written field, and the `home` case goes red;
 resend the whole update, and the home case goes red; admit by function

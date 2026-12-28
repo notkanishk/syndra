@@ -144,6 +144,9 @@ Four steps, in order. Each ends on something you can check.
    and per function its `verdict` and the operations it `holds` (never
    `apply`), from the same source as the manifest's `available`, so no
    write offered is one held.
+   A function you stop after seeing it misbehave in use lists each record
+   under its `observed`, with when it was seen (`seen_at`, UTC); a function
+   with its own record is not `unchanged`.
    The add-on MUST go on answering reads, `/plan` included.
    `/lifecycle` changes only the add-on and is accepted in every
    state ([`POST /lifecycle`](#post-lifecycle)). An app with no description

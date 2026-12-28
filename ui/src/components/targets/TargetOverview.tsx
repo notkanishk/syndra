@@ -1133,6 +1133,8 @@ export const OPERATION_LABEL: Record<string, string> = {
   // claims nothing about what a system does with the account's files (TrueNAS's user.delete keeps
   // the home folder: middleware TS-25.10.7, plugins/account.py do_delete, but that is its fact).
   "account.purge": "Deletes an account",
+  // Owner-pending (addon-contract 9j, fix round 1, 28 Dec 2026): the board names no label.
+  "function.retry": "Lets one change test a stopped function",
   "account.list": "Reads the list of accounts",
   "health.get": "Reads the system's own health report",
   "credential.set": "Sets a member's password, never logged",

@@ -1,0 +1,62 @@
+{
+  "reachable": true,
+  "product": "TrueNAS",
+  "product_version": "TrueNAS-26.04.0",
+  "version_check": {
+    "state": "changed",
+    "version": "TrueNAS-26.04.0",
+    "note": "Syndra's add-on stopped 1 function after TrueNAS accepted a change twice and didn't make it. Check the account in TrueNAS, then press Try again on the system's page.",
+    "checked_at": "2026-12-28T04:10:47Z",
+    "functions": [
+      {
+        "name": "user.update",
+        "effect": "write",
+        "verdict": "changed",
+        "detail": "TrueNAS accepted a change twice and didn't make it: asked locked: true, read locked: false.",
+        "holds": [
+          "password.set"
+        ],
+        "observed": [
+          {
+            "subject": "289471021834760197",
+            "detail": "user.update: asked locked: true, read locked: false",
+            "narrowed": false,
+            "seen_at": "2026-12-27T08:35:12Z"
+          },
+          {
+            "subject": "289471021834760198",
+            "detail": "user.update: asked smb: false, read smb: true",
+            "narrowed": true,
+            "seen_at": "2026-12-28T04:10:47Z"
+          }
+        ]
+      },
+      {
+        "name": "user.query",
+        "effect": "read",
+        "verdict": "unchanged"
+      }
+    ]
+  },
+  "last_read_at": "2026-12-28T04:29:41Z",
+  "credential_scopes": [
+    "account.write",
+    "audit.read"
+  ],
+  "credential_expiry": "set",
+  "credential_expires_at": "2027-02-01T00:00:00Z",
+  "unaudited_shares": [
+    "scratch"
+  ],
+  "shares_readable": true,
+  "circuit_open": false,
+  "lifecycle": "read_only",
+  "lifecycle_note": "Maintenance window.",
+  "in_flight": 0,
+  "drained": true,
+  "log_head": "sha256:7be1c0a94d2f",
+  "log_records": 1284,
+  "target_reads": 412,
+  "snapshot_taken_at": "2026-12-28T04:25:00Z",
+  "checked_at": "2026-12-28T04:30:00Z"
+}

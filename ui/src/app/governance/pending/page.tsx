@@ -487,7 +487,12 @@ function PendingGroups({
                   These {count} changes come from one edit. {shared ? `${shared}. ` : ""}They are sent together or not at all.
                   {shown < count && ` ${shown} of ${count} shown.`}
                 </p>
-                {all.rows[0]?.cascade_id && <SetOff id={all.rows[0].cascade_id} />}
+                {all.rows[0]?.cascade_id && (
+                  /* `ml-auto`: wrapped under the sentence, it stays at the right end. */
+                  <span className="ml-auto">
+                    <SetOff id={all.rows[0].cascade_id} />
+                  </span>
+                )}
               </div>
             )}
             <Unfold open={open}>

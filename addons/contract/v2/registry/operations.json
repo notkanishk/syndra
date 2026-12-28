@@ -78,6 +78,29 @@
       "result": "common/activity.json",
       "secret_result": false
     },
+    "function.retry": {
+      "meaning": "Arm one trial of a function the add-on stopped after it misbehaved in use (design-version-check §12.4): the record keyed by the function and the subject, else the function's own, takes trial {call_id: trial_call_id, subject}. trial_call_id is the waiting change's id, which its apply will carry as its call_id; only that apply may write through the function, and its read-back alone clears the record. Local: nothing is sent to the target. Refused (OPERATION_FAILED, 409) when neither record stands, a function whose shape changed included, and nothing is armed.",
+      "scope": "admin",
+      "subject": true,
+      "confirm": true,
+      "params": [
+        {
+          "name": "function",
+          "type": "string",
+          "required": true,
+          "secret": false
+        },
+        {
+          "name": "trial_call_id",
+          "type": "string",
+          "required": true,
+          "secret": false
+        }
+      ],
+      "secret_params": [],
+      "effect": "account",
+      "secret_result": false
+    },
     "health.get": {
       "meaning": "The target's own health, read live.",
       "scope": "admin",

@@ -3,6 +3,21 @@
 One entry per major or feature: what it is, the schema files it touches, and the
 fixture that changed. This file lives above both majors because it spans them.
 
+## A function stopped after it misbehaved (slice 9j, 28 Dec 2026)
+
+`design-version-check.md` §12.5 (the owner's yes to the 9j board, 28 Dec
+2026). `version_check.functions[].observed`, optional: one
+`{subject, detail, narrowed, seen_at}` per record the add-on stores of a
+function seen misbehaving in use. `seen_at` is RFC 3339 in UTC. The schema
+holds four rules: never empty, at most one record that is the function's
+own, never on an `unchanged` function, and only on a `write` function.
+`function.retry {function, trial_call_id}` is an operation like any other. Its
+registry entry is in the design word for word and lands with the backend's
+policy entry. Schema: `health.json`. Fixtures, new: `health_held.json`,
+`operation_request_function_retry.json`,
+`operation_response_function_retry.json`, `error_function_retry_refused.json`.
+No back-compat inside contract 2; no new error code.
+
 ## An unchecked read names its functions (28 Dec 2026)
 
 `design-version-check.md` §6.1, §14 (the owner's yes, 28 Dec 2026).

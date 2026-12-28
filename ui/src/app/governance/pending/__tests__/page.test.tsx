@@ -275,7 +275,10 @@ describe("Pending changes", () => {
       screen.getByText(/These 2 changes come from one edit/),
     ).toBeInTheDocument();
     // The sentence holds 180px, so at 320 the band wraps "What this set off" under it (it ran 25px past the card).
-    expect(screen.getByText(/These 2 changes come from one edit/).parentElement).toHaveClass("flex-wrap");
+    const band = screen.getByText(/These 2 changes come from one edit/).closest(".row-divider");
+    expect(band).toHaveClass("flex-wrap");
+    // Wrapped, the link keeps the right end.
+    expect(screen.getByRole("link", { name: /What this set off/ }).parentElement).toHaveClass("ml-auto");
     expect(screen.getByText(/They are sent together or not at all\./)).toBeInTheDocument();
     // One link for the batch, in its band: not one per row (A-17 G2).
     expect(screen.getAllByRole("link", { name: /What this set off/ })).toHaveLength(1);

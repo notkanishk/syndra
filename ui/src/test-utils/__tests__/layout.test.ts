@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 
+import { WHAT_COL } from "@/components/review/RowSeats";
 import { starvedShares } from "@/test-utils/layout";
 
 const row = (classes: string) => {
@@ -58,6 +59,7 @@ describe("starvedShares", () => {
     "w-[66px] shrink-0",
     "w-full min-w-0 tablet:min-w-[140px] tablet:flex-1",
     "hidden tablet:block tablet:min-w-[160px] tablet:flex-[1_1_0%]",
+    WHAT_COL,
   ])("passes %s", (classes) => expect(starvedShares(row(classes))).toEqual([]));
 
   it("passes an empty spacer, which has no words to starve", () => {
