@@ -10,6 +10,10 @@ WORKDIR /src
 
 # Dependencies first, so a source edit does not re-download the module graph.
 COPY go.mod go.sum ./
+# The TrueNAS client library is a patched copy inside this module (third_party/,
+# see its CHANGES.md), replaced in go.mod, so its go.mod comes before the
+# download too.
+COPY third_party/api_client_golang/go.mod third_party/api_client_golang/go.sum ./third_party/api_client_golang/
 RUN go mod download
 
 COPY . .
