@@ -410,8 +410,35 @@ func TestAGateOnAnUnreadCheckIsBusy(t *testing.T) {
 	s, _ := homeServer(t, homeUser, nil, nil)
 	connect(t, s.nas)
 	s.nas.report, s.nas.probeDue = nil, s.nas.now().Add(time.Minute)
-	_, err := s.gate(t.Context(), nil, desiredState{})
+	_, err := s.gate(t.Context(), caller{}, nil, desiredState{})
 	if !errors.Is(err, ErrBusy) || !errors.Is(err, ErrNotSent) || errors.As(err, new(*versionHeld)) {
 		t.Fatalf("want busy, nothing sent, never held; got %v", err)
+	}
+}
+
+// A gate on a read check judges from the snapshot alone: a function its own
+// record stops is held by the records the check was run with, and the store
+// is not read again (admit reads it before each write), so a store that fails
+// under the gate changes nothing it answers.
+func TestAGateHoldsAStoppedFunctionFromTheSnapshot(t *testing.T) {
+	s, _ := boundServer(t, unlockedCharlotte)
+	putHold(t, s, Hold{Function: "user.update", Subject: "sub-1"})
+	s.store.db.Close()
+	_, err := s.gate(t.Context(), caller{operation: "apply", subject: "sub-1", callID: "c1"}, nil, desiredState{})
+	held := new(*versionHeld)
+	if !errors.As(err, held) || !slices.Equal((*held).stopped, []string{"user.update"}) || errors.Is(err, errStoreUnreadable) {
+		t.Fatalf("want user.update held from the snapshot, the store unread; got %v", err)
+	}
+}
+
+// A gate whose check lost the session before it answered is the NAS down,
+// nothing sent, as ready answers it: never busy, never held.
+func TestAGateOnALostCheckIsNotReached(t *testing.T) {
+	s, _ := homeServer(t, homeUser, nil, nil)
+	connect(t, s.nas)
+	s.nas.report, s.nas.client = nil, nil
+	_, err := s.gate(t.Context(), caller{}, nil, desiredState{})
+	if !errors.Is(err, ErrNotSent) || errors.Is(err, ErrBusy) || errors.As(err, new(*versionHeld)) {
+		t.Fatalf("want not reached, nothing sent; got %v", err)
 	}
 }

@@ -31,7 +31,8 @@ func checked(n *NAS) {
 	if n.selfName == "" {
 		n.selfName = "syndra" // else a probe reads auth.me behind the test
 	}
-	n.report = compat.Check(baselines, deps, captured())
+	n.methods = captured()
+	n.report = compat.Check(baselines, deps, n.methods, n.observed)
 	n.probeDue = n.now()
 }
 

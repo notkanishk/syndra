@@ -270,6 +270,15 @@ func (s *server) planOne(ctx context.Context, where homeRead, req PlanSubject, i
 	// operator is approving a change to.
 	fingerprint := fingerprintSubject(current)
 
+	// A subject a record names plans as blocked, unless Try again armed it
+	// (design-version-check §12.2, §12.4).
+	if out, stop, err := s.heldSubject(req.Subject, func(h Hold) bool { return h.Trial != nil && h.Trial.Subject == req.Subject }, current); err != nil {
+		return ApplyOutcome{}, unreadable(err)
+	} else if stop {
+		out.Fingerprint = fingerprint
+		return out, nil
+	}
+
 	if current == nil && truncated {
 		// An absence read out of a capped list is not an absence. Planning a
 		// CREATE from one would make a second account for a subject who already

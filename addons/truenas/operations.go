@@ -169,6 +169,10 @@ func (s *server) operateNow(ctx context.Context, w http.ResponseWriter, name str
 		// A reply failed its decode before any write (sendWrite strips one
 		// that came after): nothing was sent.
 		return
+	case errors.Is(err, errStoreUnreadable):
+		// The add-on's own store (operatedAccount, admit): nothing was sent.
+		writeError(w, http.StatusInternalServerError, CodeStoreUnreadable, storeUnreadableDetail, nil)
+		return
 	case errors.Is(err, ErrNotSent) && !readOperation(name):
 		// A write that never left this add-on: nothing happened, the same
 		// answer an apply gives (handleApply).
@@ -182,10 +186,6 @@ func (s *server) operateNow(ctx context.Context, w http.ResponseWriter, name str
 	case errors.Is(err, errNotLogged):
 		// The same answer an apply gives (applyNow).
 		writeError(w, http.StatusInternalServerError, CodeOperationFailed, notLoggedDetail, nil)
-		return
-	case errors.Is(err, errStoreUnreadable):
-		// The add-on's own store (operatedAccount): nothing was sent.
-		writeError(w, http.StatusInternalServerError, CodeStoreUnreadable, storeUnreadableDetail, nil)
 		return
 	case errors.Is(err, errTornRead):
 		// TrueNAS changed mid-read (operatedAccount): nothing judged or sent, as the apply answers it.
@@ -279,6 +279,9 @@ func opCaller(name string, req OperationRequest) caller {
 // text, which is the target's and may echo what was sent.
 func failedWrite(err error, what string) error {
 	switch {
+	case errors.Is(err, errStoreUnreadable):
+		// The records could not be read, so nothing was sent (admit).
+		return err
 	case errors.Is(err, ErrNotSent):
 		return keepBusy(err, ErrNotSent)
 	case errors.Is(err, errNotLogged):
@@ -324,6 +327,8 @@ func (s *server) runOperation(ctx context.Context, name string, req OperationReq
 		return s.adoptAccount(ctx, req)
 	case "account.release":
 		return s.releaseAccount(req)
+	case "function.retry":
+		return s.retryFunction(req)
 	case "activity.get":
 		return s.smbActivity(ctx, req)
 	case "storage.status":
@@ -620,7 +625,7 @@ func (s *server) purgeAccount(ctx context.Context, req OperationRequest) (Operat
 		return OperationResult{}, http.StatusServiceUnavailable,
 			fmt.Errorf("%w: the elevated session's methods could not be read: %v", ErrNotSent, err)
 	}
-	if v := compat.Check(baselines, elevatedDeps, listing).Verdict("user.delete"); v.State != compat.Unchanged {
+	if v := compat.Check(baselines, elevatedDeps, listing, nil).Verdict("user.delete"); v.State != compat.Unchanged {
 		return OperationResult{}, http.StatusServiceUnavailable,
 			&versionHeld{version: s.nas.Version(), functions: []string{"user.delete"}, verdict: v.State}
 	}

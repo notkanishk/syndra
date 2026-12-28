@@ -638,7 +638,16 @@ func (s *server) handleApply(w http.ResponseWriter, r *http.Request, body []byte
 // applyNow is one apply that was not a replay, admitted by the lifecycle gate
 // and alone for its subject (once).
 func (s *server) applyNow(ctx context.Context, w http.ResponseWriter, req ApplyRequest) {
+	// Try again's arm is spent here, the one place (design-version-check
+	// §12.4): by any apply for the trial's subject under another call_id,
+	// before it runs, so it answers as at rest; and by the trial's own, once it
+	// answers anything but "nothing was sent", which leaves its row queued.
+	who := applyCaller(req)
+	s.spendTrials(who, func(t Trial) bool { return t.Subject == req.Subject && t.CallID != req.CallID })
 	outcome, status, err := s.applyOne(ctx, req)
+	if !errors.Is(err, ErrNotSent) && !errors.Is(err, errTornRead) {
+		s.spendTrials(who, func(t Trial) bool { return t.CallID == req.CallID })
+	}
 	switch {
 	case writeUnsupported(w, err, true):
 		// A function this change needs is not unchanged (gate, sendWrite's
@@ -655,6 +664,13 @@ func (s *server) applyNow(ctx context.Context, w http.ResponseWriter, req ApplyR
 		writeError(w, status, CodePlanStale,
 			"The subject's state on the target has changed since the plan was computed.",
 			map[string]any{"subject": req.Subject})
+	case errors.Is(err, errStoreUnreadable):
+		// The add-on's own records, never the NAS (which a 502 would blame): one rule and one
+		// sentence for every route (decodeBinding). 500, which Syndra reads as possibly acted:
+		// true of a create whose binding could not then be written, and harmless otherwise. Before
+		// ErrNotSent: a write whose records could not be read, a decode or the store itself
+		// failing, is both, and nothing was sent (admit).
+		writeError(w, http.StatusInternalServerError, CodeStoreUnreadable, storeUnreadableDetail, nil)
 	case errors.Is(err, ErrNotSent):
 		// Nothing reached the NAS, so nothing changed on it (the add-on's own
 		// binding may have been saved), and the backend keeps the change queued. Every failure after a write was sent stays
@@ -665,11 +681,6 @@ func (s *server) applyNow(ctx context.Context, w http.ResponseWriter, req ApplyR
 	case errors.Is(err, errTornRead):
 		// TrueNAS changed mid-read: nothing judged, nothing sent, queued again (TARGET_CHANGED).
 		writeTornRead(w)
-	case errors.Is(err, errStoreUnreadable):
-		// The add-on's own records, never the NAS (which a 502 would blame): one rule and one
-		// sentence for every route (decodeBinding). 500, which Syndra reads as possibly acted:
-		// true of a create whose binding could not then be written, and harmless otherwise.
-		writeError(w, http.StatusInternalServerError, CodeStoreUnreadable, storeUnreadableDetail, nil)
 	case errors.Is(err, errNotLogged):
 		// 500, which Syndra reads as "may have acted". Conservative, not a
 		// claim: the write that could not be recorded was not sent, and usually
@@ -703,7 +714,7 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 	if undecodable(err) {
 		// A reply this add-on could not read: the version check says whether
 		// a changed function is why (gate), before the read's own failure.
-		if _, err := s.gate(ctx, current, desired); err != nil {
+		if _, err := s.gate(ctx, applyCaller(req), current, desired); err != nil {
 			return ApplyOutcome{}, http.StatusServiceUnavailable, err
 		}
 	}
@@ -763,10 +774,18 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 		}, http.StatusConflict, nil
 	}
 
+	// A subject a record names applies as blocked, unless this apply is its
+	// armed trial (design-version-check §12.2, §12.4).
+	if out, stop, err := s.heldSubject(req.Subject, func(h Hold) bool { return admits(h, applyCaller(req)) }, current); err != nil {
+		return ApplyOutcome{}, http.StatusInternalServerError, err
+	} else if stop {
+		return out, http.StatusUnprocessableEntity, nil
+	}
+
 	// What the read settles is answered above, as itself. Judged now, before
 	// the first write: what this apply will call, against the version check
 	// (gate), with current as just read.
-	ctx, err = s.gate(ctx, current, desired)
+	ctx, err = s.gate(ctx, applyCaller(req), current, desired)
 	if err != nil {
 		return ApplyOutcome{}, http.StatusServiceUnavailable, err
 	}
@@ -1189,7 +1208,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 	//
 	// The same call the plan path already makes, so this is a second read per
 	// applied subject rather than a new class of work.
-	applied, err := s.readBack(ctx, current.Username)
+	read, err := s.readBack(ctx, current.Username)
 	if err != nil {
 		// The write happened and its result is unknown. Reported as both of
 		// those things: the effect is `applied`, because it was, and nothing
@@ -1217,6 +1236,20 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		}, http.StatusOK, nil
 	}
 
+	// A closed field read back as other than asked is sent once more, and read
+	// back once more (design-version-check §12.1).
+	sure := s.confirm(ctx, who, "user.update", closed(update), read)
+	switch {
+	case sure.err != nil:
+		return ApplyOutcome{}, http.StatusInternalServerError, sure.err
+	case sure.account == nil:
+		return notConfirmed(req.Subject, describeChange(update, desired.groups), current.Username,
+			accountID(current.UID), desired.standingOf(current)), http.StatusOK, nil
+	case sure.held != nil:
+		return heldOutcome(req.Subject, *sure.held, sure.account), http.StatusUnprocessableEntity, nil
+	}
+	applied := sure.account
+
 	quota, err := s.convergeQuota(ctx, who, where, desired, homeAfter, current.UID)
 	if err != nil {
 		// The account update landed; the limit did not. Said, not swallowed:
@@ -1233,6 +1266,9 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		// The rest landed; SMB did not, and saying only what landed would read
 		// as fully converged.
 		detail += " " + smbWait
+	}
+	if sure.second {
+		detail += " " + tookSecond
 	}
 	return ApplyOutcome{
 		Subject: req.Subject, Effect: EffectApplied,
@@ -1399,6 +1435,19 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 	if readErr != nil {
 		return acted(fmt.Errorf("account %s was created and could not be read back: %w", binding.Username, readErr))
 	}
+	// Once the binding is recorded, so a resend that fails leaves the account
+	// bound (design-version-check §12.1).
+	sure := s.confirm(ctx, who, "user.create", closed(create), created)
+	switch {
+	case sure.err != nil:
+		return ApplyOutcome{}, http.StatusInternalServerError, sure.err
+	case sure.account == nil:
+		return notConfirmed(req.Subject, fmt.Sprintf("Created %s.", binding.Username), binding.Username,
+			accountID(created.UID), desired.standingOf(created)), http.StatusOK, nil
+	case sure.held != nil:
+		return heldOutcome(req.Subject, *sure.held, sure.account), http.StatusUnprocessableEntity, nil
+	}
+	created = sure.account
 
 	detail := fmt.Sprintf("Created %s.", binding.Username)
 	if home.path != "" {
@@ -1412,6 +1461,9 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 	}
 	if home.note != "" {
 		detail += " " + home.note
+	}
+	if sure.second {
+		detail += " " + tookSecond
 	}
 
 	return ApplyOutcome{
@@ -1561,7 +1613,13 @@ func (s *server) send(ctx context.Context, c caller, method string, params, out 
 	if err := unjudged(ctx, method); err != nil {
 		return err // before its intent: nothing was sent
 	}
-	return s.mutate(c, method, func() error { return s.nas.sendWrite(ctx, method, params, out) })
+	return s.mutate(c, method, func() error {
+		// A function a record stops lets only the armed trial through (held.go).
+		if err := s.admit(c, method); err != nil {
+			return err
+		}
+		return s.nas.sendWrite(ctx, method, params, out)
+	})
 }
 
 // resultOf is what a result record says became of a write.
@@ -1664,10 +1722,17 @@ func acted(err error) (ApplyOutcome, int, error) {
 			errors.New("part of this change was already sent to the NAS, then the add-on could not write the rest to its mutation log, so the rest was not sent; check the add-on's log volume, then try again")
 	case errors.As(err, &held):
 		log.Printf("[NAS] not sent after a write: %v", err)
-		err = errors.New(held.notSent("the rest of this change was not sent") + " Update the add-on.")
+		cause, step := held.words("the rest of this change was not sent")
+		err = errors.New(cause + " " + step)
 	case busyNotSent(err):
 		log.Printf("[NAS] not sent after a write: %v", err)
 		err = errors.New("TrueNAS was busy, so the rest of this change was not sent. The next try sends it.")
+	case errors.Is(err, errStoreUnreadable):
+		// The add-on's own records, never the NAS: applyNow answers it
+		// STORE_UNREADABLE, a 500 Syndra reads as possibly acted. The cause is
+		// logged and dropped with its "nothing was sent", so the trial is spent.
+		log.Printf("[STORE] records unreadable after a write: %v", err)
+		return ApplyOutcome{}, http.StatusInternalServerError, errStoreUnreadable
 	case notReached(err):
 		log.Printf("[NAS] not sent after a write: %v", err)
 		err = errors.New("TrueNAS could not be reached, so the rest of this change was not sent.")
@@ -1678,10 +1743,12 @@ func acted(err error) (ApplyOutcome, int, error) {
 }
 
 // notReached is a later call that never went out because TrueNAS could not be
-// had: not a held function (versionHeld) and not a busy NAS (ErrBusy, a check
-// not answered yet among them: notReady), which send nothing for other reasons.
+// had: not a held function (versionHeld), not a busy NAS (ErrBusy, a check
+// not answered yet among them: notReady) and not the add-on's own records
+// failing to read (errStoreUnreadable), which send nothing for other reasons.
 func notReached(err error) bool {
-	return errors.Is(err, ErrNotSent) && !errors.Is(err, ErrBusy) && !errors.As(err, new(*versionHeld))
+	return errors.Is(err, ErrNotSent) && !errors.Is(err, ErrBusy) && !errors.As(err, new(*versionHeld)) &&
+		!errors.Is(err, errStoreUnreadable)
 }
 
 // busyNotSent is a call a busy NAS kept from going out. A busy NAS that left
@@ -1708,9 +1775,16 @@ func limitNotSet(err error) string {
 	var held *versionHeld
 	switch {
 	case errors.As(err, &held):
-		return "Home folder limit not set: " + held.notSent("the limit was not sent") + made + " Update the add-on; the next apply after that sets the limit."
+		cause, step := held.words("the limit was not sent")
+		then := "; the next apply after that sets the limit."
+		if len(held.stopped) > 0 { // Try again is an apply too, but maybe another account's
+			then = "; once that works, the next apply sets the limit."
+		}
+		return "Home folder limit not set: " + cause + made + " " + strings.TrimSuffix(step, ".") + then
 	case busyNotSent(err):
 		return "Home folder limit not set: TrueNAS was busy, so the limit was not sent." + made + " The next apply sets the limit."
+	case errors.Is(err, errStoreUnreadable):
+		return "Home folder limit not set: the add-on's own records could not be read, so the limit was not sent." + made + " Check the add-on's storage, then apply again."
 	case notReached(err):
 		return "Home folder limit not set: TrueNAS could not be reached, so the limit was not sent." + made + " The next apply sets the limit."
 	case errors.As(err, new(limitUnread)):

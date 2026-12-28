@@ -194,6 +194,12 @@ func operationSet(probe capabilityProbe) []Operation {
 			ID: "account.release", Scope: "admin", Confirm: true,
 		},
 		{
+			// Try again for a function the add-on stopped after it misbehaved:
+			// arms one waiting change's apply as the trial. Local, like the
+			// release: it names no TrueNAS method (design-version-check §12.4).
+			ID: "function.retry", Scope: "admin", Confirm: true,
+		},
+		{
 			ID: "account.purge", Scope: "admin", Confirm: true,
 			// The delete-capable key the backend injects for this one call.
 			// Declared secret so every redaction rule that covers a member's

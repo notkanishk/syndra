@@ -26,6 +26,8 @@ var (
 	// bucketSettings holds the system-wide choices an operator makes through
 	// Syndra, such as where home folders go (settings.go).
 	bucketSettings = []byte("settings")
+	// bucketHolds holds the functions seen misbehaving in use (Hold).
+	bucketHolds = []byte("holds")
 )
 
 // idempotencyTTL is the actual replay window, and saying so is the point.
@@ -52,7 +54,7 @@ func OpenStore(path string) (*Store, error) {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
 	err = db.Update(func(tx *bolt.Tx) error {
-		for _, b := range [][]byte{bucketIdempotency, bucketSnapshot, bucketBindings, bucketIDs, bucketSettings, bucketStats} {
+		for _, b := range [][]byte{bucketIdempotency, bucketSnapshot, bucketBindings, bucketIDs, bucketSettings, bucketStats, bucketHolds} {
 			if _, err := tx.CreateBucketIfNotExists(b); err != nil {
 				return err
 			}
@@ -599,4 +601,96 @@ func (s *Store) PutSetting(name string, v Setting) error {
 	return s.db.Update(func(tx *bolt.Tx) error {
 		return tx.Bucket(bucketSettings).Put([]byte(name), raw)
 	})
+}
+
+// Hold is a function seen misbehaving in use: a write TrueNAS accepted twice
+// and did not make (design-version-check §12.3). Keyed by the function, or by
+// the function and the subject once narrowed to that account. Evidence of
+// something that happened, so it persists: a restart cannot derive it again
+// without making the same bad write.
+type Hold struct {
+	Function string `json:"function"`
+	// Subject is the subject whose apply made the record.
+	Subject  string `json:"subject"`
+	Narrowed bool   `json:"narrowed"`
+	// Version is the TrueNAS version it was seen on: a connect on another
+	// version deletes it.
+	Version string `json:"version"`
+	// Diff is what was asked and what was read, closed fields only: "asked
+	// locked: true, read locked: false".
+	Diff   string    `json:"diff"`
+	CallID string    `json:"call_id"`
+	SeenAt time.Time `json:"seen_at"`
+	// Trial is the one apply Try again lets through, while armed.
+	Trial *Trial `json:"trial,omitempty"`
+}
+
+// Trial is an armed Try again: the apply whose call_id it names, for subject.
+type Trial struct {
+	CallID  string `json:"call_id"`
+	Subject string `json:"subject"`
+}
+
+func (h Hold) key() []byte {
+	if h.Narrowed {
+		return []byte(h.Function + "\x00" + h.Subject)
+	}
+	return []byte(h.Function)
+}
+
+// Holds is every stored record.
+func (s *Store) Holds() ([]Hold, error) {
+	var out []Hold
+	err := s.db.View(func(tx *bolt.Tx) error {
+		var err error
+		out, err = holdsIn(tx.Bucket(bucketHolds))
+		return err
+	})
+	return out, err
+}
+
+func holdsIn(b *bolt.Bucket) ([]Hold, error) {
+	var out []Hold
+	err := b.ForEach(func(k, v []byte) error {
+		var h Hold
+		if err := json.Unmarshal(v, &h); err != nil {
+			return unreadable(fmt.Errorf("the record %q does not decode: %w", k, err))
+		}
+		out = append(out, h)
+		return nil
+	})
+	return out, err
+}
+
+// UpdateHolds is every change to the records, in one transaction: change
+// reads them as they stand and names the records to delete, then to store,
+// so no other change lands between its read and its write. It answers the
+// records as they then stand.
+func (s *Store) UpdateHolds(change func([]Hold) (put, del []Hold)) ([]Hold, error) {
+	var out []Hold
+	err := s.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(bucketHolds)
+		holds, err := holdsIn(b)
+		if err != nil {
+			return err
+		}
+		put, del := change(holds)
+		for _, h := range del {
+			if err := b.Delete(h.key()); err != nil {
+				return err
+			}
+		}
+		for _, h := range put {
+			raw, err := json.Marshal(h)
+			if err != nil {
+				return err
+			}
+			if err := b.Put(h.key(), raw); err != nil {
+				return err
+			}
+		}
+		out, err = holdsIn(b)
+		return err
+	})
+	return out, err
 }
