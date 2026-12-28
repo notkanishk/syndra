@@ -83,6 +83,12 @@ const maxResponseBytes = 1 << 20
 // kept whole while a wrong one cannot hold a revocation for longer.
 const maxRetryAfter = 3600
 
+// boundRetryAfter is secs as Syndra keeps a Retry-After, from a header or a
+// body: 0 to maxRetryAfter.
+func boundRetryAfter(secs int64) int {
+	return int(min(max(secs, 0), maxRetryAfter))
+}
+
 // CallRequest is one dispatch to an add-on.
 //
 // It does NOT carry the secret parameter list. That comes from the effective
@@ -467,8 +473,8 @@ func doAuthenticated(ctx context.Context, cred *credential, method, url string, 
 	// time.Duration, parks a revocation for a year, or overflows the defer's
 	// make_interval and leaves its row in flight. A value past int64 is huge,
 	// not absent (strconv.ErrRange returns the bound).
-	if secs, err := strconv.ParseInt(httpResp.Header.Get("Retry-After"), 10, 64); (err == nil || errors.Is(err, strconv.ErrRange)) && secs > 0 {
-		out.RetryAfter = int(min(secs, maxRetryAfter))
+	if secs, err := strconv.ParseInt(httpResp.Header.Get("Retry-After"), 10, 64); err == nil || errors.Is(err, strconv.ErrRange) {
+		out.RetryAfter = boundRetryAfter(secs)
 	}
 	out.Outcome, out.LifecycleRefusal, out.ShapeRefusal = classifyStatus(out.Status, out.Code)
 	switch {

@@ -177,19 +177,15 @@ func (s *server) heldUnchecked(ctx context.Context) error {
 
 // marked is o, for a value read through changed functions (why, from
 // uncheckedOf): never current, stale `unchecked`, whatever else it is a copy
-// for, naming the functions. It waits as long as a version hold
-// (versionHoldRetryAfter), or a longer cooldown's wait: a hold ends on a new
-// connection or the probe, so asking sooner reads the NAS again for the same
-// answer. A value read through none is o.
+// for, naming the functions. Its wait is always a version hold's
+// (versionHoldRetryAfter), longer than any cooldown's or busy wait: a hold ends
+// on a new connection or the probe, so asking sooner reads the NAS again for
+// the same answer. A value read through none is o.
 func (o Observed) marked(why uncheckedRead) Observed {
 	if len(why) == 0 {
 		return o
 	}
-	retry := versionHoldRetryAfter
-	if o.Stale != nil {
-		retry = max(retry, o.Stale.RetryAfter)
-	}
-	o.Current, o.Stale = false, &Stale{Reason: "unchecked", RetryAfter: retry, Note: why.Error(), Functions: why}
+	o.Current, o.Stale = false, &Stale{Reason: "unchecked", RetryAfter: versionHoldRetryAfter, Note: why.Error(), Functions: why}
 	return o
 }
 

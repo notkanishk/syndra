@@ -3,6 +3,7 @@ package drift
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -188,5 +189,26 @@ func TestTheInventorySaysHowFreshItsReadIs(t *testing.T) {
 	}
 	if len(h.marked) != 0 {
 		t.Error("a listing recorded a reconciliation state")
+	}
+}
+
+// A body's retry_after is bounded before the sweep waits it or a person is told
+// it: unbounded, a huge one overflows time.Duration into no wait at all.
+func TestTheSweepBoundsABodysRetryAfter(t *testing.T) {
+	for sent, want := range map[int]struct {
+		wait time.Duration
+		told int
+	}{math.MaxInt: {sweepWaitCeiling, 3600}, -5: {24 * time.Hour, 1}} {
+		h := &addonReconcileHarness{read: addons.SubjectsResult{Outcome: addons.OutcomeSucceeded, TakenAt: currentRead().TakenAt,
+			Stale: &addons.Stale{Reason: addons.StaleCooldown, RetryAfter: &sent}}}
+		stubAddonReconcile(t, h)
+		freshCooldown = func(string) time.Duration { return 24 * time.Hour }
+		res, err := ReconcileAddon(context.Background(), "truenas")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(h.waited, []time.Duration{min(want.wait, sweepWaitCeiling)}) || res.Read.RetryAfter != want.told {
+			t.Errorf("retry_after %d: waited %v, told %d, want %v and %d", sent, h.waited, res.Read.RetryAfter, min(want.wait, sweepWaitCeiling), want.told)
+		}
 	}
 }

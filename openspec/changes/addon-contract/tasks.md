@@ -1079,6 +1079,7 @@ settings with the full §5 rules.
   `TestExactNamesProbesTheApplyUnderAWrongFingerprint`,
   `TestExactNamesProbesTheSettingWithItsCurrentValue`, the defect row. The
   settings-lifecycle half stays open.
+- [ ] 4.7 **The reference add-on's unserialised-pair test passes every time under `-race`.** `go test -race` in `addons/reference` fails `TestAConcurrentPairPassesTheLimitOnce/checkout-unserialised` about 1 in 5 runs: when a pair of that run does not overlap enough, the second checkout answers 409 `CALL_UNSETTLED`, which the iteration's one-ok-one-limited assertion fails on before the doubled count is judged.
 
 ## 5. The guide
 

@@ -616,10 +616,9 @@ func (r SubjectsResult) CooledDown() (retryAfter int, ok bool) {
 		return why.RetryAfter, true
 	}
 	if r.Stale != nil && r.Stale.Reason == StaleCooldown {
-		if r.Stale.RetryAfter != nil {
-			return *r.Stale.RetryAfter, true
-		}
-		return 0, true
+		// Through Read, so ReadOf is the one reader of the body's retry_after
+		// and it is bounded as a header's is.
+		return r.Read().RetryAfter, true
 	}
 	return 0, false
 }
