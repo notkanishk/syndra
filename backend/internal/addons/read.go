@@ -624,10 +624,7 @@ func (r SubjectsResult) CooledDown() (retryAfter int, ok bool) {
 		return r.RetryAfter, true
 	}
 	if r.Stale != nil && r.Stale.Reason == StaleCooldown {
-		if r.Stale.RetryAfter == nil {
-			return 0, true
-		}
-		return boundRetryAfter(int64(*r.Stale.RetryAfter)), true
+		return r.Stale.retryAfter(), true
 	}
 	return 0, false
 }
