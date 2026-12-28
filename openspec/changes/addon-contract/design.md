@@ -249,9 +249,10 @@ added where a role needs them.
 A home is a folder `home_create` makes inside the one home dataset, and its
 limit is a ZFS user quota on that dataset (`convergeQuota`). A home that is a
 dataset of its own (made by hand) holds its bytes outside it, where that quota
-does not reach: the add-on writes no limit for it, the plan and the apply say
-so (`limitOwnDataset`, `quotaOwed`, one rule: `ownDataset` over
-`homeDatasets`), and the card and `/homes` show no limit on it (`homeUsage`).
+does not reach: its limit is none, by one rule (`ownDataset`: a dataset is
+mounted at the home). The add-on writes nothing to the parent for it, the plan
+and the apply say so (`limitOwnDataset`, `quotaOwed`), and `/subjects`, the
+card and `/homes` report no limit on it (`homeLimits`, `homeUsage`).
 No new write path: a `refquota` comes only if homes ever move to one dataset
 each.
 

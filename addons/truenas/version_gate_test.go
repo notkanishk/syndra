@@ -279,7 +279,7 @@ func TestLocateOutcomesComeBeforeTheHold(t *testing.T) {
 // an unchanged version the same lock reads it back.
 func TestALockIsNotHeldByAnOptionalRead(t *testing.T) {
 	const body = `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"enabled":false,"home_quota":[]}}`
-	for _, f := range []string{"", "sharing.smb.query", "pool.dataset.get_quota"} {
+	for _, f := range []string{"", "sharing.smb.query", "pool.dataset.query", "pool.dataset.get_quota"} {
 		s, m := homeServer(t, homeUser, map[string]string{
 			"sharing.smb.query":      `[{"name":"main","path":"/mnt/pool/main","enabled":true}]`,
 			"pool.dataset.get_quota": `[{"id":3001,"quota":10737418240,"used_bytes":10}]`,

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -256,58 +257,115 @@ func TestTheAppliedLimitIsObserved(t *testing.T) {
 	}
 }
 
-// ownDatasetHome is homeServer with charlotte's home a dataset of its own,
-// made by hand inside the home place (tasks 6.10d), and a limit already on
-// the home place's dataset for her.
-func ownDatasetHome(t *testing.T, groups string) (*server, *mutatingRPC) {
+// datasetHome is homeServer with the home place read through the fake, so
+// datasets (pool.dataset.query rows) reach datasetMounts as on a NAS, and a
+// limit already on the home place's dataset for charlotte (tasks 6.10d).
+func datasetHome(t *testing.T, groups, datasets string) (*server, *mutatingRPC) {
 	t.Helper()
-	s, m := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":`+groups+`,"home":"`+homePlace+`/charlotte"}]`,
-		map[string]string{"pool.dataset.get_quota": `[{"id":3001,"quota":10737418240}]`}, nil)
-	read, _, err := s.reach(t.Context(), false) // homeServer's copy
-	if err != nil {
+	s, m := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":`+groups+`,"home":"`+homePlace+`/charlotte"}]`, map[string]string{
+		"pool.dataset.get_quota":            `[{"id":3001,"quota":10737418240}]`,
+		"pool.dataset.query":                datasets,
+		"filesystem.listdir /mnt/pool/main": `[{"name":"home_dir","path":"` + homePlace + `"}]`,
+	}, nil)
+	m.fakeRPC.shares = `[{"name":"main","path":"/mnt/pool/main","enabled":true}]`
+	ageCopies(s, freshCooldown) // so the read below replaces homeServer's copy
+	if _, _, err := s.reach(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
-	read.mounts.at[homePlace+"/charlotte"] = "pool/main/home_dir/charlotte"
 	return s, m
 }
 
+// ownDatasetHome is datasetHome with charlotte's home a dataset of its own,
+// made by hand inside the home place.
+func ownDatasetHome(t *testing.T, groups string) (*server, *mutatingRPC) {
+	t.Helper()
+	return datasetHome(t, groups, `[{"name":"pool/main","mountpoint":"/mnt/pool/main"},
+		{"name":"pool/main/home_dir","mountpoint":"`+homePlace+`"},
+		{"name":"pool/main/home_dir/charlotte","mountpoint":"`+homePlace+`/charlotte"}]`)
+}
+
+func sentLimit(m *mutatingRPC) bool {
+	return slices.Contains(m.fakeRPC.calls, "pool.dataset.set_quota")
+}
+
 // A user quota on the home place's dataset does not reach the bytes of a home
-// that is a dataset of its own: the plan plans no limit, and says why, with or
-// without an account change beside it.
+// that is a dataset of its own: the plan plans no limit, and says why, last,
+// with or without an account change beside it.
 func TestThePlanSetsNoLimitOnAHomeThatIsItsOwnDataset(t *testing.T) {
 	for groups, effect := range map[string]string{`[42]`: EffectNoChange, `[]`: EffectApply} {
 		s, _ := ownDatasetHome(t, groups)
 		out := planHome(t, s, `{"group":["lab_makers"],"home":["true"],"home_quota":["53687091200"]}`)
-		if out.Effect != effect || !strings.Contains(out.Detail, limitOwnDataset) {
+		if out.Effect != effect || !strings.HasSuffix(out.Detail, limitOwnDataset) {
 			t.Fatalf("groups %s: want %s and why, got %s %q", groups, effect, out.Effect, out.Detail)
 		}
 	}
 }
 
-// The apply writes no limit there, and says what the plan said. Beside an
-// account change it says so through limitNotSet (TestALimitNotSetSaysWhy).
+// The apply writes no limit there, and says exactly what the plan said.
+// Beside an account change it says so through limitNotSet
+// (TestALimitNotSetSaysWhy).
 func TestTheApplySetsNoLimitOnAHomeThatIsItsOwnDataset(t *testing.T) {
 	s, m := ownDatasetHome(t, `[42]`)
-	out := applyHome(t, s, `{"group":["lab_makers"],"home":["true"],"home_quota":["53687091200"]}`)
-	if out.Effect != EffectNoChange || !strings.Contains(out.Detail, limitOwnDataset) {
-		t.Fatalf("want no change, and why, got %s %q", out.Effect, out.Detail)
+	desired := `{"group":["lab_makers"],"home":["true"],"home_quota":["53687091200"]}`
+	plan := planHome(t, s, desired)
+	out := applyHome(t, s, desired)
+	if out.Effect != EffectNoChange || out.Detail != plan.Detail {
+		t.Fatalf("want no change, as planned (%q), got %s %q", plan.Detail, out.Effect, out.Detail)
 	}
-	for _, call := range m.fakeRPC.calls {
-		if call == "pool.dataset.set_quota" {
-			t.Fatal("a limit that cannot reach the home must not be written")
-		}
+	if sentLimit(m) {
+		t.Fatal("a limit that cannot reach the home must not be written")
+	}
+}
+
+// "No limit" is what such a home already has: nothing is planned or sent, not
+// even to lift the row on its parent, which never reached it.
+func TestNoLimitOnAHomeThatIsItsOwnDatasetIsAlreadySo(t *testing.T) {
+	s, m := ownDatasetHome(t, `[42]`)
+	desired := `{"group":["lab_makers"],"home":["true"],"home_quota":["0"]}`
+	if out := planHome(t, s, desired); out.Effect != EffectNoChange || out.Detail != "Already in the requested state." {
+		t.Fatalf("want already so, got %s %q", out.Effect, out.Detail)
+	}
+	if out := applyHome(t, s, desired); out.Effect != EffectNoChange || sentLimit(m) {
+		t.Fatalf("want nothing sent, got %s %q", out.Effect, out.Detail)
+	}
+}
+
+// A home place mounted somewhere other than /mnt/<its name> is still a home
+// place: a plain-folder home in it keeps its limit.
+func TestAHomePlaceAtAnotherMountpointKeepsItsLimits(t *testing.T) {
+	s, _ := datasetHome(t, `[42]`, `[{"name":"pool/main","mountpoint":"/mnt/pool/main"},
+		{"name":"pool/homes","mountpoint":"`+homePlace+`"}]`)
+	out := planHome(t, s, `{"group":["lab_makers"],"home":["true"],"home_quota":["53687091200"]}`)
+	if out.Effect != EffectApply || out.Detail != "Home folder limit set to 50 GiB." {
+		t.Fatalf("want its limit planned, got %s %q", out.Effect, out.Detail)
+	}
+}
+
+// /subjects (and an apply's observed) report the limit that applies to the
+// home: none on one that is a dataset of its own, the parent's row otherwise.
+func TestHomeLimitsReportNoLimitOnAHomeThatIsItsOwnDataset(t *testing.T) {
+	s, _ := ownDatasetHome(t, `[42]`)
+	got := s.homeLimits(t.Context(), []Subject{{UID: 3001, Home: homePlace + "/charlotte"}})
+	if got[3001] != "0" {
+		t.Fatalf("want no limit, got %v", got)
+	}
+	got = s.homeLimits(t.Context(), []Subject{{UID: 3001, Home: homePlace + "/charlotte-folder"}})
+	if got[3001] != "10737418240" {
+		t.Fatalf("a plain-folder home keeps its limit, got %v", got)
 	}
 }
 
 // The card and /homes show no limit on such a home: the one on its parent
-// does not reach it.
+// does not reach it, and its table is not read.
 func TestAHomeThatIsItsOwnDatasetShowsNoLimit(t *testing.T) {
 	m := datasetMap{at: map[string]string{homePlace: "pool/main/home_dir", homePlace + "/charlotte": "pool/main/home_dir/charlotte"}}
-	table := func(string) map[int64]PlaceUsage {
+	read := []string{}
+	table := func(ds string) map[int64]PlaceUsage {
+		read = append(read, ds)
 		return map[int64]PlaceUsage{3001: {UsedBytes: 10, QuotaBytes: 10737418240}}
 	}
-	if u, _ := homeUsage(m, homePlace+"/charlotte", 3001, table); u == nil || u.QuotaBytes != 0 || u.UsedBytes != 10 {
-		t.Fatalf("want its use and no limit, got %+v", u)
+	if u, _ := homeUsage(m, homePlace+"/charlotte", 3001, table); u == nil || u.QuotaBytes != 0 || u.UsedBytes != 10 || len(read) != 1 {
+		t.Fatalf("want its use and no limit, from one table, got %+v from %v", u, read)
 	}
 	if u, _ := homeUsage(m, homePlace+"/rey", 3001, table); u == nil || u.QuotaBytes != 10737418240 {
 		t.Fatalf("a plain-folder home keeps its limit, got %+v", u)

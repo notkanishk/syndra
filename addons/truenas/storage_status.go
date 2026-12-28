@@ -296,24 +296,28 @@ func homeUsage(m datasetMap, home string, uid int64, table func(string) map[int6
 	if own == "" || parent == "" {
 		return nil, false
 	}
-	used, limits := table(own), table(parent)
-	if used == nil || limits == nil {
+	used := table(own)
+	if used == nil {
 		return nil, false
 	}
 	u = &PlaceUsage{UsedBytes: used[uid].UsedBytes}
-	if !ownDataset(m, home) { // a limit on its parent does not reach it
-		u.QuotaBytes = limits[uid].QuotaBytes
+	if ownDataset(m, home) {
+		return u, false // a limit on its parent does not reach it
 	}
+	limits := table(parent)
+	if limits == nil {
+		return nil, false
+	}
+	u.QuotaBytes = limits[uid].QuotaBytes
 	return u, false
 }
 
-// ownDataset is whether the home at home is a dataset of its own
-// (homeDatasets): its bytes are then not in the dataset holding its parent,
-// and the user quota there, its limit for a plain folder, does not reach
-// them (tasks 6.10d).
+// ownDataset is whether the home at home is a dataset of its own: one is
+// mounted there, the rule homePlacesIn reads a home place by. Its bytes are
+// then not in the dataset holding its parent, and the user quota there, its
+// limit for a plain folder, does not reach them (tasks 6.10d).
 func ownDataset(m datasetMap, home string) bool {
-	own, parent, _ := homeDatasets(m, home)
-	return own != "" && own != parent
+	return m.at[home] != ""
 }
 
 // homeDatasets is where a home folder is read, the one rule the card, /homes

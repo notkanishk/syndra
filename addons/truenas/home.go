@@ -168,8 +168,6 @@ var errHomeOwnDataset = errors.New("the home is a dataset of its own, which a li
 
 // limitOwnDataset is what the plan and the apply say of a limit wanted on a
 // home that is a dataset of its own (errHomeOwnDataset).
-//
-// Owner-pending: wording awaiting the owner's approval (tasks 6.10d).
 const limitOwnDataset = "Home folder limit not set: this home is a dataset of its own, and a limit on its parent does not reach it. " +
 	"Nothing for you to do unless you want this home limited; then make it a plain folder."
 
@@ -191,8 +189,8 @@ func quotaWords(want int64) string {
 //
 // A home that is itself a dataset (made by hand: home_create makes a folder)
 // holds its bytes outside the home place's dataset, so a user quota there does
-// not reach them: a limit is never owed for it, and one wanted is
-// errHomeOwnDataset (owner, 28 Dec 2026: no refquota while homes are folders).
+// not reach them: a limit is never owed for it, not even to lift its parent's
+// row, and one wanted is errHomeOwnDataset (owner, 28 Dec 2026: no refquota while homes are folders).
 func (s *server) quotaOwed(ctx context.Context, desired desiredState, home string, uid int64) (dataset string, want int64, owed bool, err error) {
 	if !desired.managed[FieldHomeQuota] || home == "" || (desired.homeQuota == 0 && !desired.homeUnlimited) {
 		return "", 0, false, nil
@@ -208,8 +206,11 @@ func (s *server) quotaOwed(ctx context.Context, desired desiredState, home strin
 	if places, _ := homePlacesIn(read.shareRead); !slices.Contains(places, path.Dir(home)) {
 		return "", 0, false, nil
 	}
-	if want != 0 && ownDataset(read.mounts, home) {
-		return "", 0, false, errHomeOwnDataset // "no limit" lifts a stale row as before
+	if ownDataset(read.mounts, home) {
+		if want == 0 {
+			return "", 0, false, nil // already so: its parent's row never reached it
+		}
+		return "", 0, false, errHomeOwnDataset
 	}
 	dataset = datasetOf(path.Dir(home))
 	if dataset == "" {
@@ -236,9 +237,14 @@ func (s *server) quotaOwed(ctx context.Context, desired desiredState, home strin
 // holding is observed), in the field's wire shape ("0" is no limit). Read the
 // way /homes reads usage, one quota table per dataset. An account with no home
 // folder in a share, or whose table could not be read, is left out: its limit
-// is unknown, which is never the same as "no limit".
+// is unknown, which is never the same as "no limit". A home that is a dataset
+// of its own has none (ownDataset): its parent's row does not reach it.
 func (s *server) homeLimits(ctx context.Context, subjects []Subject) map[int64]string {
 	shares, err := s.enabledShares(ctx)
+	if err != nil {
+		return nil
+	}
+	read, _, err := s.reach(ctx, false)
 	if err != nil {
 		return nil
 	}
@@ -248,12 +254,16 @@ func (s *server) homeLimits(ctx context.Context, subjects []Subject) map[int64]s
 		if _, inside, ok := shareAt(shares, sub.Home); !ok || inside == "" {
 			continue
 		}
+		if ownDataset(read.mounts, sub.Home) {
+			out[sub.UID] = "0"
+			continue
+		}
 		dataset := datasetOf(path.Dir(sub.Home))
 		if dataset == "" {
 			continue
 		}
-		table, read := tables[dataset]
-		if !read {
+		table, done := tables[dataset]
+		if !done {
 			table = s.userQuotas(ctx, dataset)
 			tables[dataset] = table
 		}

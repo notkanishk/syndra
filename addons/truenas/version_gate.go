@@ -20,9 +20,10 @@ import (
 var reachReads = []string{"group.query", "sharing.smb.query", "pool.dataset.query", "filesystem.getacl", "filesystem.listdir"}
 
 // homeLimitReads are the reads behind a home folder's limit as read back
-// (homeLimits): optional in an apply, whose observed leaves the limit out,
+// (homeLimits: reach, for whether the home is a dataset of its own, and the
+// quota table): optional in an apply, whose observed leaves the limit out,
 // unknown, when they are not read.
-var homeLimitReads = []string{"sharing.smb.query", "pool.dataset.get_quota"}
+var homeLimitReads = append(slices.Clone(reachReads), "pool.dataset.get_quota")
 
 // limitFunctions are what setting a home folder's limit calls (convergeQuota):
 // where homes may go, the limit as held, and the write.
