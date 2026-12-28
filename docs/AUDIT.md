@@ -39,7 +39,7 @@ Full audit of the Syndra IAM orchestration platform covering architecture, secur
 
 Syndra is an identity access management orchestration layer built on top of Zitadel. It provides role bundles, mapping rules, claim compilation, access request governance, and a topology visualizer for downstream applications.
 
-**Stack**: Go 1.25+ backend (stdlib `net/http`) | Next.js 15 + React 19 frontend (Bun runtime) | PostgreSQL 15 | Redis 7
+**Stack**: Go 1.27.5 backend (stdlib `net/http`) | Next.js 15 + React 19 frontend (Bun runtime) | PostgreSQL 15 | Redis 7
 
 ---
 
@@ -406,7 +406,7 @@ No external OAuth/OIDC library — PKCE implemented natively in `oidc.ts`.
 
 ## Local Development (Without Docker)
 
-Prerequisites: Go 1.25+, Bun 1.x, PostgreSQL 15+, Redis 7+
+Prerequisites: Go 1.27.5, Bun 1.x, PostgreSQL 15+, Redis 7+
 
 ```bash
 # 1. Create database

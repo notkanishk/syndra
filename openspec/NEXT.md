@@ -106,6 +106,14 @@ The TrueNAS client move to `api-client-go` is designed and parked until the NAS 
 
 Source: `from-design/A-20-second-pass.md`; plan and tasks in [`changes/second-pass`](changes/second-pass/tasks.md). Built so far: **P5** (one word per state across the System group) and **P8** (the forecast on Drift, Remove, Give, bulk and Cancel; the rail's count set from the answer). Open from them: the plain-language guard for state words, "people" for counts in the System group, a backend `recent` array on `/zitadel/health` so Offline survives a reload, and the rail counts for bulk decisions. **P11** (Technical detail, the one fold for the machine's words across the System group) is built on `feat/a20-p11-system`; open from it: `ErrorState` body under Technical detail, `RoleRef` showing a role key outside System, and the signing key rotated by Syndra itself (owner chose hands-off; replaces the unbuilt four-step guide).
 
+## 0p. Dependency hygiene (28 Dec 2026)
+
+Branch `fix/security-patch-dec`. Next.js 15.5.31, Go 1.27.5 (both modules and every build image), pgx 5.9.2, golang.org/x/text bumped, and the high and critical npm advisories fixed within their majors. `govulncheck` and `bun audit --audit-level=high` now fail CI. Open, all the owner's: enable Dependabot alerts and security updates in the repo settings. Production Zitadel runs v4.23.2, the fixed version for GHSA-p245-g2qx-8h8p (confirmed by the owner, 28 Dec 2026). **Next 16 slice: starts right after contract 2 reaches main, must land before 31 Jan 2027 (the date Next 15 reaches end of life).**
+
+## 0o. The TrueNAS client library is a patched copy (28 Dec 2026)
+
+Branch `fix/truenas-client-close-race`; [`changes/addon-platform`](changes/addon-platform/tasks.md) §38. The library's close frame raced a request frame when TrueNAS dropped the connection, which could panic the add-on. It is vendored in `addons/truenas/third_party/api_client_golang/` with three changes (its `CHANGES.md`); on `feat/addon-contract` the copy is of `508624041bb3`, the version that branch pins (synced 28 Dec 2026). Open: drop the copy and its `replace` when upstream fixes it.
+
 ## 0i. Production's TrueNAS add-on cannot make a home folder (14 Nov 2026)
 
 **Decided:** latent in production (no home place chosen; owner 14 Nov: no hotfix), fixed in contract 2 (7k). Found by addon-contract slice 7k (PR 182). Production's add-on on main has the same home-folder bug: `addons/truenas/home.go:115-116` (`homeFields`), and its callers in `apply.go:760-766` (update) and `apply.go:990-998` (create). It sends `home = <place>/<name>` with `home_create: true`. TrueNAS takes `home` as the parent (middlewared `plugins/account.py`, TS-25.04 to TS-25.10.7) and refuses it, because that folder does not exist yet. Production's logs and database show 0 occurrences (checked read-only, 14 Nov). It would fire the moment a home-folder place is chosen while a role gives homes:

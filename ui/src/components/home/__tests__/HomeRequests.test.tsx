@@ -155,3 +155,11 @@ describe("the greeting", () => {
     vi.useRealTimers();
   });
 });
+
+describe("a request's reason", () => {
+  // Free text with no spaces must not run under the next column; jsdom has no layout, so the class is the rule.
+  it("breaks anywhere when it has to", () => {
+    renderHome();
+    expect(screen.getByText(/Evening inductions/).className).toContain("[overflow-wrap:anywhere]");
+  });
+});

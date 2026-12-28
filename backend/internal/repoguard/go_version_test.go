@@ -39,7 +39,11 @@ func TestEveryGoBuildUsesTheModulesGo(t *testing.T) {
 		t.Fatalf("backend/go.mod says go %s; name the exact release, as 1.27.4", want)
 	}
 
-	mods := repoFiles(t, func(name string) bool { return filepath.Base(name) == "go.mod" })
+	// A vendored copy's go.mod (third_party/, kept verbatim) is a dependency's
+	// minimum, not a build: it compiles under its importer's go directive.
+	mods := repoFiles(t, func(name string) bool {
+		return filepath.Base(name) == "go.mod" && !strings.Contains(filepath.ToSlash(name), "/third_party/")
+	})
 	if len(mods) < 2 {
 		t.Fatalf("found only %v", mods)
 	}

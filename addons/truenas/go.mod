@@ -1,6 +1,6 @@
 module syndra/addons/truenas
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/gorilla/websocket v1.5.3
@@ -16,3 +16,7 @@ require (
 )
 
 replace syndra/addons/strictjson => ../strictjson
+
+// A patched copy: the close frame raced a request frame and could panic the
+// add-on. See third_party/api_client_golang/CHANGES.md.
+replace github.com/truenas/api_client_golang => ./third_party/api_client_golang
