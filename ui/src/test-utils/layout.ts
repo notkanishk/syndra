@@ -194,6 +194,23 @@ export function unsizedColumns(root: Element): string[] {
   return found;
 }
 
+/**
+ * A row's share with no minimum starves: flex breaks the line on each part's basis held to its
+ * min-width, so `flex-1` alone reports 0 and its words are squeezed beside the next column
+ * (staging, 28 Dec: "Ends 31 Dec" in 14px at 1100). A truncated name gives up its end by design.
+ * Run over Home only (test-setup); addon-contract 9k lists the other pages that still have such shares.
+ */
+export function starvedShares(root: Element): string[] {
+  const found: string[] = [];
+  for (const part of Array.from(root.querySelectorAll("[data-card-row] > *"))) {
+    const classes = (part.getAttribute("class") ?? "").split(/\s+/).map((c) => c.replace(/^(?:[a-z-]+:)+/, ""));
+    if (!classes.some((c) => c === "min-w-0" || c === "flex-1" || c === "grow")) continue;
+    if (classes.some((c) => c === "truncate" || c.startsWith("basis-") || /^flex-\[\d+_\d+_(?!0)/.test(c) || /^min-w-(\((?!0)|\[(?!0))/.test(c))) continue;
+    found.push(`a row's flexing column with no minimum: [${part.getAttribute("class")}] "${words(part).slice(0, 60)}"`);
+  }
+  return found;
+}
+
 /** The guards' findings in `root`. */
 export function layoutFindings(root: Element): string[] {
   return [

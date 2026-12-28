@@ -7,7 +7,7 @@ import * as copy from "@/components/targets/versionCopy";
 import { ActionOutcome } from "@/components/ui/ActionOutcome";
 import { Mono, StatusDot } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { CardRow, NUMBER_COL } from "@/components/ui/Card";
+import { CardRow, STATUS_COL } from "@/components/ui/Card";
 import { Modal, ModalFooter, ModalHeader, mountedWhileOpen } from "@/components/ui/Modal";
 import { Notice } from "@/components/ui/Notice";
 import { StatusSeat } from "@/components/ui/StatusSeat";
@@ -200,11 +200,13 @@ export function FunctionsRow({ name, health, labelOf }: {
         {held && changed.length > 0 && <Mono className="text-small [overflow-wrap:anywhere]">{changed.map((f) => f.name).join(", ")}</Mono>}
       </span>
       {unread ? (
-        <span className="text-small text-muted">{copy.NOT_CHECKED_YET}</span>
+        <span className={`${STATUS_COL} text-small text-muted tablet:text-right`}>{copy.NOT_CHECKED_YET}</span>
       ) : none ? null : held ? (
-        <StatusSeat tone="warn" word={copy.changedOf(changed.length, functions.length)} />
+        <span className={STATUS_COL}>
+          <StatusSeat tone="warn" word={copy.changedOf(changed.length, functions.length)} />
+        </span>
       ) : (
-        <span className={`${NUMBER_COL} text-body`}>{functions.length}</span>
+        <span className={`${STATUS_COL} text-body tablet:text-right`}>{functions.length}</span>
       )}
       <FunctionsDialog open={open} onClose={() => setOpen(false)} name={name} health={shown} labelOf={labelOf} />
     </CardRow>

@@ -774,7 +774,7 @@ function OpenRequests({
             <div className="w-full tablet:w-[250px] shrink-0 text-body [text-wrap:pretty]">
               <RoleRef projectId={entry.project_id} roleKey={entry.role_key} />
             </div>
-            <div className="min-w-[180px] flex-1 text-body text-muted [text-wrap:pretty]">
+            <div className="min-w-[180px] flex-1 text-body text-muted [overflow-wrap:anywhere] [text-wrap:pretty]">
               {entry.justification ? `“${entry.justification}”` : "No reason given"}
             </div>
             <div className="w-[66px] shrink-0 text-small text-faint">
@@ -909,7 +909,7 @@ function OnboardingGaps({
       <CardHeader title="New people without a bundle" count={report.missed.length} />
       {!report.welcome_bundle_configured && (
         <CardRow seat="narrow" action={<ArrowLink href="/bundles">Open bundles</ArrowLink>}>
-          <div className="flex-1 text-body">
+          <div className="min-w-[180px] flex-1 text-body">
             No default <Term name="bundle">bundle</Term> is set for new members
             <span className="text-faint">. Anybody who joins gets nothing until one is set.</span>
           </div>
@@ -963,6 +963,7 @@ function ServiceAccountsToLookAt({ accounts }: { accounts: ServiceAccount[] }) {
       <Capped items={accounts} href="/system/service-accounts" seat="narrow">
         {(account) => (
           <CardRow key={account.id} seat="narrow">
+            {/* 100px, not a sentence's 180: a name is short, so owner and seat keep its line in a narrow block. */}
             <AdvancedLink
               href={serviceAccountHref(account.id)}
               className="min-w-[100px] flex-1 text-body font-semibold [overflow-wrap:anywhere] link-hover"
@@ -1036,7 +1037,7 @@ export function Retries({
             </AdvancedLink>
           }
         >
-          <span className="inline-flex flex-1 items-center gap-2 text-body">
+          <span className="inline-flex min-w-[180px] flex-1 items-center gap-2 text-body">
             <StatusDot tone="warn" />
             <span className="text-warn-text">
               {systemsOf(retryingBy, nameOf)} didn&apos;t take {one(retrying)}.{" "}
@@ -1075,7 +1076,7 @@ export function Retries({
             </>
           }
         >
-          <span className="inline-flex flex-1 items-center gap-2 text-body">
+          <span className="inline-flex min-w-[180px] flex-1 items-center gap-2 text-body">
             <StatusDot tone="danger" />
             <span className="text-danger-text">
               Syndra stopped sending {one(gaveUp)}, so {gaveUp === 1 ? "it isn't" : "they aren't"} in{" "}
@@ -1131,7 +1132,7 @@ function PendingChanges({ count, reachable }: { count: number; reachable: boolea
           </Button>
         }
       >
-        <div className="flex-1 text-body">
+        <div className="min-w-[180px] flex-1 text-body">
           {count} {count === 1 ? "change is" : "changes are"} waiting for you to send to Zitadel
           {/* Not "nothing has changed" — that flatly denies the count above it.
               The reassurance is about Zitadel, not the queue: it has not
@@ -1182,7 +1183,7 @@ function UnconfirmedWrites({ summary }: { summary: UnconfirmedWriteSummary }) {
     <Card>
       <CardHeader title="Sent, and not seen back yet" count={count} tone="warn" />
       <CardRow>
-        <div className="flex-1 text-body">
+        <div className="min-w-[180px] flex-1 text-body">
           Zitadel accepted {count === 1 ? "this change" : "these changes"} and hasn&rsquo;t shown{" "}
           {count === 1 ? "it" : "them"} back yet.
           <span className="text-faint">
@@ -1193,16 +1194,14 @@ function UnconfirmedWrites({ summary }: { summary: UnconfirmedWriteSummary }) {
       </CardRow>
       <Capped items={rows} href="/users?attention=unseen" seat="narrow">
         {(row) => (
-          <CardRow key={row.id} seat="narrow">
+          <CardRow key={row.id} seat="narrow" className="max-tablet:[&>[data-action-seat]:empty]:hidden">
             <UserAvatar id={row.user_id} size="list" />
             <UserName className="w-full tablet:w-[170px] shrink-0 truncate text-body font-semibold" id={row.user_id} />
-            {row.role_keys && row.role_keys.length > 0 && (
-              <div className="w-full tablet:w-[250px] shrink-0 text-body [text-wrap:pretty]">
-                {sortByName(row.role_keys, (key) => names.roleRef(row.project_id ?? "", key), (key) => key).map((key) => (
-                  <RoleRef key={key} projectId={row.project_id} roleKey={key} className="mr-2" />
-                ))}
-              </div>
-            )}
+            <div className="w-full tablet:w-[250px] shrink-0 text-body [text-wrap:pretty] max-tablet:empty:hidden">
+              {sortByName(row.role_keys ?? [], (key) => names.roleRef(row.project_id ?? "", key), (key) => key).map((key) => (
+                <RoleRef key={key} projectId={row.project_id} roleKey={key} className="mr-2" />
+              ))}
+            </div>
             <div className="min-w-[180px] flex-1 text-body text-muted [text-wrap:pretty]">
               Sent <Relative iso={row.applied_at} /> {sentTo(row.op_type, row.role_keys?.length ?? 0)}
             </div>
@@ -1252,7 +1251,7 @@ function UnvouchedTargets({ targets }: { targets: UnreconciledTarget[] }) {
             seat="narrow"
             action={<ArrowLink href={`/system/targets/${t.target}`}>{`Open ${nameOf(t.target)}`}</ArrowLink>}
           >
-            <div className="flex-1 text-body">
+            <div className="min-w-[180px] flex-1 text-body">
               <strong className="font-semibold">{nameOf(t.target)}</strong> hasn&rsquo;t been
               read since <span className="whitespace-nowrap"><Relative iso={t.since} />.</span>
               <div className="mt-1 text-faint" data-testid="unvouched-caveat">
@@ -1298,7 +1297,7 @@ function MergeFindingsWaiting({ count }: { count: number }) {
           </ArrowLink>
         ))}
       >
-        <div className="flex-1 text-body">
+        <div className="min-w-[180px] flex-1 text-body">
           {count} {count === 1 ? "difference" : "differences"} Syndra found and can&rsquo;t
           resolve on its own
           <span className="text-faint">
@@ -1335,7 +1334,7 @@ function NotConfirmed({ count, bySystem }: { count: number; bySystem: Record<str
           seat="narrow"
           action={<ArrowLink href={`/system/targets/${target}#waiting`}>{`Open ${nameOf(target)}`}</ArrowLink>}
         >
-          <span className="flex-1 text-body">
+          <span className="min-w-[180px] flex-1 text-body">
             {nameOf(target)} <span className="text-faint">· {n === 1 ? "1 change" : `${n} changes`}</span>
           </span>
         </CardRow>
@@ -1349,7 +1348,7 @@ function UnexplainedAccess({ count }: { count: number }) {
     <Card>
       <CardHeader title="Drift" count={count} tone="danger" />
       <CardRow seat="narrow" action={<ArrowLink href="/governance/drift">Review on Drift</ArrowLink>}>
-        <div className="flex-1 text-body">
+        <div className="min-w-[180px] flex-1 text-body">
           {count} {count === 1 ? "grant" : "grants"} Syndra can&rsquo;t explain
         </div>
       </CardRow>

@@ -348,6 +348,21 @@ describe("the row's seat", () => {
   });
 });
 
+// One status column in every state, so the row breaks at the same width whatever the count says. jsdom
+// lays nothing out, so the classes are the rule.
+describe("the functions row's status column", () => {
+  it.each([
+    ["at rest", atRest(), "4"],
+    ["held", held(), "2 of 4 changed"],
+    ["unread", { ...answering, version_check: { state: "unread", functions: [] } } as TargetHealthWire, "Not checked yet"],
+  ])("is STATUS_COL %s", (_, health, word) => {
+    state.health = health;
+    renderTarget();
+    const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
+    expect(within(row).getByText(word).closest('[class~="tablet:w-(--seat-status)"]')).not.toBeNull();
+  });
+});
+
 describe("what counts as changed", () => {
   it("is changed or missing only, never a function not read yet", () => {
     state.health = held({ version_check: { state: "changed", version: "TrueNAS-26.04.0", functions: [fn("user.update", "write", "changed"), fn("user.query", "read", "unread"), fn("group.create", "write")] } });

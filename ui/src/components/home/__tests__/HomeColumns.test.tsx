@@ -2,7 +2,6 @@
 import { motionInTests } from "@/test-utils/motion";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
-import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Home } from "@/components/home/Home";
@@ -17,6 +16,7 @@ import type { SessionUser } from "@/lib/session";
 const state = vi.hoisted(() => ({
   advanced: true,
   requests: [] as unknown[],
+  accounts: [] as unknown[],
   indicators: { unconfirmed_revocations: 0, holds_due: 0 },
   indicatorsReal: true,
   governance: {} as Record<string, unknown>,
@@ -35,7 +35,7 @@ const quiet = () => ({
 });
 
 vi.mock("@/lib/queries/useServiceAccounts", () => ({
-  useServiceAccounts: () => ({ data: [], isLoading: false, error: null, refetch: vi.fn() }),
+  useServiceAccounts: () => ({ data: state.accounts, isLoading: false, error: null, refetch: vi.fn() }),
   serviceAccountHref: (id: string) => `/system/service-accounts/${id}`,
 }));
 vi.mock("@/lib/queries/useGovernance", () => ({
@@ -117,6 +117,7 @@ function everyBlock() {
 beforeEach(() => {
   state.advanced = true;
   state.requests = [];
+  state.accounts = [];
   state.onboarding = { welcome_bundle_configured: true, missed: [] };
   state.indicators = { unconfirmed_revocations: 0, holds_due: 0 };
   state.indicatorsReal = true;
@@ -372,10 +373,9 @@ describe("the calm line when nothing needs you", () => {
   });
 });
 
-// jsdom lays nothing out, so the rule is read off the source: a row's share with no minimum
-// (`min-w-0 flex-1`) reports 0 to the wrap and starves, its words under the next column
-// (staging, 28 Dec: "Ends 31 Dec" in 14px at 1100). Truncated text gives up its end by design.
-it("holds every wrapping share in a Home row to a minimum", () => {
-  const source = readFileSync("src/components/home/Home.tsx", "utf8");
-  expect(source.split("\n").filter((l) => /min-w-0 flex-1(?!.*truncate)/.test(l))).toEqual([]);
+// The one block no other Home test draws: its rows meet the same guard (starvedShares, test-setup).
+it("draws the service accounts nobody answers for", () => {
+  state.accounts = [{ id: "sa1", name: "Laser kiosk", owner_id: "" }];
+  renderHome();
+  expect(screen.getByRole("link", { name: "Laser kiosk" })).toBeTruthy();
 });
