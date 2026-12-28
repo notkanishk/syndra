@@ -93,6 +93,12 @@ type Request struct {
 	// record links to it, and the resend does not spend the rate limit: the
 	// limiter must not be what answers it.
 	RetryOf string
+	// Audit is the first send's audit details: the non-secret facts the
+	// dispatched line carries beside its params (function.retry's function,
+	// row and TrueNAS version, design-version-check §12.4 step 2). Dropped
+	// for every other operation (auditOperations), as About is, so a password
+	// operation's record can never carry any.
+	Audit map[string]any
 }
 
 // aboutOperations are the only operations whose record may carry `about`:
@@ -100,6 +106,12 @@ type Request struct {
 var aboutOperations = map[string]bool{
 	"account.adopt": true, "account.release": true, "account.purge": true, "setting.put": true,
 	"item.checkout": true,
+}
+
+// auditOperations are the only operations whose record may carry Audit.
+// One per line, as aboutOperations: an operation id, not an audit action.
+var auditOperations = map[string]bool{
+	"function.retry": true,
 }
 
 // String, GoString and MarshalJSON all redact, because this type carries a
@@ -349,6 +361,10 @@ func Dispatch(ctx context.Context, req Request) (Result, error) {
 	if !aboutOperations[req.Operation] {
 		about = ""
 	}
+	audit := req.Audit
+	if !auditOperations[req.Operation] {
+		audit = nil
+	}
 
 	id, err := beginOperation(ctx, db.AddonOperationParams{
 		Target:    req.Target,
@@ -357,6 +373,7 @@ func Dispatch(ctx context.Context, req Request) (Result, error) {
 		SubjectID: req.SubjectID,
 		About:     about,
 		RetryOf:   req.RetryOf,
+		Audit:     audit,
 		// The backend's half of CALL_UNSETTLED: one check, in the insert, so
 		// a refused confirm leaves no record and sends nothing. The add-on
 		// refuses it too; this is not leaving "never twice" to the least

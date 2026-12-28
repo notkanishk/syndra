@@ -798,7 +798,8 @@ type TargetHealth struct {
 	Outcome Outcome `json:"-"`
 	Status  int     `json:"-"`
 	Err     error   `json:"-"`
-	// Why is Unread of the reply: the probe's miss, which side and why.
+	// Why is the probe's miss, which side and why: Unread of the reply, or
+	// app_unreachable for an answer that says reachable false.
 	Why Why `json:"-"`
 }
 
@@ -814,29 +815,106 @@ type TargetHealth struct {
 // ProbeAll every probeInterval) counts toward failureThreshold, as only the
 // kubelet's periodic probe counts toward a Kubernetes probe's: a person
 // pressing Check now, or ten open tabs, never speeds up the three-miss rule.
+// Try again's reads (Recheck) keep an answer, never a miss.
 func Health(ctx context.Context, target string) TargetHealth { return readHealth(ctx, target) }
 
 // probe is the monitor's read: Health, folded into the target's state and
-// kept as its last answer (LastHealth).
+// kept as its last answer (LastHealth), as the target's one writer
+// (lockedRead). A probe is skipped only when ctx ends (shutdown): no other
+// writer holds the target longer than lockedRead waits.
 func probe(ctx context.Context, target string) {
 	if _, err := Get(target); err != nil {
 		return
 	}
-	h := readHealth(ctx, target)
-	changed := monitor.observe(target, h, timeNow().UTC())
+	_, _ = lockedRead(ctx, target, true)
+}
+
+// ReasonCheckInProgress is Try again's read that could not take the target's
+// writer within its wait: another check was reading the add-on, so nothing
+// was tested. The page says to press Try again in a moment.
+const ReasonCheckInProgress = "check_in_progress"
+
+// errWriterBusy is the wait's own budget spent (lockedRead): told apart from
+// the caller giving up by the wait's cause (context.Cause).
+var errWriterBusy = errors.New("another check holds the target's writer")
+
+// Recheck is Health for a read every page must see at once: Try again's
+// (design-version-check §12.5), after which the card's poll (LastHealth)
+// would otherwise draw the record it cleared until the next probe. It feeds
+// the monitor as the probe does, as the target's one writer (lockedRead), so
+// a probe read begun before it never lands after it. An answered read is
+// kept and folded exactly as the probe's (monitor.observe, then
+// releaseIfChanged). A miss is not: it is the probe's alone to count toward
+// failureThreshold, as Health says. A wait that ran out is
+// ReasonCheckInProgress; the caller giving up is its ctx's error, which no
+// one reads.
+func Recheck(ctx context.Context, target string) TargetHealth {
+	if _, err := Get(target); err != nil {
+		return TargetHealth{Outcome: OutcomeUnreached, Err: err}
+	}
+	h, err := lockedRead(ctx, target, false)
+	switch {
+	case errors.Is(err, errWriterBusy):
+		return TargetHealth{Outcome: OutcomeUnreached, Err: err, Why: Why{Reason: ReasonCheckInProgress}}
+	case err != nil:
+		return TargetHealth{Outcome: OutcomeUnreached, Err: err}
+	}
+	return h
+}
+
+// lockedRead is the probe's and Recheck's one step as the target's writer
+// (healthMonitor.writer): take the writer, read with a fresh probeTimeout,
+// then observe and releaseIfChanged an answered read, and a miss only when
+// misses says so (the probe's), so an older read never lands after a newer
+// one and what follows a changed report runs once per change. The wait has
+// its own budget, probeTimeout + releaseTimeout + writerSlack: the longest
+// another writer holds the target, and the hand-over, so the read's budget
+// is never spent waiting. It assumes one other writer at most, which holds:
+// ProbeAll probes each target once per round, and Recheck runs only under
+// the drain lock (services.TryAgain), one at a time. A second Recheck
+// caller would queue behind both and could run out of its wait. The error is
+// the wait's cause: errWriterBusy when its budget ran out, ctx's otherwise.
+func lockedRead(ctx context.Context, target string, misses bool) (TargetHealth, error) {
+	wait, cancel := context.WithTimeoutCause(ctx, probeTimeout+releaseTimeout+writerSlack, errWriterBusy)
+	defer cancel()
+	unlock, ok := monitor.writer(wait, target)
+	if !ok {
+		return TargetHealth{}, context.Cause(wait)
+	}
+	defer unlock()
+	read, cancelRead := context.WithTimeout(ctx, probeTimeout)
+	defer cancelRead()
+	h := readHealth(read, target)
+	if misses || h.Answered() {
+		releaseIfChanged(ctx, target, h.VersionCheck, monitor.observe(target, h, timeNow().UTC()))
+	}
+	return h, nil
+}
+
+// Answered is a read the add-on answered and that says it can read its app:
+// what the monitor counts a success (observe) and Recheck keeps.
+func (h TargetHealth) Answered() bool { return h.Outcome == OutcomeSucceeded && h.Reachable }
+
+// releaseIfChanged is what follows an observed read: a changed version report
+// releases the changes it no longer holds (design-version-check §14). report
+// is the one observe just stored, so what follows a change reads that report,
+// never the monitor's state again. The caller holds the target's writer.
+//
+// Everything here runs on the release's own context, never the read's: what
+// the read left of its budget is no deadline for a database write. Work
+// added after a changed report goes here, on release.
+func releaseIfChanged(ctx context.Context, target string, report VersionCheck, changed bool) {
 	if !changed {
 		return
 	}
-	// Its own budget: the probe's is the read's, and what the read left of it
-	// is no deadline for a database write.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+	release, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
 	defer cancel()
-	if err := releaseVersionHolds(ctx, target); err != nil {
+	if err := releaseVersionHolds(release, target); err != nil {
 		// Flagged, so the next probe sees a change again and releases them then.
 		monitor.markUnreleased(target)
-		log.Printf("[ADDON-HEALTH] %s's version report changed but its held changes could not be released: %v (tried again at the next probe)", target, err)
+		log.Printf("[ADDON-HEALTH] %s's version report (%s, version %s) changed but its held changes could not be released: %v (tried again at the next probe)", target, report.State, report.Version, err)
 	}
-	recordStopped(ctx, target, h.VersionCheck)
+	recordStopped(release, target, report)
 }
 
 // recordStopped is the one emitter of a stopped function's events
@@ -903,9 +981,11 @@ type VersionCheck struct {
 }
 
 // VerdictUnchanged is a function the add-on's app answers as it was built
-// for. CheckUnchanged and CheckChanged are the two states of a report the
-// add-on read (changed: at least one function changed or missing); unread is
-// one it could not.
+// for; CheckUnchanged and CheckChanged are the two states of a report the
+// add-on read (changed: at least one function's verdict changed or missing);
+// unread is one it could not. All are the schema's alone: a function the
+// add-on stopped says so in its observed records, never in its verdict
+// (design-version-check §12.2).
 const (
 	VerdictUnchanged = "unchanged"
 	CheckUnchanged   = "unchanged"
@@ -916,6 +996,16 @@ const (
 // read. Unread, absent and any state this Syndra does not know are not, so
 // nothing is concluded from their functions (fail closed).
 func (c VersionCheck) Read() bool { return c.State == CheckUnchanged || c.State == CheckChanged }
+
+// Halts says the add-on holds changes (design-version-check §12.2, "the pass
+// halts on holds"): a function's schema changed or went missing (State), or
+// the add-on stopped a function after it misbehaved (OwnRecord). The one
+// test of it. A narrowed record stops one account, never the function, so it
+// never halts. Syndra's own pass never halts for it: the add-on holds each
+// change that needs a held function (§14).
+func (c VersionCheck) Halts() bool {
+	return c.State == CheckChanged || slices.ContainsFunc(c.Functions, VersionFunction.OwnRecord)
+}
 
 // VersionFunction is one app function the add-on checked.
 type VersionFunction struct {
@@ -928,6 +1018,22 @@ type VersionFunction struct {
 	// misbehaving in use (design-version-check §12.3, §12.5): absent when none.
 	Observed []ObservedRecord `json:"observed,omitempty"`
 }
+
+// OwnRecord says the function's own record stands (narrowed false): the
+// add-on stopped the function, whatever its verdict.
+func (f VersionFunction) OwnRecord() bool {
+	for _, r := range f.Observed {
+		if !r.Narrowed {
+			return true
+		}
+	}
+	return false
+}
+
+// Held says the add-on holds changes needing this function while its
+// report halts: its schema changed or went missing (a verdict not unchanged),
+// or it stopped the function (OwnRecord).
+func (f VersionFunction) Held() bool { return f.Verdict != VerdictUnchanged || f.OwnRecord() }
 
 // ObservedRecord is one such record, carried to the page field for field.
 // SeenAt stays the add-on's exact string: Try again sends it back as its
@@ -964,7 +1070,12 @@ type healthWire struct {
 
 func (w healthWire) view(target string, status int, c Clock) TargetHealth {
 	w.VersionCheck.CheckedAt = dated(target, w.VersionCheck.CheckedAt, c)
-	return TargetHealth{
+	var why Why
+	if !w.Reachable {
+		// Answered, and a miss all the same: the add-on cannot read its app.
+		why = Why{Reason: ReasonAppUnreachable}
+	}
+	return TargetHealth{Why: why,
 		Reachable: w.Reachable, Product: w.Product, ProductVersion: w.ProductVersion,
 		VersionCheck: w.VersionCheck, CircuitOpen: w.CircuitOpen,
 		Lifecycle: w.Lifecycle, LifecycleNote: w.LifecycleNote, InFlight: w.InFlight, Drained: w.Drained,
