@@ -11,32 +11,74 @@ import (
 )
 
 // A held apply's details.functions reach the drain as named (ApplyResponse.
-// HeldBy, the row's held_by: design-version-check §14), and nothing else does.
+// Held.Functions, the row's held_by: design-version-check §14), and nothing else does.
 func TestAHeldApplyNamesTheFunctionsItNeeds(t *testing.T) {
 	addonServingStatus(t, http.StatusServiceUnavailable, contractFixture(t, "error_target_version_unsupported.json"))
 	out := Apply(context.Background(), ApplyRequest{Target: "truenas", Subject: "s", CallID: "c", Fingerprint: "f", Desired: fixtureDesired})
-	if out.Outcome != OutcomeUnreached || !slices.Equal(out.HeldBy, []string{"user.update"}) {
-		t.Fatalf("got %s held by %v, want unreached held by [user.update]", out.Outcome, out.HeldBy)
+	if out.Outcome != OutcomeUnreached || !slices.Equal(out.Held.Functions, []string{"user.update"}) || out.Held.Verdict != "changed" {
+		t.Fatalf("got %s held by %v (%q), want unreached held by [user.update] (changed)", out.Outcome, out.Held.Functions, out.Held.Verdict)
 	}
 	addonServingStatus(t, http.StatusServiceUnavailable, []byte(`{"type":"urn:syndra:addon:error:TARGET_BUSY","title":"Target busy","status":503,"code":"TARGET_BUSY","retry":"retry_after","details":{"functions":["user.update"],"verdict":"changed"}}`))
-	if out := Apply(context.Background(), ApplyRequest{Target: "truenas", Subject: "s", CallID: "c2", Fingerprint: "f", Desired: fixtureDesired}); out.HeldBy != nil {
-		t.Fatalf("only the version code holds by a function, got %v", out.HeldBy)
+	if out := Apply(context.Background(), ApplyRequest{Target: "truenas", Subject: "s", CallID: "c2", Fingerprint: "f", Desired: fixtureDesired}); out.Held.Functions != nil {
+		t.Fatalf("only the version code holds by a function, got %v", out.Held.Functions)
 	}
 }
 
 // A plan refused for the app's version names its functions as a held apply
-// does (PlanResult.HeldBy, filled where the refusal is decoded), so a held
+// does (PlanResult.Held, filled where the refusal is decoded), so a held
 // re-plan is released when the report changes (design-version-check §14).
 func TestAHeldPlanNamesTheFunctionsItNeeds(t *testing.T) {
 	addonServingStatus(t, http.StatusServiceUnavailable, contractFixture(t, "error_target_version_unsupported.json"))
 	out := Plan(context.Background(), "truenas", []PlanSubject{{Subject: "s"}})
-	if out.Outcome != OutcomeUnreached || !slices.Equal(out.HeldBy, []string{"user.update"}) || out.Why.Reason != ReasonAddonOutdated ||
+	if out.Outcome != OutcomeUnreached || !slices.Equal(out.Held.Functions, []string{"user.update"}) || out.Held.Verdict != "changed" || out.Why.Reason != ReasonAddonOutdated ||
 		out.Code != CodeTargetVersionUnsupported {
-		t.Fatalf("got %s %q held by %v (%s), want unreached %s held by [user.update]", out.Outcome, out.Code, out.HeldBy, out.Why.Reason, CodeTargetVersionUnsupported)
+		t.Fatalf("got %s %q held by %v (%s), want unreached %s held by [user.update]", out.Outcome, out.Code, out.Held.Functions, out.Why.Reason, CodeTargetVersionUnsupported)
 	}
 	addonServingStatus(t, http.StatusServiceUnavailable, []byte(`{"type":"urn:syndra:addon:error:TARGET_BUSY","title":"Target busy","status":503,"code":"TARGET_BUSY","retry":"retry_after","details":{"functions":["user.update"],"verdict":"changed"}}`))
-	if out := Plan(context.Background(), "truenas", []PlanSubject{{Subject: "s"}}); out.HeldBy != nil {
-		t.Fatalf("only the version code holds by a function, got %v", out.HeldBy)
+	if out := Plan(context.Background(), "truenas", []PlanSubject{{Subject: "s"}}); out.Held.Functions != nil {
+		t.Fatalf("only the version code holds by a function, got %v", out.Held.Functions)
+	}
+}
+
+// A stop reaches the drain from the add-on's own 503 body, through both
+// paths that decode a refusal (Apply, the plan chunk): the fact the row's
+// Try again sentence turns on (design-version-check §12).
+func TestAStopReachesTheDrainFromTheRefusal(t *testing.T) {
+	addonServingStatus(t, http.StatusServiceUnavailable, []byte(`{"type":"urn:syndra:addon:error:TARGET_VERSION_UNSUPPORTED","title":"Target version unsupported","status":503,"code":"TARGET_VERSION_UNSUPPORTED","retry":"retry_after","details":{"functions":["user.update"],"verdict":"unchanged","stopped":true}}`))
+	want := VersionHold{Functions: []string{"user.update"}, Refused: true, Verdict: "unchanged", Stopped: true}
+	same := func(h VersionHold) bool {
+		return slices.Equal(h.Functions, want.Functions) && h.Refused && h.Verdict == want.Verdict && h.Stopped == want.Stopped
+	}
+	if out := Apply(context.Background(), ApplyRequest{Target: "truenas", Subject: "s", CallID: "c", Fingerprint: "f", Desired: fixtureDesired}); !same(out.Held) {
+		t.Errorf("apply: held %+v, want %+v", out.Held, want)
+	}
+	if out := Plan(context.Background(), "truenas", []PlanSubject{{Subject: "s"}}); !same(out.Held) {
+		t.Errorf("plan: held %+v, want %+v", out.Held, want)
+	}
+}
+
+// A refusal is a stop only when it says so (details.stopped): the add-on
+// also refuses unchanged when a reply fails its strict decode, which is no
+// stop (design-version-check §12). Absent is not stopped.
+func TestAHeldRefusalIsAStopOnlyWhenItSaysSo(t *testing.T) {
+	for body, want := range map[string]bool{
+		`{"code":"TARGET_VERSION_UNSUPPORTED","details":{"functions":["user.update"],"verdict":"unchanged","stopped":true}}`:  true,
+		`{"code":"TARGET_VERSION_UNSUPPORTED","details":{"functions":["user.update"],"verdict":"unchanged"}}`:                 false,
+		`{"code":"TARGET_VERSION_UNSUPPORTED","details":{"functions":["user.update"],"verdict":"unchanged","stopped":false}}`: false,
+	} {
+		if h := heldDetails([]byte(body)); !h.Refused || h.Stopped != want || h.Verdict != "unchanged" {
+			t.Errorf("%s: stopped %v (%q), want %v", body, h.Stopped, h.Verdict, want)
+		}
+	}
+	// A wrong type fails the strict decode as a whole: no stop, no verdict, no
+	// functions, never a half-read refusal.
+	if h := heldDetails([]byte(`{"code":"TARGET_VERSION_UNSUPPORTED","details":{"functions":["user.update"],"verdict":"unchanged","stopped":"true"}}`)); h.Refused || h.Stopped || h.Verdict != "" || h.Functions != nil {
+		t.Errorf(`"stopped":"true": got %+v, want the zero hold`, h)
+	}
+	// A refusal naming functions without a verdict is still a refusal: it, not
+	// a kept report, decides (design-version-check §12).
+	if h := heldDetails([]byte(`{"code":"TARGET_VERSION_UNSUPPORTED","details":{"functions":["user.update"]}}`)); !h.Refused || h.Verdict != "" || h.Stopped {
+		t.Errorf("no verdict: got %+v, want a refusal with no verdict and no stop", h)
 	}
 }
 
@@ -52,7 +94,7 @@ func TestHeldFunctionsAreBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := heldFunctions(body)
+	got := heldDetails(body).Functions
 	if len(got) != maxHeldFunctions || got[0] != "user.update" || got[1] != "f0" || slices.Contains(got, long) {
 		t.Fatalf("got %d names starting %v", len(got), got[:min(3, len(got))])
 	}

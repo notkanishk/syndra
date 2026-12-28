@@ -362,7 +362,11 @@ func sliceBetween(t *testing.T, src, from, to string) string {
 // resolved set, so a departure is queued withdraw-only and drains on its own.
 func TestConvergeSubjectOn_ADepartureIsWithdrawOnly(t *testing.T) {
 	origResolve, origRecord := svcResolveEntitlements, dbRecordSystemConvergence
-	t.Cleanup(func() { svcResolveEntitlements, dbRecordSystemConvergence = origResolve, origRecord })
+	origTx := svcInTxLockingAccess
+	t.Cleanup(func() {
+		svcResolveEntitlements, dbRecordSystemConvergence, svcInTxLockingAccess = origResolve, origRecord, origTx
+	})
+	svcInTxLockingAccess = func(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
 	svcResolveEntitlements = func(context.Context, string, string) (EntitlementSet, error) {
 		return EntitlementSet{Roles: truenasRoles, Lifecycle: LifecycleState{NotAMember: true}}, nil
 	}
@@ -371,11 +375,14 @@ func TestConvergeSubjectOn_ADepartureIsWithdrawOnly(t *testing.T) {
 		got = c
 		return "p", "o", time.Time{}, nil
 	}
-	if err := convergeOn(context.Background(), "zitadel:user_deactivated", "u1", "truenas"); err != nil {
+	if err := ConvergeSubjectOn(context.Background(), "zitadel:user_deactivated", "u1", "truenas"); err != nil {
 		t.Fatal(err)
 	}
 	if !got.WithdrawsOnly || got.Target != "truenas" || got.SubjectID != "u1" || string(got.Desired[FieldEnabled]) != "false" {
 		t.Fatalf("queued %+v, want truenas/u1 withdraw-only, the account switched off", got)
+	} // Its reason is still the role change's, whatever Try again's says.
+	if got.Reason != "Their roles changed." {
+		t.Fatalf("reason %q, want the role change's", got.Reason)
 	}
 }
 

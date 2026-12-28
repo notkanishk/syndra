@@ -295,7 +295,7 @@ describe("taking the target's value for a limit", () => {
 
   it("says plainly that it saves the value as this person's own limit, and sends nothing yet", () => {
     open();
-    expect(screen.getByText(/saves TrueNAS's value, 20 GB, as this person's own home folder limit/)).toBeTruthy();
+    expect(screen.getByText(/saves TrueNAS's value, 20 GiB, as this person's own home folder limit/)).toBeTruthy();
     expect(screen.getByText(/takes the place of what their roles give until it ends or you review it/)).toBeTruthy();
     expect(state.resolved).toHaveLength(0);
   });
@@ -331,7 +331,7 @@ describe("taking the target's value for a limit", () => {
     fireEvent.click(screen.getByText("Save it as their own limit"));
     state.decideOnSave = false;
     expect(screen.getByText("Saved")).toBeTruthy();
-    expect(screen.getByText(/Their own home folder limit is now 20 GB\. It ends on 1 Mar/)).toBeTruthy();
+    expect(screen.getByText(/Their own home folder limit is now 20 GiB\. It ends on 1 Mar/)).toBeTruthy();
     expect(screen.getByText(/waiting for TrueNAS to match/)).toBeTruthy();
   });
 
@@ -356,7 +356,7 @@ describe("a limit's values read by role", () => {
   it("words base, ours and theirs in the field's unit, and 'no limit' for its unlimited", () => {
     state.findings = [finding({ field: "home_quota", outcome: "conflict", base: ["0"], ours: ["107374182400"], theirs: ["21474836480"] })];
     renderFindings();
-    expect(screen.getByText(/was no limit when Syndra last saw it\. Syndra now wants 100 GB and TrueNAS has 20 GB/)).toBeTruthy();
+    expect(screen.getByText(/was no limit when Syndra last saw it\. Syndra now wants 100 GiB and TrueNAS has 20 GiB/)).toBeTruthy();
     expect(screen.queryByText(/107374182400/)).toBeNull();
   });
 
@@ -370,7 +370,7 @@ describe("a limit's values read by role", () => {
     state.findings = [finding({ field: "home_quota", outcome: "theirs_only", base: ["5368709120"], theirs: ["-1"] })];
     renderFindings();
     // The fixture's unlimited is "0": "-1" is a number the field does not call unlimited.
-    expect(screen.getByText(/and is -1 bytes now/)).toBeTruthy();
+    expect(screen.getByText(/and is -1 B now/)).toBeTruthy();
   });
 });
 

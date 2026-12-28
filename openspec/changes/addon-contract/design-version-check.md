@@ -588,6 +588,8 @@ the system's name, `{n}`/`{m}`/`{k}` counts.
 | Operator, a read marked `unchecked` | {product} changed how it answers this. Syndra shows it but doesn't act on it or count it. Update the add-on. |
 | Operator, a read that failed its decode | {product} answers {function} differently from what {system}'s add-on expects. Nothing was read. Update the add-on. |
 | Operator, a write held (the row's `last_error`) | {system} changed something this needs; nothing was sent. Update the add-on. Syndra sends it again by itself. With the background drain off, or a row that waits for you (`role_waits`, `manual`), the last sentence is: Then press Send on Pending changes. (One ending with busy's, `sendsAgain`.) |
+| Operator, a write a stopped function holds (the row's `last_error`: every held function has its own record and an `unchanged` verdict, §12.2) | Syndra's add-on stopped a function this needs after {system} accepted a change twice and didn't make it; nothing was sent. Check the account in {system}, then press Try again on the system's page. Then `sendsAgain`'s ending, as above. (Owner, 28 Dec 2026.) |
+| Operator, a write held by both (some held function stopped, and some changed, missing, not listed as stopped, or the hold names none) | {system} changed something this needs, and Syndra's add-on stopped a function after {system} accepted a change twice and didn't make it; nothing was sent. Check the account in {system}. Update the add-on, then press Try again on the system's page. Then `sendsAgain`'s ending. (Owner, 28 Dec 2026.) |
 | Member, a read marked `unchecked` | {system} was updated, so this may be incomplete. Makerspace staff know. Nothing for you to do. |
 | Member, a write held | Nothing went out. {system} was updated and makerspace staff need to update Syndra first. Ask makerspace staff. |
 | Usage, not counted | Not counted since {date}: {product} changed how it reports this. Update the add-on. |
@@ -750,9 +752,10 @@ answered by a second try before anything is held (§12.1); Try again stays,
 for after a hold, bound to one call (§12.4).
 
 **Rule.** A function that misbehaves in use is held through the same
-verdict, withdrawal and notice as a changed one. There is no second
-mechanism: `Check` takes one more input and everything after it is §6 and
-§7 unchanged.
+withdrawal and notice as a changed one, never through its verdict. One
+field, one fact (owner, 28 Dec 2026): `verdict` and `state` are the schema's
+alone, and `observed` alone says stopped (§12.2). `Check` takes one more
+input, and everything after the verdict is §6 and §7 unchanged.
 
 ```go
 type Observed struct{ Method, Detail string }   // a function seen misbehaving twice (§12.1)
@@ -761,9 +764,9 @@ func Check(baselines []Baseline, deps map[string]Dep,
     methods map[string]json.RawMessage, observed []Observed) Report
 ```
 
-A function `unchanged` by its schema and named in `observed` comes out
-`changed`, with the hold's sentence as its `Detail`. Only a function's own
-record is passed in. A narrowed record (§12.4) is one account's, so it is
+A function named in `observed` keeps its schema's verdict, and is held
+as a changed one is: its writes are withdrawn and listed in `holds`. Only a
+function's own record is passed in. A narrowed record (§12.4) is one account's, so it is
 not a verdict on the function. Its `functions` entry lists the stored
 records under `observed` (§12.5), which is what the page needs to offer
 **Try again**.
@@ -883,14 +886,69 @@ the held row's, whole.
 - **Staff are told three ways,** from one emitter, on the monitor's first
   health answer that shows the hold: a Home attention item, the system
   page's notice (§9's `changed` notice, with the reason), and an audit event
-  (`addon.function_held`: system, function, the TrueNAS version, the reason,
-  the row).
-- **The verdict is re-run at once.** Storing, rewriting, narrowing or
+  (`addon.function_held`: the system as its `resource_id`, the subject as its
+  person, and in `details` the function, the TrueNAS version, the reason,
+  whether it is narrowed, and `seen_at`). **No row:** the owner
+  decided on 28 Dec 2026 to leave the row out of `addon.function_held` and
+  `addon.function_cleared`. `observed[]` carries no `call_id`, and carrying
+  one would be a later contract change.
+- **Once per hold.** A hold is (target, function, subject, narrowed,
+  `seen_at`) from `observed[]`; a rewritten record has a new `seen_at`, so it
+  is a new hold, and a function-wide stop later narrowed to its account logs
+  cleared for the function and held for the account (owner, 28 Dec 2026).
+  The emitter is `addons.releaseIfChanged` (after probe's and Recheck's
+  reads), handed the report `observe` just stored, and only when it changed;
+  a failed read, or a report not read (`VersionCheck.Read`: unread, absent
+  or a state this Syndra does not know), hands it nothing, so it clears
+  nothing. `audit_logs` is the store (`db.RecordFunctionHolds`): held is a
+  record of the report, cleared is a held event whose record the report no
+  longer lists, each written `ON CONFLICT DO NOTHING` against migration
+  000105's partial unique index on the hold, so two writers write it once.
+  So once holds across a restart with nothing else kept. The
+  Home item reads `VersionCheck.Stopped` (any record) off the monitor's last
+  answered report, so a hold narrowed to one account, which leaves the state
+  `unchanged`, shows too.
+- **One field, one fact** (owner, 28 Dec 2026). `functions[].verdict`
+  (`unchanged`, `changed`, `missing`) is the schema's own verdict, and
+  nothing else. `version_check.state` is `changed` if and only if some
+  function's verdict is `changed` or `missing`. `observed` alone says
+  stopped: a record not narrowed stops the function, a narrowed record
+  stops that account only. So "stopped" and "schema changed and also
+  stopped" read apart, and the page sends a person to update the add-on
+  only when its schema calls for it.
+- **The halt.** "The pass halts on holds" keeps its meaning: the add-on
+  holds changes while `state` is `changed` **or** some function has a
+  record not narrowed. The backend computes it in one place,
+  `VersionCheck.Halts()` (`addons/read.go`), and every count of what the
+  hold keeps waiting asks it (`propagation.Waiting`), counting under each
+  function whose verdict is not `unchanged` or that has its own record. A
+  narrowed record never halts. Syndra's own pass never halts for a hold
+  (§14): the add-on holds each change that needs a held function.
+- **A held row says what to do** (`versionHeldWhy`, from the report Syndra
+  last kept, passed in). Every held function stopped and `unchanged`: check
+  the account, then Try again. Some held function changed or missing (or
+  not listed as stopped, or the hold names none) and none stopped: update
+  the add-on. Both: check the account, update the add-on, then Try again;
+  the update first, since a trial through a function the add-on still holds
+  for its schema tests nothing. The words are §9's rows.
+  A refusal's own `details` (one `addons.VersionHold`) are read in the same
+  function (`holdNeeds`), and whenever one came (`Refused`, its details
+  decoded), verdict or none, the refusal alone decides: it is newer than
+  any report Syndra kept, which may predate a stop the add-on stored since
+  its last poll, or keep a record Try again has since cleared. The refusal says when it is a stop: `details.stopped: true`
+  (contract 2, no back-compat; owner, 29 Dec 2026). Absent is no stop,
+  whatever the verdict and whatever the report, since the add-on also
+  refuses `unchanged` when a reply fails its strict decode (§7). The update
+  is asked when the verdict is `changed`, `missing` or absent, or when the
+  refusal is no stop. The report decides only when there is no refusal. Never
+  `unchanged` alone read as a stop.
+- **The report is re-run at once.** Storing, rewriting, narrowing or
   deleting a record re-runs `Check` with the records as they now stand, in
   the same `s.mutate` that writes the record, so no `health` answer between
-  the two shows a function with its own record as `unchanged`, or a cleared
-  one as `changed` (the schema's rule, §12.5). `version_check.checked_at`
-  moves to that moment: the report changed, though no schema was read.
+  the two shows a function's records and holds out of step. The verdict
+  stays the schema's own (owner, 28 Dec 2026, "Split them"): a record stops
+  the function, never changes its `verdict` or the `state`. `version_check.checked_at`
+  does not move: it dates the report's schemas, and none was read.
 - **The note says what to do.** While a function's own record stands,
   `version_check.note` names the add-on as the actor and ends on checking
   the account and Try again, never on "Update the add-on", which a
@@ -1001,8 +1059,11 @@ fallback for "no row waiting": step 1 always has a row.
    `Scope: "admin"`, `Confirm: true`), the backend's policy
    (`addons/policy.go:163`; `function` and `trial_call_id` required strings) and
    `registry/operations.json`. Signed like every operation, refused without
-   the confirmation, audited as `addon.function_retried` (system, function,
-   TrueNAS version, the row, who). It is local: `methodsFor` names no
+   the confirmation, audited on the generic dispatch line every operation
+   writes, `addon.<system>.function.retry.dispatched` (who, the row's
+   subject), with details `{function, trial_call_id, version}`: the
+   function, the row, and the before read's `version_check.version`. One
+   audit path; there is no separate `addon.function_retried`. It is local: `methodsFor` names no
    method for it, so nothing about the NAS withdraws it
    (`server.go:165-171`). It writes the record through `s.mutate`, as the
    release does (`operations.go:483`), so the add-on's own log has the
@@ -1066,8 +1127,14 @@ row stays queued; the next pass sends it, the account still plans as
 to see if it works now (Try again).", on Pending changes.
 
 Deleting, narrowing or rewriting a record re-runs the verdict in the same
-`mutate` and moves `version_check.checked_at` (§12.2). Arming or spending a
-trial does neither: the report is the same.
+`mutate` (§12.2), and leaves `version_check.checked_at`, which dates the
+schemas. Arming or spending a trial re-runs nothing: the report is the same.
+A second mismatch whose record cannot be stored answers 500 `APPLY_FAILED`,
+never `blocked` on a record that is not there, in one sentence whatever the
+cause (owner, 28 Dec 2026): the change went out twice, so neither "did not
+send it" nor the store's words are true. The mismatch and the cause go to
+its log. A trial that took still answers `applied` when its record cannot
+be deleted or narrowed: the record stays, failing closed.
 
 - **A fault that is one account's own.** A narrowed record means the
   function works and not for that account. Its writes through the function
@@ -1083,6 +1150,23 @@ trial does neither: the report is the same.
   would miss it. While the narrowed record stands, the count also takes
   that account's latest removal row ended there: someone who left still has
   access, which is what the count is for.
+- **Its removal's reply says so.** A revocation's reply (`notYetLanded`)
+  reads the report and the person removed once (`propagation.RemovalNeeds`,
+  with `holdNeeds`, the held row's own reading): a narrowed record for that
+  person is certain (`certain`), since their row ends `blocked` until Try
+  again, so the reply says it waits; one for anyone else holds nothing of
+  theirs. A function stopped for everyone only may hold the removal: the
+  row is not sent before the reply, so it has no `held_by`, and Syndra
+  cannot know before sending which functions a removal uses (§14), so the
+  reply says it "may wait on its add-on" and what to do if it does (owner,
+  28 Dec 2026; PR 307 fix round 4). The reply carries that finding too,
+  `holds: {stopped, update}` (both false while the monitor holds the system
+  down), and the dialog picks its step from it, never from the page's
+  cached health: one reading of one fact (9j follow-ups).
+- **A malformed record is dropped once.** An observed record with no
+  `subject` or no `seen_at` breaks the contract and is never a real stop:
+  it is dropped where `health` is decoded (`healthWire.view`), so the
+  emitter, `Stopped`, `Halts` and the narrowed subjects all agree.
 
 Only an observed record can be tried again. A schema change has no button:
 the add-on does not know the new shape, and one more try would be sending
@@ -1141,10 +1225,12 @@ the page's `TargetHealth.version_check` holds these same fields.
 | `narrowed` | boolean, required | `true`: the record is that account's alone (§12.4). `false`: the function's own record. |
 | `seen_at` | string, required | When the add-on saw the second mismatch, RFC 3339 in UTC (`…Z`). A trial that mismatches twice rewrites the record and sets it anew. Narrowing keeps it. Arming or spending a trial leaves it. |
 
-The schema holds four rules. `observed` is absent when there is no record,
-never empty. At most one record is the function's own. A function with its
-own record is never `unchanged`. Only a `write` function has records. The
-order carries no meaning; the page lists them A to Z by name.
+The schema holds three rules. `observed` is absent when there is no record,
+never empty. At most one record is the function's own. Only a `write`
+function has records. A function with its own record keeps its schema's
+verdict, `unchanged` included (§12.2; the rule that it is never
+`unchanged` was dropped 28 Dec 2026). The order carries no meaning; the
+page lists them A to Z by name.
 
 #### On the wire: `function.retry` (backend to add-on)
 
@@ -1220,7 +1306,8 @@ beside `…/bindings/{subject}/release`. Body, strictly decoded:
 
 One call, in this order. The first step that ends the call answers.
 
-1. **No confirmation.** `confirmed` missing or false: 422
+1. **No record named, no confirmation.** `subject` or `seen_at` empty:
+   400 at decode. `confirmed` missing or false: 422
    `CONFIRMATION_REQUIRED`. Nothing is read, locked, armed or sent.
 2. **The drain lock.** Taken as every holder takes it
    (`TryAcquireDrainLock`, `db/propagations.go:29`): once, no wait. Every
@@ -1235,20 +1322,62 @@ One call, in this order. The first step that ends the call answers.
    for `subject`, or that record's `seen_at` is not the body's: 409
    `RETRY_REFUSED`. Otherwise R, the record as this read shows it (`subject`
    S, `narrowed`, `seen_at`), is what the endings below compare against.
+   An answer that says the add-on cannot read its app (`reachable` false)
+   is a failed read too: `unsent`, `app_unreachable`.
+   A target not registered is 404, as on every add-on route. Then the
+   pass's own halt check (`propagation.HaltWhy`, the one `SendAddonRow` and
+   the pass also ask): halted (unreachable, `read_only`, `draining`),
+   ending `unsent` with that why, its cause and wait kept, before anything
+   is queued or armed. While the monitor is still checking, the why is the
+   last miss's class and cause. A target
+   not registered is asked first, before the lock, so it is 404 even while
+   another send holds the lock.
 4. **§12.4's steps 1 to 3**, still under the lock: pick the row (none:
    ending `no_row`), `function.retry` (refused: 409 `RETRY_REFUSED`; not
    landed, whether unreached or sent and unanswered, as `handleReleaseBinding`
    splits them through `notLandedOf`: ending `unsent` with that call's
    `why`, and the row is not sent), then that one row.
-5. **The after read.** `/health` once more, and the ending.
+   The one-row pass reports sent or not explicitly: whenever no apply went
+   out (a halt, the row no longer claimable, a reply that sent nothing, the
+   row at its retry limit or its requeue unwritten, the plan re-read failing
+   or kept) it carries the reason the page words, and the ending is
+   `unsent`; a halt carries the monitor's why, its wait kept. A row no
+   longer claimable says `row_settled`, never `drain_in_progress`: Try
+   again holds the drain lock, so no other send can be running, and the row
+   was superseded by a newer plan, settled outside the lock, or its target
+   is no longer active. A row
+   settled before the send (its plan `blocked`, or citing nothing) is row
+   8. A fault of Syndra's own after the row was queued and before anything
+   was sent (the arm's record not written, the row's intent unread) is
+   500 `RETRY_FAILED`, Syndra's error body: nothing went out.
+5. **The after read.** `/health` once more, and the ending. Both reads
+   are kept as the target's last answer when they answer (`addons.Recheck`:
+   the monitor's own `observe` and the release a changed report makes), so
+   the card's next poll shows what Try again found, not the probe before
+   it. A read that misses is not kept and counts toward nothing: misses
+   are the probe's alone. Each target has one writer: the probe and
+   `Recheck` each hold it across the read, `observe` and the release, and
+   the release takes the report `observe` just stored. `Recheck` waits for
+   a probe in flight (at most `probeTimeout` + `releaseTimeout`), so a probe
+   read begun before the trial never lands after it, and what follows a
+   changed report runs once per change. One helper does it for both
+   (`lockedRead`): the wait for the writer has its own budget
+   (`probeTimeout` + `releaseTimeout`), and the read a fresh `probeTimeout`,
+   so a probe that waited is never a miss for the wait. A probe is skipped
+   only at shutdown. Try again's read that cannot take the writer within
+   its wait answers `check_in_progress` ("another check was running"),
+   never `addon_unreachable`. At most one other writer waits or holds: the
+   monitor probes a target once per round, and `Recheck` runs only under
+   the drain lock. Work after a changed report runs on the release's own
+   context (`releaseIfChanged`), never the read's.
 
 **Every ending is 200**, the body below. **The only refusals are 422
 `CONFIRMATION_REQUIRED` and 409 `RETRY_REFUSED`**, as Syndra's error body,
 with no ending, besides the errors every route can return (strict decoding
-400, 403, 404). 409's message is the add-on's sentence when it gave one
-(its refusal of `function.retry`), else Syndra's (copy guide §19): "Nothing
-was sent. What Syndra stopped has changed since this page was read, so there
-was nothing to try. Press Read again."
+400, 403, 404, and 500 for a fault of Syndra's own, step 4). 409's message is the add-on's sentence when it gave one
+(its refusal of `function.retry`), else Syndra's (copy guide §19, owner 28
+Dec 2026): "Nothing was sent. What Syndra stopped changed since this page
+was read; it's shown below as it is now."
 
 ```json
 {"ending": "took", "narrowed": false, "subject": "289471021834760197"}
@@ -1283,7 +1412,7 @@ wins.
 | # | What happened | `ending` | Copy guide §19 row (9j) |
 |---|---|---|---|
 | 1 | Step 1 found no row and `convergeOn` made none (no accepted manifest) | `no_row`, `why` = `WhyNoManifest` | After Try again, no change could be made |
-| 2 | Nothing went out: the drain lock was held (`why` `drain_in_progress`), the before read failed, `function.retry` did not land (unreached, or sent and unanswered; the row is not sent), or the row's apply answered "nothing was sent" (busy, unreachable, `TARGET_CHANGED`, `ErrNotSent`; the row stays queued and the arm stands) | `unsent`, `why` = that step's | After Try again, nothing was sent (the lock held: After Try again, another send was running) |
+| 2 | Nothing went out: the drain lock was held (`why` `drain_in_progress`), the row was settled before it went out (`why` `row_settled`), the before read failed, `function.retry` did not land (unreached, or sent and unanswered; the row is not sent), or the row's apply answered "nothing was sent" (busy, unreachable, `TARGET_CHANGED`, `ErrNotSent`; the row stays queued and the arm stands) | `unsent`, `why` = that step's | After Try again, nothing was sent (the lock held: After Try again, another send was running; `row_settled`: After Try again, that change was settled) |
 | 3 | After, R's key is gone and the version is the before read's. R was the function's own, and a narrowed record for S stands with R's `seen_at` | `other` | After Try again, it took for another account |
 | 4 | After, R's key is gone and the version is the before read's | `took` | After Try again, it took (narrowed: the same, an account's own) |
 | 5 | After, R's key stands with a new `seen_at` | `same` | After Try again, it didn't |

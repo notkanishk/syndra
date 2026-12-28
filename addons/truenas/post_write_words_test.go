@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -13,7 +14,14 @@ import (
 	"syndra/addons/truenas/compat"
 )
 
-var heldCreate = &versionHeld{version: "TrueNAS-25.10.7", functions: []string{"user.create"}, verdict: compat.Changed}
+var (
+	heldCreate    = &versionHeld{version: "TrueNAS-25.10.7", functions: []string{"user.create"}, verdict: compat.Changed}
+	stoppedUpdate = &versionHeld{version: "TrueNAS-25.10.7", verdict: compat.Unchanged, stopped: []string{"user.update"}}
+	// storeGone is a later write whose records could not be read (admit).
+	storeGone  = fmt.Errorf("%w: %w", ErrNotSent, unreadable(errors.New("database not open")))
+	bothUpdate = &versionHeld{version: "TrueNAS-25.10.7", functions: []string{"user.update"}, verdict: compat.Changed, stopped: []string{"user.update"}}
+	bothHeld   = &versionHeld{version: "TrueNAS-25.10.7", functions: []string{"user.create"}, verdict: compat.Changed, stopped: []string{"user.update"}}
+)
 
 // What acted says of a later call that was not sent, after a write: a held
 // function, a busy NAS (one the check has not answered yet among them), and a
@@ -32,10 +40,26 @@ func TestActedSaysWhyTheRestWasNotSent(t *testing.T) {
 			"TrueNAS was busy, so the rest of this change was not sent. The next try sends it."},
 		{"not reached", readBeforeWrite(fmt.Errorf("read: %w", ErrTargetUnreachable)),
 			"TrueNAS could not be reached, so the rest of this change was not sent."},
+		{"stopped", fmt.Errorf("make the account: %w", stoppedUpdate),
+			"Syndra's add-on stopped user.update after TrueNAS accepted a change twice and didn't make it. The rest of this change was not sent. Check the account in TrueNAS, then press Try again on the system's page."},
+		{"both", fmt.Errorf("make the account: %w", bothHeld),
+			"TrueNAS 25.10.7 changed user.create, and the add-on stopped user.update after a change didn't take. The rest of this change was not sent. Check the account in TrueNAS, update the add-on, then press Try again on the system's page."},
+		{"both, one function", fmt.Errorf("make the account: %w", bothUpdate),
+			"TrueNAS 25.10.7 changed user.update, and the add-on stopped it after a change didn't take. The rest of this change was not sent. Check the account in TrueNAS, update the add-on, then press Try again on the system's page."},
+		{"store unreadable", storeGone, errStoreUnreadable.Error()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, _, err := acted(tc.err); err.Error() != tc.want {
+			_, status, err := acted(tc.err)
+			if err.Error() != tc.want {
 				t.Fatalf("got %q, want %q", err.Error(), tc.want)
+			}
+			// The add-on's own records: STORE_UNREADABLE's 500 (applyNow), never the NAS's.
+			if mine := errors.Is(err, errStoreUnreadable); mine != (tc.name == "store unreadable") || mine && status != http.StatusInternalServerError {
+				t.Fatalf("store unreadable = %v, status %d", mine, status)
+			}
+			// After a write nothing reads as "nothing was sent": that would leave Try again's trial armed (applyNow).
+			if errors.Is(err, ErrNotSent) {
+				t.Fatalf("%q still says nothing was sent", err)
 			}
 			if got := notReached(tc.err); got != (tc.name == "not reached") {
 				t.Fatalf("notReached = %v", got)
@@ -64,11 +88,18 @@ func TestALimitNotSetSaysWhy(t *testing.T) {
 		{"refused", fmt.Errorf("set the home folder limit: %w", ErrTargetRefused),
 			"Home folder limit not set: TrueNAS refused it. The account change above was made. Check the home folders' dataset on TrueNAS, then apply again."},
 		{"held, missing", fmt.Errorf("set the home folder limit: %w", &versionHeld{version: "TrueNAS-25.10.7", functions: []string{"pool.dataset.set_quota"}, verdict: compat.Missing}),
-			"Home folder limit not set: TrueNAS 25.10.7 no longer offers pool.dataset.set_quota, which this add-on needs, so the limit was not sent. The account change above was made. Update the add-on; the next apply after that sets the limit."},
+			"Home folder limit not set: TrueNAS 25.10.7 does not offer pool.dataset.set_quota, which this add-on needs, so the limit was not sent. The account change above was made. Update the add-on; the next apply after that sets the limit."},
+		{"stopped", fmt.Errorf("set the home folder limit: %w", stoppedUpdate),
+			"Home folder limit not set: Syndra's add-on stopped user.update after TrueNAS accepted a change twice and didn't make it. The limit was not sent. The account change above was made. Check the account in TrueNAS, then press Try again on the system's page; once that works, the next apply sets the limit."},
+		{"both", fmt.Errorf("set the home folder limit: %w", bothHeld),
+			"Home folder limit not set: TrueNAS 25.10.7 changed user.create, and the add-on stopped user.update after a change didn't take. The limit was not sent. The account change above was made. Check the account in TrueNAS, update the add-on, then press Try again on the system's page; once that works, the next apply sets the limit."},
+		{"store unreadable", storeGone,
+			"Home folder limit not set: the add-on's own records could not be read, so the limit was not sent. The account change above was made. Check the add-on's storage, then apply again."},
 		{"not logged", fmt.Errorf("set the home folder limit: %w", errNotLogged),
 			"Home folder limit not set: the add-on could not write it to its mutation log, so it was not sent. The account change above was made. Check the add-on's log volume, then apply again."},
 		{"rate limited", fmt.Errorf("set the home folder limit: %w", ErrRateLimited),
 			fmt.Sprintf("Home folder limit not set: TrueNAS turned it away because it was asked too often. The account change above was made. Apply again in %d minutes.", int(breakerCooldown/time.Minute))},
+		{"own dataset", limitUnread{fmt.Errorf("read: %w", homeOwnDataset{held: 5 << 30})}, limitOwnDataset(5 << 30)},
 		{"sent, dropped", fmt.Errorf("set the home folder limit: %w", ErrTargetUnreachable), notKnown},
 		{"sent, answered busy", fmt.Errorf("%w: %w", ErrTargetUnreachable, ErrBusy), notKnown},
 		{"sent, answer unreadable", fmt.Errorf("%w: bad", errAnswerUnusable), notKnown},
@@ -146,14 +177,14 @@ func TestAnAdoptedGroupThisCreateMayHaveMadeIsActedOn(t *testing.T) {
 
 // A call the version check holds before any write says so in one wording, the
 // contract's own: writeUnsupported's 503 detail is the fixture's, and a
-// missing function reads "no longer offers".
+// missing function reads "does not offer".
 func TestAHeldCallBeforeAnyWriteSaysItInTheContractsWords(t *testing.T) {
 	for _, tc := range []struct {
 		verdict compat.State
 		want    string
 	}{
 		{compat.Changed, v2JSON(t, "fixtures", "error_target_version_unsupported.json")["detail"].(string)},
-		{compat.Missing, "TrueNAS 26.04.0 no longer offers user.update, which this add-on needs, so nothing was sent. Update the add-on."},
+		{compat.Missing, "TrueNAS 26.04.0 does not offer user.update, which this add-on needs, so nothing was sent. Update the add-on."},
 	} {
 		rr := httptest.NewRecorder()
 		writeUnsupported(rr, &versionHeld{version: "TrueNAS-26.04.0", functions: []string{"user.update"}, verdict: tc.verdict}, true)
@@ -164,6 +195,45 @@ func TestAHeldCallBeforeAnyWriteSaysItInTheContractsWords(t *testing.T) {
 	}
 }
 
+// A refusal says when it is a stop (details.stopped, owner 29 Dec 2026): a
+// stop-only hold and a both hold carry it, and the stop-only 503 is the
+// contract's fixture; a schema hold and a reply that failed its decode never
+// do. Every body satisfies error.json.
+func TestARefusalSaysWhenItIsAStop(t *testing.T) {
+	fixture := v2JSON(t, "fixtures", "error_held_stopped.json")
+	for _, tc := range []struct {
+		name    string
+		err     error
+		stopped bool
+	}{
+		{"stop only", fmt.Errorf("make the account: %w", stoppedUpdate), true},
+		{"both", fmt.Errorf("make the account: %w", bothHeld), true},
+		{"schema only", fmt.Errorf("make the account: %w", heldCreate), false},
+		{"decode failure", &unexpectedReply{method: "user.query", field: "locked", verdict: compat.Unchanged}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rr := httptest.NewRecorder()
+			if !writeUnsupported(rr, tc.err, true) {
+				t.Fatal("not answered as a hold")
+			}
+			var body map[string]any
+			if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if err := v2Validate(t, "error.json", body); err != nil {
+				t.Fatalf("the body does not satisfy error.json: %v\n%s", err, rr.Body.String())
+			}
+			stopped, said := body["details"].(map[string]any)["stopped"]
+			if said != tc.stopped || said && stopped != true {
+				t.Fatalf("want stopped %v, got %v (%s)", tc.stopped, stopped, rr.Body.String())
+			}
+			if tc.name == "stop only" && body["detail"] != fixture["detail"] {
+				t.Fatalf("want the fixture's words %q, got %q", fixture["detail"], body["detail"])
+			}
+		})
+	}
+}
+
 // The rate-limited wait is said in whole minutes, rounded up, plural-correct.
 func TestWholeMinutes(t *testing.T) {
 	for d, want := range map[time.Duration]string{
@@ -171,6 +241,27 @@ func TestWholeMinutes(t *testing.T) {
 	} {
 		if got := wholeMinutes(d); got != want {
 			t.Fatalf("wholeMinutes(%v) = %q, want %q", d, got, want)
+		}
+	}
+}
+
+// A hold naming several functions names them as an English list, in the
+// schema's sentence (changed) and the stopped one's alike: "a and b",
+// "a, b and c", never a bare comma list.
+func TestAHoldNamesSeveralFunctionsAsAList(t *testing.T) {
+	for _, tc := range []struct {
+		held *versionHeld
+		want string
+	}{
+		{&versionHeld{version: "TrueNAS-25.10.7", functions: []string{"user.create", "user.update"}, verdict: compat.Changed},
+			"TrueNAS 25.10.7 changed user.create and user.update, which this add-on needs, so nothing was sent. Update the add-on."},
+		{&versionHeld{version: "TrueNAS-25.10.7", verdict: compat.Unchanged, stopped: []string{"user.create", "user.delete", "user.update"}},
+			"Syndra's add-on stopped user.create, user.delete and user.update after TrueNAS accepted a change twice and didn't make it. Nothing was sent. Check the account in TrueNAS, then press Try again on the system's page."},
+		{&versionHeld{version: "TrueNAS-25.10.7", functions: []string{"group.update"}, verdict: compat.Changed, stopped: []string{"user.create", "user.update"}},
+			"TrueNAS 25.10.7 changed group.update, and the add-on stopped user.create and user.update after a change didn't take. Nothing was sent. Check the account in TrueNAS, update the add-on, then press Try again on the system's page."},
+	} {
+		if got := tc.held.Error(); got != tc.want {
+			t.Errorf("got  %q\nwant %q", got, tc.want)
 		}
 	}
 }

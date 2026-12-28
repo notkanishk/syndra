@@ -1,7 +1,6 @@
 "use client";
 
 import { notRead } from "@/lib/queries/read";
-import { formatDecimal } from "@/lib/locale";
 import type { ReactNode } from "react";
 
 import { Reads } from "@/components/results/ReadResult";
@@ -27,7 +26,8 @@ import { StatusDot } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { NextStep } from "@/components/ui/NextStep";
 import { NotOpenYet } from "@/components/ui/NotOpenYet";
-import { formatList, formatShortDate } from "@/lib/format";
+import { formatLimit } from "@/lib/fields";
+import { formatBytes, formatList, formatShortDate } from "@/lib/format";
 import { Meter } from "@/components/ui/Meter";
 import { HomeMonth } from "@/components/usage/UsageCard";
 import { drawsHome } from "@/components/kinds/storage/limits";
@@ -45,16 +45,8 @@ import { useIsAdvanced } from "@/lib/ui-view";
  * the person sets their password, so that row links nowhere.
  */
 
-const GB = 1024 ** 3;
-
-/** "18.4 GB", "50 GB": the card speaks in the limits' own unit. */
-function size(bytes: number): string {
-  const n = bytes / GB;
-  return `${Number.isInteger(n) ? n : formatDecimal(n)} GB`;
-}
-
 function gbWords(bytes: number | undefined): string {
-  return bytes ? size(bytes) : "no limit";
+  return bytes ? formatLimit(bytes, "bytes") : "no limit";
 }
 
 /** The person's storage section: a label, then one card per storage system. */
@@ -310,7 +302,7 @@ function LimitLines({ view }: { view: PersonTargetView }) {
         {home.own_ended && home.roles_limit !== undefined && (
           <Faint tone="warn">
             Their own {gbWords(home.own_ended.bytes)} ended on {formatShortDate(home.own_ended.ended_at)} with{" "}
-            {size(home.used_bytes ?? 0)} in their folder. They can open and delete files but can&apos;t save new
+            {formatBytes(home.used_bytes ?? 0)} in their folder. They can open and delete files but can&apos;t save new
             ones until they&apos;re under {gbWords(home.roles_limit)}. Nothing was deleted.
           </Faint>
         )}
@@ -356,11 +348,13 @@ function HomeUse({ view }: { view: PersonTargetView }) {
         <span className="text-body text-muted">{label} couldn&apos;t say how much is used just now</span>
       ) : over ? (
         <span className="text-warn-text [text-wrap:pretty]">
-          Full. They can open and delete files here, but can&apos;t save new ones until they&apos;re under {size(quota)}.
+          Full. They can open and delete files here, but can&apos;t save new ones until they&apos;re under {formatLimit(quota, "bytes")}.
         </span>
       ) : (
         <span>
-          {quota > 0 ? `${size(used)} of ${size(quota)}` : `${size(used)} used · no limit set`}
+          {quota > 0
+            ? `${formatBytes(used, { upToGiB: true })} of ${formatLimit(quota, "bytes")}`
+            : `${formatBytes(used)} used · no limit set`}
         </span>
       )}
       {used !== undefined && quota > 0 && (

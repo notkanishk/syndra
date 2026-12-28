@@ -17,13 +17,13 @@ const state: {
   revoked: Array<{ reason: string; reviewDate?: string }>;
   held: Array<Record<string, unknown>>;
   result: RevocationResult | null;
-  versionCheck: string;
-} = { revoked: [], held: [], result: null, versionCheck: "unchanged" };
+  functions?: unknown[];
+} = { revoked: [], held: [], result: null };
 
 vi.mock("@/lib/queries/useTargets", async (orig) => ({
   ...(await orig<typeof import("@/lib/queries/useTargets")>()),
   useTargetHealth: () => ({
-    data: { addon: { state: "now", data: { version_check: { state: state.versionCheck } }, takenAt: new Date().toISOString() } },
+    data: { addon: { state: "now", data: { version_check: { state: "unchanged", functions: state.functions } }, takenAt: new Date().toISOString() } },
   }),
 }));
 
@@ -65,7 +65,6 @@ beforeEach(() => {
   state.revoked = [];
   state.held = [];
   state.result = null;
-  state.versionCheck = "unchanged";
 });
 
 describe("revoking access on a target", () => {
@@ -147,6 +146,7 @@ describe("revoking access on a target", () => {
     operation: "op-1",
     detail:
       "Recorded. Not yet applied on TrueNAS. Until it is, the account there still works. Syndra applies it by itself when TrueNAS answers. The credential is already replaced. Sessions already established end when they next reconnect — this system has no way to close one.",
+    holds: { stopped: false, update: false },
     ...over,
   });
 
@@ -175,11 +175,44 @@ describe("revoking access on a target", () => {
     ["changed", null, "Update the add-on."],
     ["unchanged", null, "Open Pending changes to see what has not reached TrueNAS yet."],
   ])("ends on the step left, the version check %s and the drain %s", (versionCheck, auto, step) => {
-    state.versionCheck = versionCheck;
-    state.result = recorded({});
+    state.result = recorded({ holds: { stopped: false, update: versionCheck === "changed" } });
     renderRevoke(auto);
     confirm();
     expect(screen.getByText(step, { exact: false })).toBeInTheDocument();
+  });
+
+  // 9j (owner, 28 Dec 2026): while a function is stopped, for everyone or for this person, the reply's own
+  // sentence carries the step (Try again, after the update when a function also changed), so the dialog adds
+  // none: no second step, and never "Syndra then applies it by itself". A record narrowed to someone else
+  // holds nothing of this removal's, so the usual step stands.
+  const record = (subject: string, narrowed: boolean) => ({ subject, detail: "user.update: asked locked: true, read locked: false", narrowed, seen_at: "2026-12-27T08:35:12Z" });
+  const STOPPED = "Recorded. Not yet applied on TrueNAS; it may wait on its add-on. If it does, press Try again on TrueNAS's page. Until it is applied, the account there still works.";
+  const BOTH = "Recorded. Not yet applied on TrueNAS; it may wait on its add-on. If it does, update the add-on, then press Try again on TrueNAS's page. Until it is applied, the account there still works.";
+  // The reply's finding (`holds`, read by the backend as its sentence is): stopped, and update when a function
+  // also changed: stopped for everyone, changed and stopped, one changed and another stopped, or for this person.
+  it.each([
+    ["stopped", false, STOPPED],
+    ["stopped, and one changed", true, BOTH],
+  ])("adds no step of its own while a function is %s", (_name, update, detail) => {
+    state.result = recorded({ detail, holds: { stopped: true, update } });
+    renderRevoke(true);
+    confirm();
+    expect(screen.getByText(detail)).toBeInTheDocument();
+    expect(screen.getAllByText(/Try again/)).toHaveLength(1);
+    expect(screen.queryByText(/applies it by itself/)).toBeNull();
+    expect(screen.queryByText("Nothing for you to do.")).toBeNull();
+  });
+
+  // The reply's finding is the one reading (9j follow-up): the page's cached health may be up to 30 s old and
+  // say otherwise. Here it says a function is stopped for everyone; the reply, read at send time, found none,
+  // so the usual step stands.
+  it("takes its step from the reply's finding, never the page's cached health", () => {
+    state.functions = [{ name: "user.update", effect: "write", verdict: "unchanged", observed: [record("s1", false)] }];
+    state.result = recorded({});
+    renderRevoke(true);
+    confirm();
+    expect(screen.getByText("Nothing for you to do.")).toBeInTheDocument();
+    state.functions = undefined;
   });
 
   // The credential half that did not land is named with its own next step, never as a failed revocation.

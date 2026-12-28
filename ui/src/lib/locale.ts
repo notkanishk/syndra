@@ -69,8 +69,8 @@ export function effectiveLocale(read: string | undefined): string | undefined {
 }
 
 /** An amount with `digits` decimals in the display locale ("1.5" or "1,5"). */
-export const formatDecimal = (n: number, digits = 1): string =>
-  new Intl.NumberFormat(displayLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
+export const formatDecimal = (n: number, digits = 1, options?: Intl.NumberFormatOptions): string =>
+  new Intl.NumberFormat(displayLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits, ...options }).format(n);
 
 /** Test-only: forget everything, as a fresh process. */
 export function resetDisplayLocaleForTests(): void {

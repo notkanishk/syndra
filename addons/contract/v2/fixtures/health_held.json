@@ -3,7 +3,7 @@
   "product": "TrueNAS",
   "product_version": "TrueNAS-26.04.0",
   "version_check": {
-    "state": "changed",
+    "state": "unchanged",
     "version": "TrueNAS-26.04.0",
     "note": "Syndra's add-on stopped 1 function after TrueNAS accepted a change twice and didn't make it. Check the account in TrueNAS, then press Try again on the system's page.",
     "checked_at": "2026-12-28T04:10:47Z",
@@ -11,8 +11,7 @@
       {
         "name": "user.update",
         "effect": "write",
-        "verdict": "changed",
-        "detail": "TrueNAS accepted a change twice and didn't make it: asked locked: true, read locked: false.",
+        "verdict": "unchanged",
         "holds": [
           "password.set"
         ],

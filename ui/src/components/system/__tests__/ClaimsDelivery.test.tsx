@@ -181,7 +181,7 @@ describe("Claims delivery, with problems", () => {
     expect(notices[0]).toHaveTextContent("NetBird");
     expect(notices[0]).toHaveTextContent("Wiki");
     expect(within(notices[0]).queryByRole("link")).toBeNull();
-    expect(notices[0].className).toMatch(/danger/);
+    expect(notices[0].closest("[data-notice]")!.className).toMatch(/danger/);
     expect(screen.getByText("2 apps need a look in the last 24h.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Hide each app" })).toHaveAttribute("aria-expanded", "true");
     // The settled one is a quiet line, not a box.
@@ -204,7 +204,7 @@ describe("Claims delivery, with problems", () => {
     const notice = screen.getByRole("status");
     expect(notice).toHaveTextContent("Syndra answered 1 app without people's claims");
     expect(notice).toHaveTextContent("NetBird: their access wasn't built yet.");
-    expect(notice.className).toMatch(/warn/);
+    expect(notice.closest("[data-notice]")!.className).toMatch(/warn/);
   });
 
   it("shows a drifted row's expected and found, and the one place to fix it", () => {
@@ -242,7 +242,7 @@ describe("Claims delivery, with problems", () => {
     // W11: 7 days, confirmed by a regular test sign-in, replaced again when next due.
     expect(notice).toHaveTextContent(/accepts the old key and the new one for 7 days\. It marks the new key confirmed once a regular test sign-in passes, and won't replace it again before it is next due/);
     expect(notice).toHaveTextContent(/Action signing key row, below/);
-    expect(notice.className).toMatch(/warn/);
+    expect(notice.closest("[data-notice]")!.className).toMatch(/warn/);
     expect(notice).not.toHaveTextContent("KEY_ROTATION");
   });
 

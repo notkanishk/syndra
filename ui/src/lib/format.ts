@@ -144,13 +144,18 @@ export function formatShortDate(
 ): string {
   const date = moment(iso);
   if (!date) return "—";
-  return date.toLocaleDateString(displayLocale(), {
+  return dayOf(date, now) + zoneTag(); // " UTC" only while the server's zone is unknown: the day may be a day off, and it says so
+}
+
+/** The day and the clock without the zone tag, so a string that holds both says " UTC" once, at its end. */
+const dayOf = (date: Date, now: Date) =>
+  date.toLocaleDateString(displayLocale(), {
     ...inZone(),
     day: "numeric",
     month: "short",
     ...(civilDay(date).slice(0, 4) === civilDay(now).slice(0, 4) ? {} : { year: "numeric" }),
-  }) + zoneTag(); // " UTC" only while the server's zone is unknown: the day may be a day off, and it says so
-}
+  });
+const clockOf = (date: Date) => date.toLocaleTimeString(displayLocale(), { ...inZone(), hour: "2-digit", minute: "2-digit", hour12: false });
 
 /**
  * "14:32" — the time of day, for a feed already grouped under its date. Fixed
@@ -160,7 +165,7 @@ export function formatShortDate(
 export function formatClock(iso: string | null | undefined): string {
   const date = moment(iso);
   if (!date) return "—";
-  return date.toLocaleTimeString(displayLocale(), { ...inZone(), hour: "2-digit", minute: "2-digit", hour12: false }) + zoneTag();
+  return clockOf(date) + zoneTag();
 }
 
 /**
@@ -171,8 +176,19 @@ export function formatClock(iso: string | null | undefined): string {
 export function formatWhen(iso: string | null | undefined, now: Date = new Date()): string {
   const date = moment(iso);
   if (!date) return "—";
-  const clock = formatClock(iso);
-  return isSameDay(date, now) ? clock : `${formatShortDate(iso, now)} ${clock}`;
+  const clock = clockOf(date);
+  return (isSameDay(date, now) ? clock : `${dayOf(date, now)} ${clock}`) + zoneTag();
+}
+
+/**
+ * "08:35 on 27 Dec": a moment said as a clock on its day, every time, for a list whose rows are
+ * read against one another and a note under it (the functions dialog, 9j). The day is never dropped
+ * for today, so two rows never read in two shapes.
+ */
+export function formatClockOn(iso: string | null | undefined, now: Date = new Date()): string {
+  const date = moment(iso);
+  if (!date) return "—";
+  return `${clockOf(date)} on ${dayOf(date, now)}${zoneTag()}`;
 }
 
 /**
@@ -182,10 +198,8 @@ export function formatWhen(iso: string | null | undefined, now: Date = new Date(
 export function formatAt(iso: string | null | undefined, now: Date = new Date()): string {
   const date = moment(iso);
   if (!date) return "";
-  const clock = formatClock(iso);
-  return isSameDay(date, now)
-    ? `at ${clock} today`
-    : `on ${formatShortDate(iso, now)} at ${clock}`;
+  const clock = clockOf(date);
+  return (isSameDay(date, now) ? `at ${clock} today` : `on ${dayOf(date, now)} at ${clock}`) + zoneTag();
 }
 
 /** "09:41:02": seconds only where the gap between two sends is the point (A-13 §4). */
@@ -256,17 +270,41 @@ export function expiryLabel(
  * and they disagreed: one divided by 1024 and labelled the result KB/MB/GB,
  * which names a quantity 2.4% smaller than the one it printed by the time it
  * reaches terabytes. Binary steps get binary names.
+ *
+ * The unit is picked after rounding, so one byte short of 1 MiB is "1.0 MiB",
+ * never "1024.0 KiB". `upToGiB` is a used amount beside a limit: it stops at
+ * the limit's largest unit, so the pair reads in one, and
+ * ungrouped, as the limit beside it is.
  */
-export function formatBytes(bytes: number): string {
-  const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+export function formatBytes(bytes: number, { upToGiB = false }: { upToGiB?: boolean } = {}): string {
+  return sayBytes(bytes, upToGiB, false);
+}
+
+/**
+ * An amount someone set, the add-on's way (`humanBytes`, addons/truenas/home.go):
+ * whole when exact, no unit above GiB and no grouping. Say a limit through
+ * `formatLimit` (lib/fields.ts), its one caller.
+ */
+export function limitBytes(bytes: number): string {
+  return sayBytes(bytes, true, true);
+}
+
+function sayBytes(bytes: number, upToGiB: boolean, wholeWhenExact: boolean): string {
+  const units = upToGiB ? ["B", "KiB", "MiB", "GiB"] : ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
   let value = bytes;
   let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
+  while (Math.round(value * 10) >= 10240 && unit < units.length - 1) {
     value /= 1024;
     unit += 1;
   }
   // One decimal place above bytes; nobody needs "1.0 B".
-  return unit === 0 ? `${Math.round(value)} B` : `${formatDecimal(value)} ${units[unit]}`;
+  const said =
+    wholeWhenExact && Number.isInteger(value)
+      ? String(value)
+      : unit === 0
+        ? String(Math.round(value))
+        : formatDecimal(value, 1, { useGrouping: !upToGiB });
+  return `${said} ${units[unit]}`;
 }
 
 /**

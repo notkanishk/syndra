@@ -3,14 +3,38 @@
 One entry per major or feature: what it is, the schema files it touches, and the
 fixture that changed. This file lives above both majors because it spans them.
 
+## A refusal says when it is a stop (slice 9j, 29 Dec 2026)
+
+The owner's decision, 29 Dec 2026. `details.stopped`, optional, a boolean:
+true when the add-on refused because it stopped a function it needs after
+that function misbehaved in use (its own record), stop only or with a
+schema hold. Absent or false for a schema hold alone and for a reply that
+failed its decode. Syndra's backend reads it as a boolean. No back-compat
+inside contract 2. Schema: `error.json`. Fixture, new:
+`error_held_stopped.json`.
+
+## One field, one fact: a stopped function keeps its verdict (slice 9j, 28 Dec 2026)
+
+`design-version-check.md` §12.2, §12.5 (the owner's decision, 28 Dec
+2026). `version_check.functions[].verdict` is the schema's own verdict
+only, and `version_check.state` is `changed` if and only if some verdict
+is `changed` or `missing`. `observed` alone says stopped: a record not
+narrowed stops the function, a narrowed record that account only. The
+rule "a function with its own record is never `unchanged`" is dropped
+(`VersionFunction`'s `allOf`). Syndra's halt is `state` `changed` or any
+record not narrowed. No back-compat inside contract 2. Schema:
+`health.json`. Fixture: `health_held.json` (its stopped function is now
+`unchanged`, and so is its state).
+
 ## A function stopped after it misbehaved (slice 9j, 28 Dec 2026)
 
 `design-version-check.md` §12.5 (the owner's yes to the 9j board, 28 Dec
 2026). `version_check.functions[].observed`, optional: one
 `{subject, detail, narrowed, seen_at}` per record the add-on stores of a
 function seen misbehaving in use. `seen_at` is RFC 3339 in UTC. The schema
-holds four rules: never empty, at most one record that is the function's
-own, never on an `unchanged` function, and only on a `write` function.
+held four rules: never empty, at most one record that is the function's
+own, never on an `unchanged` function (dropped the same day, above), and
+only on a `write` function.
 `function.retry {function, trial_call_id}` is an operation like any other. Its
 registry entry is in the design word for word and lands with the backend's
 policy entry. Schema: `health.json`. Fixtures, new: `health_held.json`,

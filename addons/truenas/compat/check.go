@@ -75,10 +75,17 @@ const (
 )
 
 // Verdict is one method's state; Detail names each changed path, "was / now".
+// Both are the schema's alone. Stopped marks a method its own record stops
+// (design-version-check §12.2): seen misbehaving in use, whatever its schema.
 type Verdict struct {
-	State  State
-	Detail string
+	State   State
+	Detail  string
+	Stopped bool
 }
+
+// Observed is a method its own record stops: a write it accepted twice and
+// did not make (design-version-check §12.1).
+type Observed struct{ Method string }
 
 // Report holds a verdict for every method of the table it was checked with,
 // and none for any other.
@@ -87,11 +94,14 @@ type Report map[string]Verdict
 func (r Report) Verdict(method string) Verdict { return r[method] }
 
 // Check compares each method of deps, as methods (the NAS's answer, nil when
-// none was read) has it, with every baseline: unchanged when it equals any.
-func Check(baselines []Baseline, deps map[string]Dep, methods map[string]json.RawMessage) Report {
+// none was read) has it, with every baseline: unchanged when it equals any. A
+// method named in observed is Stopped; its State and Detail stay the schema's.
+func Check(baselines []Baseline, deps map[string]Dep, methods map[string]json.RawMessage, observed []Observed) Report {
 	r := make(Report, len(deps))
 	for name, dep := range deps {
-		r[name] = verdict(name, dep, baselines, methods)
+		v := verdict(name, dep, baselines, methods)
+		v.Stopped = slices.Contains(observed, Observed{name})
+		r[name] = v
 	}
 	return r
 }
@@ -106,7 +116,7 @@ func verdict(name string, dep Dep, baselines []Baseline, methods map[string]json
 	}
 	now, err := project(entry, dep)
 	if err != nil {
-		return Verdict{Changed, err.Error()}
+		return Verdict{State: Changed, Detail: err.Error()}
 	}
 	nowBytes, _ := json.Marshal(now)
 	var was map[string]any
@@ -127,9 +137,9 @@ func verdict(name string, dep Dep, baselines []Baseline, methods map[string]json
 		}
 	}
 	if was == nil {
-		return Verdict{Changed, "no tested version lists " + name}
+		return Verdict{State: Changed, Detail: "no tested version lists " + name}
 	}
-	return Verdict{Changed, diff(was, now)}
+	return Verdict{State: Changed, Detail: diff(was, now)}
 }
 
 // declared is false when a relied-on path is in no branch of the schema, or

@@ -220,4 +220,16 @@ describe("EventSentence · the reason", () => {
     expect(document.body.textContent).not.toContain("“");
     expect(document.body.textContent).toContain("Candice gave no reason.");
   });
+
+  // A stopped function's events name the system, the function and, when narrowed, the account
+  // (owner, 28 Dec 2026): the system by its configured name, the account by the person resolver.
+  it.each([
+    ["addon.function_held", false, "TrueNAS's add-on stopped user.update after a change didn't take"],
+    ["addon.function_held", true, "TrueNAS's add-on stopped user.update for Bobby Roode after a change didn't take"],
+    ["addon.function_cleared", false, "TrueNAS's add-on uses user.update again"],
+    ["addon.function_cleared", true, "TrueNAS's add-on uses user.update for Bobby Roode again"],
+  ])("names what %s stopped (narrowed %s)", (action, narrowed, said) => {
+    render(<EventSentence entry={entry({ action, actor_id: "system", resource_id: "truenas", details: { function: "user.update", narrowed } })} />);
+    expect(document.body.textContent).toBe(said);
+  });
 });

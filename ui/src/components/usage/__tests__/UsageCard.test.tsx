@@ -426,7 +426,7 @@ describe("a person's view of a system", () => {
       const { container } = render(<HomeMonth view={storage({ reported: true, metrics: [homeBytes()], ...windows() })} />);
       const svg = bands()[0];
       expect(svg.querySelector("[data-limit]")).not.toBeNull();
-      expect(within(svg as unknown as HTMLElement).getByText(copy.limitWord("20.0 GiB"))).toBeInTheDocument();
+      expect(within(svg as unknown as HTMLElement).getByText(copy.limitWord("20 GiB"))).toBeInTheDocument();
       expect(screen.getByText(/^Up .+ since /)).toBeInTheDocument();
       expect(container.querySelectorAll('[aria-live="polite"]')).toHaveLength(1);
     });

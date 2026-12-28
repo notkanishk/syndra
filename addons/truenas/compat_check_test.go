@@ -43,7 +43,7 @@ func checkEdited(t *testing.T, table map[string]compat.Dep, method string, edit 
 		}
 		methods[method] = raw
 	}
-	return compat.Check(baselines, table, methods).Verdict(method)
+	return compat.Check(baselines, table, methods, nil).Verdict(method)
 }
 
 // visit calls f on every object in a JSON tree.
@@ -79,7 +79,7 @@ func TestTheCaptureCheckedAgainstItselfIsUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, table := range []map[string]compat.Dep{deps, elevatedDeps} {
-		report := compat.Check(baselines, table, baselines[0].Methods)
+		report := compat.Check(baselines, table, baselines[0].Methods, nil)
 		for name := range table {
 			if v := report.Verdict(name); v.State != compat.Unchanged {
 				t.Errorf("%s: %s (%s); every path a reply type reads must resolve in the capture", name, v.State, v.Detail)
@@ -359,7 +359,7 @@ func TestNoMethodsIsUnread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report := compat.Check(baselines, deps, nil)
+	report := compat.Check(baselines, deps, nil, nil)
 	for name := range deps {
 		if v := report.Verdict(name); v.State != compat.Unread {
 			t.Errorf("%s: %s, want unread", name, v.State)

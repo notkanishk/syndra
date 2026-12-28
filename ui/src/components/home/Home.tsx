@@ -24,6 +24,7 @@ import { Term } from "@/components/ui/Term";
 import { RoleRef, UserAvatar, UserName } from "@/components/names";
 import {
   useGovernanceSummary,
+  type StoppedSystem,
   type UnreconciledTarget,
   type UnconfirmedWriteSummary,
 } from "@/lib/queries/useGovernance";
@@ -133,6 +134,8 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
   const propagation = summary.data?.pending_propagation;
   const drift = summary.data?.drift;
   const unvouched = summary.data?.unreconciled_targets ?? [];
+  // Systems whose add-on stopped a function after their app didn't make a change (9j.4b).
+  const stopped = summary.data?.stopped_systems ?? [];
   // Differences a reconciliation refused to resolve. Counted for the same
   // reason the unreadable targets are: each one is a person's decision that has
   // not been made, and a page that omits them says "nothing needs you" while
@@ -196,6 +199,7 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
     onboardingGaps > 0,
     unowned.length > 0,
     retrying + gaveUp > 0,
+    stopped.length > 0,
     ...(advanced
       ? [
           toSend > 0,
@@ -303,6 +307,7 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
           open={
             expiring.length > 0 ||
             retrying + gaveUp > 0 ||
+            stopped.length > 0 ||
             (advanced &&
               ((drift?.count ?? 0) > 0 || unvouched.length > 0 || unconfirmedWrites.count > 0))
           }
@@ -331,6 +336,11 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
             </Block>
             <Block open={advanced && unvouched.length > 0}>
               <UnvouchedTargets targets={unvouched} />
+            </Block>
+            {/* Both views (owner, 28 Dec 2026), as Retries: a system that didn't
+                make a change is never only in Advanced. */}
+            <Block open={stopped.length > 0}>
+              <StoppedSystems systems={stopped} />
             </Block>
             <Block open={advanced && unconfirmedWrites.count > 0}>
               <UnconfirmedWrites summary={unconfirmedWrites} />
@@ -1266,6 +1276,46 @@ function UnvouchedTargets({ targets }: { targets: UnreconciledTarget[] }) {
       </Capped>
     </Card>
   );
+}
+
+/**
+ * Systems whose add-on stopped a function after their app accepted a change
+ * twice and didn't make it (design-version-check §12.2, §12.5's Home row).
+ * Its own block, not a row of the one above: the system was read, and
+ * "Update the add-on" is not the step. The step is the system's page, where
+ * Try again is. A record for one account counts too: the version report stays
+ * unchanged then, and someone who left can still have access.
+ */
+function StoppedSystems({ systems }: { systems: StoppedSystem[] }) {
+  const nameOf = useSystemNames();
+  return (
+    <Card>
+      <CardHeader title="Systems that didn't do what Syndra asked" count={systems.length} tone="danger" />
+      <Capped items={sortByName(systems, (s) => nameOf(s.target), (s) => s.target)} href="/system/targets" seat="narrow">
+        {(s) => (
+          <CardRow
+            key={s.target}
+            seat="narrow"
+            action={<ArrowLink href={`/system/targets/${s.target}`}>{`Open ${nameOf(s.target)}`}</ArrowLink>}
+          >
+            <div className="min-w-[180px] flex-1 text-body">{stoppedLine(s, nameOf(s.target))}</div>
+          </CardRow>
+        )}
+      </Capped>
+    </Card>
+  );
+}
+
+/**
+ * §12.5's Home row; the people who left are said only when there are some.
+ * With no product known, the system is the subject and is said once.
+ */
+function stoppedLine(s: StoppedSystem, system: string): string {
+  const asked = s.product ? `${s.product} didn't do what Syndra asked on ${system}.` : `${system} didn't do what Syndra asked.`;
+  if (s.removals <= 0) return asked;
+  return s.removals === 1
+    ? `${asked} 1 person who left still has access.`
+    : `${asked} ${s.removals} people who left still have access.`;
 }
 
 /**

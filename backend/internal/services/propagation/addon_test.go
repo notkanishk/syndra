@@ -949,7 +949,7 @@ func TestACheckingHaltNamesTheLastMissAndNeverAnUnseenCause(t *testing.T) {
 		{addons.StateAppUnreachable, addons.ReasonAppUnreachable},
 		{addons.StateAddonUnreachable, addons.ReasonAddonUnreachable},
 	} {
-		if got := haltReason(addons.HealthState{State: addons.StateChecking, LastMiss: tc.miss}); got != tc.want {
+		if got := haltOf(addons.HealthState{State: addons.StateChecking, LastMiss: tc.miss}); got != tc.want {
 			t.Errorf("checking after %q: halt %q, want %q", tc.miss, got, tc.want)
 		}
 	}
@@ -1221,23 +1221,124 @@ func TestBusyCopySaysWhoSendsItNext(t *testing.T) {
 // true, by the same ending as busy (sendsAgain): Syndra by itself when the
 // background drain runs and claims the row, otherwise the operator's Send.
 func TestHeldCopySaysWhoSendsItNext(t *testing.T) {
-	held := addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported}
+	held := func(row models.PendingPropagation) string {
+		return versionHeldWhy("TrueNAS", row, addons.VersionHold{}, addons.VersionCheck{})
+	}
 	const lede = "TrueNAS changed something this needs; nothing was sent. Update the add-on. "
-	if got, want := unreachedWhy("TrueNAS", addonRow("o1"), held), lede+"Syndra sends it again by itself."; got != want {
+	if got, want := held(addonRow("o1")), lede+"Syndra sends it again by itself."; got != want {
 		t.Fatalf("drain on: %q, want %q", got, want)
 	}
 	const yours = lede + "Then press Send on Pending changes."
 	for _, reason := range []string{db.WaitReasonRoleWaits, db.WaitReasonManual} {
 		row := addonRow("o1")
 		row.WaitReason = reason
-		if got := unreachedWhy("TrueNAS", row, held); got != yours {
+		if got := held(row); got != yours {
 			t.Fatalf("%s row: %q, want %q", reason, got, yours)
 		}
 	}
 	SetDrainEvery(0)
 	t.Cleanup(func() { SetDrainEvery(time.Minute) })
-	if got := unreachedWhy("TrueNAS", addonRow("o1"), held); got != yours {
+	if got := held(addonRow("o1")); got != yours {
 		t.Fatalf("drain off: %q, want %q", got, yours)
+	}
+}
+
+// A row a stopped function holds (the function's own record stands, §12.2)
+// says to check the account and press Try again, never "Update the add-on",
+// which a misbehaviour does not call for. A function changed by its schema,
+// one the report does not list as stopped, or a hold naming none, keeps the
+// update sentence; a row held by both asks for both, the update first. The
+// verdict is the schema's alone, so a stopped function may be unchanged or
+// changed. One function says it (versionHeldWhy), from the report it is
+// given; the pass gives it the monitor's.
+func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
+	stubAddonDrain(t)
+	stoppedRec := []addons.ObservedRecord{{Subject: "kane", SeenAt: "2026-12-27T08:35:12Z"}}
+	report := addons.VersionCheck{State: addons.CheckChanged, Functions: []addons.VersionFunction{
+		{Name: "user.update", Verdict: "unchanged", Observed: stoppedRec},
+		{Name: "user.delete", Verdict: "changed", Observed: stoppedRec},
+		{Name: "user.create", Verdict: "unchanged", Observed: []addons.ObservedRecord{{Subject: "mankind", Narrowed: true, SeenAt: "2026-12-28T08:35:12Z"}}},
+		{Name: "group.update", Verdict: "changed"},
+	}}
+	const stopped = "Syndra's add-on stopped a function this needs after TrueNAS accepted a change twice and didn't make it; nothing was sent. Check the account in TrueNAS, then press Try again on the system's page. Syndra sends it again by itself."
+	const update = "TrueNAS changed something this needs; nothing was sent. Update the add-on. Syndra sends it again by itself."
+	const both = "TrueNAS changed something this needs, and Syndra's add-on stopped a function after TrueNAS accepted a change twice and didn't make it; nothing was sent. Check the account in TrueNAS. Update the add-on, then press Try again on the system's page. Syndra sends it again by itself."
+	for held, want := range map[string]string{
+		"user.update": stopped, "user.delete": both, "user.update,group.update": both, "user.update,user.create": both,
+		"group.update": update, "user.create": update, "user.unlisted": update, "": update,
+	} {
+		var names []string
+		if held != "" {
+			names = strings.Split(held, ",")
+		}
+		if got := versionHeldWhy("TrueNAS", addonRow("o1"), addons.VersionHold{Functions: names}, report); got != want {
+			t.Errorf("held by %q: %q, want %q", held, got, want)
+		}
+	}
+
+	// The pass words a held row from the add-on's refusal, which decides
+	// alone (holdNeeds): with no stop flag it asks for an update, though the
+	// monitor's report holds a record for the function.
+	h := stubAddonDrain(t, addonRow("o1"))
+	var why string
+	t.Cleanup(swap(&deferRow, func(_ context.Context, _, w string, _ time.Duration, _ []string) error { why = w; return nil }))
+	t.Cleanup(swap(&addonState, func(string) addons.HealthState {
+		return addons.HealthState{State: addons.StateAnswering, VersionCheck: report}
+	}))
+	h.resp = addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported, Held: addons.VersionHold{Functions: []string{"user.update"}, Refused: true}}
+	if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != update {
+		t.Fatalf("the pass: %q %v, want %q", why, err, update)
+	}
+
+	// A refusal decides alone (design-version-check §12, "absent is no stop,
+	// whatever the verdict"): a kept report's record, perhaps cleared by Try
+	// again and not yet polled, never turns a refusal with no stop flag into
+	// a stop. A schema change on a still-stopped function asks for both.
+	for _, c := range []struct {
+		verdict string
+		flag    bool
+		want    string
+	}{
+		{"unchanged", false, update}, {"changed", false, update}, {"", false, update},
+		{"unchanged", true, stopped}, {"changed", true, both},
+	} {
+		h.resp.Held.Refused, h.resp.Held.Verdict, h.resp.Held.Stopped = true, c.verdict, c.flag
+		if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != c.want {
+			t.Errorf("verdict %q, stopped %v, report holding a record: %q %v, want %q", c.verdict, c.flag, why, err, c.want)
+		}
+	}
+
+	// A stop stored after the last health poll: the kept report has no record
+	// yet, but the refusal says it is a stop (details.stopped), so Try again,
+	// never "Update the add-on"; a schema change beside it asks for both. A
+	// refusal with no stop flag is never a stop, whatever its verdict: the
+	// add-on also refuses unchanged when a reply fails its strict decode, and
+	// asks for an update (design-version-check §12).
+	t.Cleanup(swap(&addonState, func(string) addons.HealthState {
+		return addons.HealthState{State: addons.StateAnswering, VersionCheck: addons.VersionCheck{State: addons.CheckUnchanged,
+			Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged"}}}}
+	}))
+	for _, c := range []struct {
+		verdict string
+		flag    bool
+		want    string
+	}{
+		{"unchanged", false, update}, {"changed", false, update}, {"missing", false, update}, {"", false, update},
+		{"unchanged", true, stopped}, {"changed", true, both}, {"missing", true, both}, {"", true, both},
+	} {
+		h.resp.Held.Refused, h.resp.Held.Verdict, h.resp.Held.Stopped = true, c.verdict, c.flag
+		if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != c.want {
+			t.Errorf("verdict %q, stopped %v, before the poll: %q %v, want %q", c.verdict, c.flag, why, err, c.want)
+		}
+	}
+	// The answer itself, not only its sentence: a refusal that is no stop asks
+	// for an update, even when the report still holds a record.
+	for _, r := range []addons.VersionCheck{{}, report} {
+		for _, verdict := range []string{"unchanged", "changed", ""} {
+			if stopped, update := holdNeeds(r, addons.VersionHold{Functions: []string{"user.update"}, Refused: true, Verdict: verdict}); stopped || !update {
+				t.Errorf("a refusal with verdict %q and no stop flag, report %v: stopped %v update %v, want an update only", verdict, r.State, stopped, update)
+			}
+		}
 	}
 }
 

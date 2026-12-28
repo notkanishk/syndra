@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -59,7 +60,7 @@ func DrainAddon(ctx context.Context, target string) (DrainResult, error) {
 		return DrainResult{}, fmt.Errorf("acquire drain lock: %w", err)
 	}
 	if !acquired {
-		return DrainResult{Halted: true, Reason: "drain_in_progress"}, nil
+		return DrainResult{Halted: true, Reason: ReasonDrainInProgress}, nil
 	}
 	defer release()
 
@@ -81,8 +82,8 @@ func drainAddonPass(ctx context.Context, target string) (DrainResult, error) {
 	// a single call establishes — and an exhausted budget is terminal, so the
 	// rows an operator approved would be failed by the target being switched
 	// off rather than left queued for it coming back.
-	if reason := haltReason(addonState(target)); reason != "" {
-		return unanswered(ctx, target, reason), nil
+	if why := HaltWhy(target); why != nil {
+		return unanswered(ctx, target, why.Reason), nil
 	}
 
 	rows, err := claimPending(ctx, target, claimBatch)
@@ -101,6 +102,56 @@ func drainAddonPass(ctx context.Context, target string) (DrainResult, error) {
 		if halt := res.dispatchEntitlement(ctx, row); halt {
 			return res, nil
 		}
+	}
+	return res, nil
+}
+
+// HaltWhy is why an add-on pass on target would halt before claiming
+// anything, its wait kept: nil when it would not. The one computation
+// (haltWhy), asked by drainAddonPass, SendAddonRow, the revocations pass
+// and Try again before its pick (services.TryAgain).
+func HaltWhy(target string) *addons.Why { return haltWhy(addonState(target)) }
+
+// errNotSent is a one-row pass that sent nothing and could say why to no one:
+// Syndra's own write or read failed before the apply (design-version-check
+// §12.4 step 3). The row stays claimable, as the pass leaves it.
+var errNotSent = errors.New("nothing was sent: Syndra could not prepare the row")
+
+// ReasonRowSettled is a one-row pass whose row was no longer there to send:
+// superseded by a newer plan (terminateSuperseded), settled outside the drain
+// lock, or its target no longer active. No other send can be running, since
+// the caller holds the drain lock, so it is never drain_in_progress.
+const ReasonRowSettled = "row_settled"
+
+// SendAddonRow is Try again's one-row pass (design-version-check §12.4 step
+// 3): the row with that id on target, claimed and sent alone, never a batch.
+// Every halt the pass applies still applies (HaltWhy). A version hold is no
+// halt of Syndra's pass: the add-on holds each change that needs a held
+// function (§14), and the armed trial is the one it lets through. The
+// caller holds the drain lock (services.TryAgain), as for drainAddonPass.
+//
+// Sent or not is explicit: Unsent is set, with the reason the page words,
+// whenever no apply went out (a halt, a row no longer claimable
+// (ReasonRowSettled), a reply that sent nothing, a re-read that stopped it);
+// Answer is the apply's answer otherwise. Neither, the row was settled
+// before the send (refused by its plan, or citing nothing): an ending, not a
+// fault. A Syndra fault before the send is errNotSent.
+func SendAddonRow(ctx context.Context, target, id string) (DrainResult, error) {
+	if why := HaltWhy(target); why != nil {
+		return DrainResult{Halted: true, Reason: why.Reason, Unsent: why}, nil
+	}
+	row, found, err := claimOne(ctx, target, id)
+	if err != nil {
+		return DrainResult{}, fmt.Errorf("claim propagation %s: %w", id, err)
+	}
+	if !found {
+		// Settled since the pick: nothing went out.
+		return DrainResult{Unsent: &addons.Why{Reason: ReasonRowSettled}}, nil
+	}
+	var res DrainResult
+	res.dispatchEntitlement(ctx, *row)
+	if res.Answer == nil && res.Unsent == nil && res.Errored > 0 {
+		return res, fmt.Errorf("propagation %s: %w", id, errNotSent)
 	}
 	return res, nil
 }
@@ -204,6 +255,7 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		CallID:  row.ID,
 		Desired: intent.Desired(),
 	})
+	res.Answer = &resp
 	busy := resp.Outcome == addons.OutcomeUnreached && resp.Why.Reason == addons.ReasonBusy
 	run := noteBusy(intent.Target, busy, unsentDelay(resp.Why.RetryAfter))
 
@@ -236,7 +288,7 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		// attempted — the add-on declined before doing anything — and a window
 		// long enough to be worth having would otherwise exhaust the budget of
 		// every queued row and halt the drain on rows that were never sent.
-		res.deferUnsent(ctx, row, systemName(ctx, row.Target)+" is not taking changes right now", resp.Why.RetryAfter, nil)
+		res.deferUnsent(ctx, row, systemName(ctx, row.Target)+" is not taking changes right now", resp.Why, nil)
 
 	case resp.Outcome == addons.OutcomeRejected:
 		// The add-on validated the call and refused; it did not act. Terminal,
@@ -273,7 +325,7 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		if halt {
 			why = busyHaltWhy(systemName(ctx, row.Target), run.since, row)
 		}
-		res.deferUnsent(ctx, row, why, resp.Why.RetryAfter, nil)
+		res.deferUnsent(ctx, row, why, resp.Why, nil)
 		if halt {
 			res.Halted, res.Reason, res.BusySince = true, addons.ReasonBusy, &run.since
 		}
@@ -286,9 +338,16 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		// code, not addon_outdated, so a shape refusal still spends one. A
 		// hold records the functions this change needs (held_by, §14); an
 		// outage records none.
-		res.deferUnsent(ctx, row, unreachedWhy(systemName(ctx, row.Target), row, resp), resp.Why.RetryAfter, resp.HeldBy)
+		system := systemName(ctx, row.Target)
+		why := unreachedWhy(system, row, resp)
+		if resp.Code == addons.CodeTargetVersionUnsupported {
+			why = versionHeldWhy(system, row, resp.Held, addonState(row.Target).VersionCheck)
+		}
+		res.deferUnsent(ctx, row, why, resp.Why, resp.Held.Functions)
 
 	case resp.Outcome == addons.OutcomeUnreached:
+		// Nothing went out, whatever the write below records.
+		res.Unsent = &resp.Why
 		if row.Attempts >= maxRetries {
 			// Terminal, and the pass continues — the same rule the Zitadel
 			// drain follows, and for the same reason: a row left non-terminal
@@ -330,8 +389,11 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 // again with no attempt spent, due after the add-on's Retry-After or the
 // monitor's next probe, whichever is later, so the background drain sends it
 // by itself (design §13.4: "Syndra sends it later by itself").
-func (res *DrainResult) deferUnsent(ctx context.Context, row models.PendingPropagation, why string, retryAfter int, heldBy []string) {
-	if err := deferRow(ctx, row.ID, why, unsentDelay(retryAfter), heldBy); err != nil {
+//
+// w is the reply's why: its Retry-After, and what the pass reports (Unsent).
+func (res *DrainResult) deferUnsent(ctx context.Context, row models.PendingPropagation, why string, w addons.Why, heldBy []string) {
+	res.Unsent = &w // nothing went out, whether or not the write below lands
+	if err := deferRow(ctx, row.ID, why, unsentDelay(w.RetryAfter), heldBy); err != nil {
 		res.settleFailure(row.ID, "defer", err)
 		return
 	}
@@ -422,29 +484,31 @@ func BusyHalted(target string) *time.Time {
 
 // Waiting is what target's version hold keeps waiting, from the add-on's own
 // refusals recorded on the rows (held_by, design-version-check §14): how many
-// people's removals it held, and per function report lists as not unchanged,
-// how many unresolved changes it held naming that function; the removals only
-// of rows held naming one of those (all, under a report naming none). Nothing, and no
-// read, unless report is changed: a row held before the add-on was updated
-// is not waiting on it, only not yet asked again. A name the report does not
-// list, or lists unchanged, is not counted; nor is any zero.
+// people's removals it held, and per function the report holds (a verdict
+// not unchanged, or its own record: the add-on stopped it, §12.2), how many
+// unresolved changes it held naming that function; the removals only of rows
+// held naming one of those (all, under a report naming none). Nothing, and no
+// read, unless the report halts (VersionCheck.Halts): a row held before the
+// add-on was updated, or before Try again cleared its record, is not waiting
+// on it, only not yet asked again. A name the report does not hold is not
+// counted; nor is any zero.
+//
+// The removals also take the accounts a narrowed record stands for, whatever
+// the report's state (narrowed records alone never halt it): their rows end
+// at the plan's blocked, so their removals wait on no function
+// (design-version-check §12.4).
 func Waiting(ctx context.Context, target string, report addons.VersionCheck) (removals int, byFunction map[string]int, err error) {
-	if report.State != addons.CheckChanged {
+	narrowed := narrowedSubjects(report)
+	halts := report.Halts()
+	if !halts && narrowed == nil {
 		return 0, nil, nil
 	}
-	// The functions the report holds: nil when it names none, the
-	// whole-version gate's report, under which every function is held.
-	var held []string
-	if len(report.Functions) > 0 {
-		held = []string{}
-	}
-	for _, f := range report.Functions {
-		if f.Verdict != addons.VerdictUnchanged {
-			held = append(held, f.Name)
-		}
-	}
-	if removals, err = countRemovals(ctx, target, held); err != nil {
+	held, all := heldFunctions(report, halts)
+	if removals, err = countRemovals(ctx, target, all, held, narrowed); err != nil {
 		return 0, nil, err
+	}
+	if !halts {
+		return removals, nil, nil
 	}
 	counts, err := countByFunction(ctx, target)
 	if err != nil {
@@ -481,14 +545,12 @@ func (res *DrainResult) settleFailure(id, step string, err error) {
 // unreachedWhy is why an unreached row waits, in words true of its code and in the copy
 // guide's voice: the system by its name (system, addons.SystemNameOf), never "the target".
 // TARGET_CHANGED is unreached like TARGET_UNREACHABLE (addons.classifyStatus, one path); only
-// the reason differs. It lands in last_error, which the pages show.
+// the reason differs. It lands in last_error, which the pages show. A version hold
+// (TARGET_VERSION_UNSUPPORTED) has its own sentence, versionHeldWhy.
 func unreachedWhy(system string, row models.PendingPropagation, resp addons.ApplyResponse) string {
 	if resp.Why.Reason == addons.ReasonBusy {
 		// The add-on's queue or its app was busy: reached, not down, nothing sent.
 		return system + " was busy; nothing was sent. " + busyNext(system, row)
-	}
-	if resp.Code == addons.CodeTargetVersionUnsupported {
-		return versionHeldWhy(system, row)
 	}
 	if resp.Code == addons.CodeTargetChanged {
 		// The add-on read the target and it changed underneath: reached, and still nothing sent.
@@ -497,12 +559,124 @@ func unreachedWhy(system string, row models.PendingPropagation, resp addons.Appl
 	return system + " could not be reached"
 }
 
-// versionHeldWhy is a version hold's sentence: the add-on is behind its app,
-// so it held the change, nothing sent, until it is updated. One sentence for
-// an apply's hold and a re-plan's (fingerprintFor).
-func versionHeldWhy(system string, row models.PendingPropagation) string {
-	return system + " changed something this needs; nothing was sent. Update the add-on. " +
-		sendsAgain(row, "Then press Send on Pending changes.")
+// versionHeldWhy is a held row's sentence (its last_error), by what holds it:
+// held, the functions the add-on named, read against report, the add-on's
+// version report as Syndra last kept it. A function the add-on stopped (its
+// own record stands, §12.2) asks for the account to be checked and Try
+// again; one whose schema changed, one the report does not list as stopped,
+// or a hold naming none (the whole-version gate), for the add-on to be
+// updated. A row needing both asks for both, the update first: Try again
+// tests nothing through a function the add-on still holds for its schema.
+// Either way Syndra sends it again by itself once the hold is gone, or the
+// operator does (sendsAgain). held is the refusal's details, or only the
+// functions when none came with it (holdNeeds).
+func versionHeldWhy(system string, row models.PendingPropagation, held addons.VersionHold, report addons.VersionCheck) string {
+	then := sendsAgain(row, "Then press Send on Pending changes.")
+	stopped, update := holdNeeds(report, held)
+	switch {
+	case stopped && update:
+		return system + " changed something this needs, and Syndra's add-on stopped a function after " + system +
+			" accepted a change twice and didn't make it; nothing was sent. Check the account in " + system +
+			". Update the add-on, then press Try again on the system's page. " + then
+	case stopped:
+		return "Syndra's add-on stopped a function this needs after " + system + " accepted a change twice and didn't make it; nothing was sent. Check the account in " +
+			system + ", then press Try again on the system's page. " + then
+	}
+	return system + " changed something this needs; nothing was sent. Update the add-on. " + then
+}
+
+// holdNeeds is what a hold on the functions held asks for, read against
+// report: stopped, some held function the add-on stopped (its own record
+// stands, §12.2), so Try again; update, some held function changed, missing
+// or not listed as stopped, or a hold naming none (the whole-version gate),
+// so an update. The one reading of it: a held row's sentence
+// (versionHeldWhy) and a removal not yet sent (RemovalNeeds) say the same.
+//
+// A refusal (held.Refused) is newer than report, which may keep a record
+// since cleared (Try again, not yet polled) or predate a stop stored since,
+// so the refusal alone decides, whatever it names: stopped is
+// details.stopped, absent no stop, whatever the verdict, since the add-on
+// also refuses unchanged when a reply fails its strict decode (§12); update
+// when its verdict is not unchanged (changed, missing or absent; the
+// schema's alone, §12.2), or when it is no stop. The report decides only
+// when there is no refusal.
+func holdNeeds(report addons.VersionCheck, held addons.VersionHold) (stopped, update bool) {
+	if held.Refused {
+		return held.Stopped, held.Verdict != addons.VerdictUnchanged || !held.Stopped
+	}
+	update = len(held.Functions) == 0
+	for _, name := range held.Functions {
+		f := functionOf(report, name)
+		stopped = stopped || f.OwnRecord()
+		update = update || !f.OwnRecord() || f.Verdict != addons.VerdictUnchanged
+	}
+	return stopped, update
+}
+
+// RemovalNeeds is what subject's removal, not yet sent, waits on, read
+// against report: holdNeeds for every function the report holds
+// (heldFunctions), and stopped too when a narrowed record names subject.
+// certain is that narrowed record: the add-on stopped a function for this
+// very account, so its row ends at the plan's blocked until Try again
+// (§12.4). Otherwise a stop is function-wide and only may hold this removal:
+// Syndra cannot know before sending which functions it uses (§14). A
+// narrowed record for anyone else holds nothing of subject's. None when the
+// report does not halt (VersionCheck.Halts) and names no narrowed subject.
+//
+// ponytail: every held function counts, since a removal not yet sent has no
+// held_by and Syndra forecasts no change's functions (§14, "nothing
+// forecast"); exact per removal only once the add-on names them.
+func RemovalNeeds(report addons.VersionCheck, subject string) (certain, stopped, update bool) {
+	if report.Halts() {
+		held, _ := heldFunctions(report, true)
+		stopped, update = holdNeeds(report, addons.VersionHold{Functions: held})
+	}
+	certain = slices.Contains(narrowedSubjects(report), subject)
+	return certain, stopped || certain, update
+}
+
+// heldFunctions is what report holds, given halts (VersionCheck.Halts, read
+// once by the caller): all, under the whole-version gate's report, which
+// halts naming no function; otherwise held, the functions it names held
+// (VersionFunction.Held). Neither when it does not halt. The one reading for
+// Waiting and RemovalNeeds.
+func heldFunctions(report addons.VersionCheck, halts bool) (held []string, all bool) {
+	if !halts {
+		return nil, false
+	}
+	if len(report.Functions) == 0 {
+		return nil, true
+	}
+	for _, f := range report.Functions {
+		if f.Held() {
+			held = append(held, f.Name)
+		}
+	}
+	return held, false
+}
+
+// narrowedSubjects is every account a narrowed record of report stands for:
+// the add-on stopped a function for that account only (§12.2).
+func narrowedSubjects(report addons.VersionCheck) []string {
+	var out []string
+	for _, f := range report.Functions {
+		for _, r := range f.Observed {
+			if r.Narrowed {
+				out = append(out, r.Subject)
+			}
+		}
+	}
+	return out
+}
+
+// functionOf is the report's entry for name; zero when it lists none.
+func functionOf(report addons.VersionCheck, name string) addons.VersionFunction {
+	for _, f := range report.Functions {
+		if f.Name == name {
+			return f
+		}
+	}
+	return addons.VersionFunction{}
 }
 
 // refusalReason is the add-on's own answer, never its response body.
@@ -648,7 +822,7 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 	// sooner is a full read of the target for the same answer. A /plan the
 	// add-on refused for the same cause (503 TARGET_VERSION_UNSUPPORTED, read
 	// by its code) is the same hold, by the functions the refusal names
-	// (HeldBy), none when it names none.
+	// (Held.Functions), none when it names none.
 	//
 	// Any other plan that was not answered says why as an apply's outage or
 	// busy app does (unreachedWhy, one rule). A refusal or a broken reply,
@@ -662,17 +836,19 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 	system := systemName(ctx, row.Target)
 	var why string
 	var held []string
+	w := read.Why() // the reason the page words when nothing goes out
+	w.RetryAfter = read.RetryAfter
 	switch {
 	case read.Reason == addons.ReasonUnchecked:
-		why = versionHeldWhy(system, row)
 		if answer.Stale != nil {
 			held = answer.Stale.Functions
 		}
+		why = versionHeldWhy(system, row, addons.VersionHold{Functions: held}, addonState(row.Target).VersionCheck)
 	case answer.Code == addons.CodeTargetVersionUnsupported:
-		why, held = versionHeldWhy(system, row), answer.HeldBy
+		why, held = versionHeldWhy(system, row, answer.Held, addonState(row.Target).VersionCheck), answer.Held.Functions
 	case unread != nil:
-		w := read.Why()
 		if answer.Outcome == addons.OutcomeIndeterminate || !(w.Unreachable() || w.Reason == addons.ReasonBusy) {
+			res.Unsent = &w
 			res.persistErr(intent.OutboxID, "re-read state", unread)
 			return "", true
 		}
@@ -680,13 +856,16 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 		// its why.
 		why = unreachedWhy(system, row, addons.ApplyResponse{Why: w})
 	case !answer.Current:
-		why = system + " could not be reached"
+		// A kept copy: the add-on could not read its app live.
+		why, w = system+" could not be reached", addons.Why{Reason: addons.ReasonAppUnreachable, Detail: w.Detail, RetryAfter: w.RetryAfter}
 	case len(answer.Outcomes) != 1:
+		res.Unsent = &addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseFault}
 		res.persistErr(intent.OutboxID, "re-read state",
 			fmt.Errorf("the re-read answered %d outcomes for one subject", len(answer.Outcomes)))
 		return "", true
 	case answer.Truncated:
 		why = system + " could not be read in full, so nothing was sent."
+		w = addons.Why{Reason: addons.ReasonReadRefused, Detail: system + " could not be read in full"}
 	case answer.Outcomes[0].Effect == db.PlanEffectBlocked:
 		// The plan itself says this subject cannot be applied — a name held by
 		// an account nobody has bound, most often. Dispatching it anyway is the
@@ -706,7 +885,7 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 		return "", true
 	}
 	if why != "" {
-		res.deferUnsent(ctx, row, why, read.RetryAfter, held)
+		res.deferUnsent(ctx, row, why, w, held)
 		return "", true
 	}
 	return answer.Outcomes[0].Fingerprint, false

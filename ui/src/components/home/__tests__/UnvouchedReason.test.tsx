@@ -12,7 +12,12 @@ import type { SessionUser } from "@/lib/session";
  * than a missing number: it sends somebody hunting for a screen that is not
  * there, and then leaves them assuming they misread the page.
  */
-const state = vi.hoisted(() => ({ advanced: true, reason: "target_unreachable" }));
+const state = vi.hoisted(() => ({
+  advanced: true,
+  reason: "target_unreachable",
+  stopped: [] as Array<{ target: string; product?: string; removals: number }>,
+  unvouched: true,
+}));
 
 vi.mock("@/lib/queries/useServiceAccounts", () => ({
   useServiceAccounts: () => ({ data: [], isLoading: false, error: null, refetch: vi.fn() }),
@@ -26,10 +31,11 @@ vi.mock("@/lib/queries/useGovernance", () => ({
       cleanup_hints: [],
       pending_propagation: { count: 0, zitadel_reachable: true },
       drift: { count: 0, top: [] },
-      unreconciled_targets: [
-        { target: "truenas", since: new Date(Date.now() - 3600_000).toISOString(), reason: state.reason },
-      ],
+      unreconciled_targets: state.unvouched
+        ? [{ target: "truenas", since: new Date(Date.now() - 3600_000).toISOString(), reason: state.reason }]
+        : [],
       merge_findings: 0,
+      stopped_systems: state.stopped,
     },
     isLoading: false,
     error: null,
@@ -84,6 +90,8 @@ function renderHome() {
 beforeEach(() => {
   state.advanced = true;
   state.reason = "target_unreachable";
+  state.stopped = [];
+  state.unvouched = true;
 });
 
 
@@ -139,5 +147,50 @@ describe("why a system could not be checked", () => {
     expect(caveat.className).toContain("mt-1");
     expect(caveat.closest("strong")).toBeNull();
     expect(caveat.parentElement?.querySelector("strong")?.contains(caveat)).toBe(false);
+  });
+});
+
+// 9j.4b: a function the add-on stopped after its app accepted a change twice
+// and didn't make it (design-version-check §12.2, §12.5's Home row). A
+// narrowed record leaves the version report unchanged and still shows here.
+describe("a system that didn't do what Syndra asked", () => {
+  it("names the product and the system, counts who left, and opens the system", async () => {
+    state.stopped = [{ target: "storage", product: "TrueNAS", removals: 2 }];
+    renderHome();
+
+    expect(await screen.findByText(/TrueNAS didn.t do what Syndra asked on Storage\. 2 people who left still have access\./)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Open Storage/ }).getAttribute("href")).toBe("/system/targets/storage");
+  });
+
+  it("says one person, and says no one when none is kept", async () => {
+    state.stopped = [{ target: "storage", product: "TrueNAS", removals: 1 }];
+    const { unmount } = renderHome();
+    expect(await screen.findByText(/1 person who left still has access\./)).toBeTruthy();
+    unmount();
+
+    state.stopped = [{ target: "storage", product: "TrueNAS", removals: 0 }];
+    renderHome();
+    expect(await screen.findByText(/TrueNAS didn.t do what Syndra asked on Storage\.$/)).toBeTruthy();
+    expect(screen.queryByText(/who left/)).toBeNull();
+  });
+
+  // Fix round 1, P1: the group's own Unfold once left it out, so a stopped
+  // system alone was counted by the headline and drawn nowhere.
+  it("shows when it is the only thing, in Advanced and in Basic", async () => {
+    state.unvouched = false;
+    state.stopped = [{ target: "storage", product: "TrueNAS", removals: 0 }];
+    for (const advanced of [true, false]) {
+      state.advanced = advanced;
+      const { unmount } = renderHome();
+      expect(await screen.findByText("Systems that didn't do what Syndra asked")).toBeTruthy();
+      expect(screen.getByText(/TrueNAS didn.t do what Syndra asked on Storage\./)).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it("says the system once when its product is not known", async () => {
+    state.stopped = [{ target: "storage", removals: 0 }];
+    renderHome();
+    expect(await screen.findByText(/^Storage didn.t do what Syndra asked\.$/)).toBeTruthy();
   });
 });

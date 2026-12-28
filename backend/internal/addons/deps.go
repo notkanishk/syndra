@@ -41,6 +41,9 @@ var (
 	// releaseTimeout bounds the one UPDATE a changed version report makes
 	// (probe, releaseVersionHolds), apart from the probe's read.
 	releaseTimeout = 10 * time.Second
+	// writerSlack is the hand-over between one writer's release and the next
+	// writer's take (lockedRead's wait): scheduling, never a read or a write.
+	writerSlack = time.Second
 
 	// breakerThreshold is how many consecutive non-deterministic failures open a
 	// target's circuit. Five, not one: a single timeout is ordinary, and opening
@@ -77,4 +80,7 @@ var (
 	// releaseVersionHolds makes a target's held changes due now, when its
 	// version report changed (probe).
 	releaseVersionHolds = db.ReleaseVersionHolds
+	// recordFunctionHolds tells a target's stopped functions once per hold,
+	// when its version report changed (releaseIfChanged: probe and Recheck).
+	recordFunctionHolds = db.RecordFunctionHolds
 )

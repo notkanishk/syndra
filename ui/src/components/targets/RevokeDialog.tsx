@@ -12,10 +12,7 @@ import { FieldHint, FieldLabel, Input } from "@/components/ui/Input";
 import { Modal, ModalFooter, ModalHeader } from "@/components/ui/Modal";
 import { useAutoRetry } from "@/lib/queries/useIndicators";
 import { useRevokeTargetAccess, type RevocationResult } from "@/lib/queries/useHolds";
-import { dataOf } from "@/lib/queries/read";
-import { useTargetHealth } from "@/lib/queries/useTargets";
 import { useIsTouch } from "@/lib/useViewport";
-import { checkOf } from "@/components/targets/VersionCheck";
 import { UPDATE } from "@/components/targets/versionCopy";
 
 /**
@@ -54,11 +51,18 @@ function rotationNext(rotation: RevocationResult["rotation"]): string {
   return said ? sentence(said) : "The credential was not replaced. Replace it from this person's page.";
 }
 
-/** The step once the credential is replaced: the revocation itself may still wait for the reader. */
-function appliedNext(changed: boolean, auto: boolean | null, name: string): string {
+/**
+ * The step once the credential is replaced: the revocation itself may still wait for the reader. It reads
+ * the reply's own finding (`holds`, `propagation.RemovalNeeds` at send time), the one its sentence was
+ * written from, never this page's cached health. While a function this removal may need is stopped (9j),
+ * the reply's own sentence carries the step (Try again, after the update when a function also changed), so
+ * none is added here (owner, 28 Dec 2026): "" is no step. Else, the update comes first when it needs one (9h).
+ */
+function appliedNext({ stopped, update }: RevocationResult["holds"], auto: boolean | null, name: string): string {
+  if (stopped) return "";
   // Not known yet whether the background drain is on: no promise.
-  if (auto === null) return changed ? UPDATE : drainUnknownNext(name);
-  if (changed) return auto ? "Update the add-on; Syndra then applies it by itself." : UPDATE_THEN_SEND;
+  if (auto === null) return update ? UPDATE : drainUnknownNext(name);
+  if (update) return auto ? "Update the add-on; Syndra then applies it by itself." : UPDATE_THEN_SEND;
   return auto ? NOTHING_TO_DO : SEND_IT;
 }
 
@@ -82,8 +86,6 @@ export function RevokeDialog({
   const nameOf = useSystemNames();
   const revoke = useRevokeTargetAccess(target, subjectId);
   const auto = useAutoRetry();
-  const health = useTargetHealth(target);
-  const changed = checkOf((health.data && dataOf(health.data.addon))?.version_check).held;
   const touch = useIsTouch();
   const [reason, setReason] = useState("");
   const [reviewDate, setReviewDate] = useState("");
@@ -115,7 +117,7 @@ export function RevokeDialog({
               kind: "queued",
               sendsItself: auto !== false,
               message: result.detail,
-              next: result.rotated ? appliedNext(changed, auto, name) : rotationNext(result.rotation),
+              next: result.rotated ? appliedNext(result.holds, auto, name) : rotationNext(result.rotation),
             }}
           />
         </div>

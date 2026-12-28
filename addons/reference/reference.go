@@ -1026,10 +1026,15 @@ func (a *Addon) putSetting(r *http.Request, body []byte) reply {
 		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		a.setting = map[string]string{"value": req.Value, "set_by": req.Actor, "set_at": now()}
-		a.record("setting home_printer")
-		return ok(a.settingDoc())
+		return a.setHomePrinter(req.Value, req.Actor)
 	})
+}
+
+// setHomePrinter is the setting write. The caller holds a.mu.
+func (a *Addon) setHomePrinter(value, actor string) reply {
+	a.setting = map[string]string{"value": value, "set_by": actor, "set_at": now()}
+	a.record("setting home_printer")
+	return ok(a.settingDoc())
 }
 
 func (a *Addon) refuseUnlessActive() *reply {

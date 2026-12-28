@@ -108,24 +108,41 @@ func TestASecondIdenticalCheckoutIsNoChange(t *testing.T) {
 
 // Rule 5: two checkouts by one member, of two items, at once, with a limit of
 // one: exactly one loan, the other LIMIT_REACHED, every time. Unserialised,
-// both pass the limit at least once in the run.
+// both pass the limit at least once in the run; that doubling is all the
+// defect is judged by.
 func TestAConcurrentPairPassesTheLimitOnce(t *testing.T) {
 	for _, d := range []Defect{"", CheckoutUnserialised} {
 		t.Run(string(d), func(t *testing.T) {
 			doubled := 0
 			for i := range 200 {
+				// The pair meets in the reachability check, which each
+				// checkout makes once, before the subject lock and the
+				// limit: both are in flight before either is decided, so
+				// the overlap never rests on when a goroutine is scheduled.
+				var met sync.WaitGroup
+				met.Add(2)
+				meet := func() bool { met.Done(); met.Wait(); return false }
 				// The app call takes a moment, as a real one does: the
 				// window in which the first checkout's intent is open.
-				a := lender(t, nil, func(string) bool { time.Sleep(200 * time.Microsecond); return false }, d)
+				a := lender(t, meet, func(string) bool { time.Sleep(200 * time.Microsecond); return false }, d)
 				var wg sync.WaitGroup
 				got := make([]answer, 2)
 				for j, it := range []string{"item-0001", "item-0002"} {
 					wg.Go(func() { got[j] = checkoutAs(a, "rey-mysterio", fmt.Sprintf("c-%d-%d", i, j), it) })
 				}
-				wg.Wait()
+				done := make(chan struct{})
+				go func() { wg.Wait(); close(done) }()
+				select { // a checkout that never reaches the meeting fails here, not at go test's timeout
+				case <-done:
+				case <-time.After(5 * time.Second):
+					t.Fatalf("iteration %d: the pair never met in the reachability check", i)
+				}
 				if a.lent() > 1 {
 					doubled++
 					continue
+				}
+				if d != "" {
+					continue // a pair that did not double may meet the first's open intent
 				}
 				ok, limited := 0, 0
 				for _, g := range got {
@@ -133,10 +150,6 @@ func TestAConcurrentPairPassesTheLimitOnce(t *testing.T) {
 					case checkedOut(g):
 						ok++
 					case refusedWith(g, "LIMIT_REACHED") && g.doc["count"] == float64(1) && g.doc["unit"] == "items":
-						limited++
-					case d == CheckoutUnserialised && refusedWith(g, "CALL_UNSETTLED"):
-						// With no subject lock the second may meet the
-						// first's open intent instead of the limit.
 						limited++
 					}
 				}

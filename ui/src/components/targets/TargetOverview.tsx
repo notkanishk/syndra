@@ -15,7 +15,7 @@ import {
   UNCONFIRMED_WORD,
   unconfirmedOutcome,
 } from "@/lib/outcome";
-import { checkAgainNext, cooldownLine, FIRST_PART_READ, READING, retryingLine, whyLine, type Reader } from "@/components/results/copy";
+import { checkAgainNext, cooldownLine, FIRST_PART_READ, READING, retryingLine, OPERATOR, whyLine } from "@/components/results/copy";
 import { ApiError } from "@/lib/api-client";
 import { dataOf, notRead as isNotRead, notReadOf, ofRead, readOfQuery, REASON, type Why } from "@/lib/queries/read";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -60,7 +60,7 @@ import { AdvancedOnly } from "@/components/ui/AdvancedOnly";
 import { lifecycleWhy } from "@/lib/lifecycle-reason";
 import { CheckPips, targetReading } from "@/components/targets/TargetReading";
 import { ProjectSet, ProjectStep, SetupStrip } from "@/components/targets/ProjectSetup";
-import { checkOf, FunctionsRow, uncheckedReach, VersionNotice } from "@/components/targets/VersionCheck";
+import { checkOf, FunctionsRow, StoppedNotice, uncheckedReach, VersionNotice } from "@/components/targets/VersionCheck";
 import { NotOpenYet } from "@/components/ui/NotOpenYet";
 import { Term } from "@/components/ui/Term";
 import { formatBytes, formatClock, formatShortDate, formatWhen, personLine, versionLabel, whyNotChecked } from "@/lib/format";
@@ -248,6 +248,8 @@ export function TargetOverview({ target }: { target: string }) {
               />
               {/* A system that changed under its add-on (9h): who still has access, and what to do. */}
               <VersionNotice name={name} health={health.data} again={healthAgain} />
+              {/* A function stopped after it misbehaved in use (9j): its reason, and Try again. */}
+              <StoppedNotice target={target} name={name} health={health.data} />
 
               {/* Stays mounted through its own close: it fades, then its space folds (D-1 M3). */}
               <Notice
@@ -678,7 +680,7 @@ function ReconcileControl({ target, addonNotRead }: { target: string; addonNotRe
           </Button>
         }
       >
-        <Crossfade id={long ? "long" : waiting ? "waiting" : skipped ? "skipped" : resultKey} className="flex-1 text-body text-muted">
+        <Crossfade id={long ? "long" : waiting ? "waiting" : skipped ? "skipped" : resultKey} className="min-w-[180px] flex-1 text-body text-muted [overflow-wrap:anywhere]">
           {long ? (
             `Still reading ${name}.`
           ) : waiting ? null : skipped ? (
@@ -884,9 +886,6 @@ function ReachNotice({
 
 type HealthAgain = ReturnType<typeof useTargetHealthAgain>;
 
-/** The page's reader: an operator. */
-const OPERATOR: Reader = { audience: "operator", person: "" };
-
 /**
  * "Try again" on the health page: a live read (`?fresh=true`). It says what it is doing: Reading
  * while it asks; a wait Syndra put on it (429) with its count; and a failure of Syndra's own
@@ -983,8 +982,8 @@ function ReachCard({
               ? // The add-on's answer was not read (a missed check, a live "Try again" that came back
                 // with none): never "accepting changes"; its why, in §13.1's words, says which side.
                 [reading.sentence, whyLine(health.addon.why, name, OPERATOR, said?.product)].filter(Boolean).join(" ")
-              : // Held or still checking (9h): the word, the pips and the faint line only, never "Accepting changes."
-                checkOf(said?.version_check).held || said?.version_check?.state === "unread"
+              : // Halted (9h held, or 9j a function stopped) or still checking: the word, the pips and the faint line only, never "Accepting changes."
+                checkOf(said?.version_check).halts || said?.version_check?.state === "unread"
                 ? reading.sentence
                 : (reading.sentence ??
                   (said?.in_flight ? `Accepting changes. ${said.in_flight} in flight.` : "Accepting changes. Nothing is in flight."))
@@ -1133,8 +1132,7 @@ export const OPERATION_LABEL: Record<string, string> = {
   // claims nothing about what a system does with the account's files (TrueNAS's user.delete keeps
   // the home folder: middleware TS-25.10.7, plugins/account.py do_delete, but that is its fact).
   "account.purge": "Deletes an account",
-  // Owner-pending (addon-contract 9j, fix round 1, 28 Dec 2026): the board names no label.
-  "function.retry": "Lets one change test a stopped function",
+  "function.retry": "Retries a stopped function once",
   "account.list": "Reads the list of accounts",
   "health.get": "Reads the system's own health report",
   "credential.set": "Sets a member's password, never logged",

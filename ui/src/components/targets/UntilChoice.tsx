@@ -28,7 +28,7 @@ export function UntilChoice({
   onUntil: (u: Until) => void;
   date: string;
   onDate: (d: string) => void;
-  /** What returns when it ends, in words ("their roles' up to 100 GB"). */
+  /** What returns when it ends, in words ("their roles' up to 100 GiB"). */
   comesBack: string;
   /** Anything more a caller must say about the end of this kind of value. */
   endsNote?: string;

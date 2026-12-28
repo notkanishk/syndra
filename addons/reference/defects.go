@@ -89,6 +89,8 @@ const (
 	AdoptIgnoresAccountID     Defect = "adopt-ignores-account-id"     // account.adopt binds whatever the name finds, never checking account_id
 	AdoptRefusesRepeat        Defect = "adopt-refuses-repeat"         // adopting the account a subject is already bound to is a 409, not done
 	ReleaseIgnoresAccountID   Defect = "release-ignores-account-id"   // account.release lets go whatever account_id says
+	SettingIgnoresLifecycle   Defect = "setting-ignores-lifecycle"    // a setting PUT is taken while draining or read_only
+	SettingOmitsRetryAfter    Defect = "setting-omits-retry-after"    // a setting PUT's lifecycle refusal carries no Retry-After
 )
 
 // Defects lists every defect, for the kit's self-tests and the binary's help.
@@ -102,7 +104,8 @@ var Defects = []Defect{IgnoresFingerprint, CreatesOnWithdraw, EchoesSecret, Repl
 	NoChangeAsSucceeded, CallsEchoParams, StatsUndeclaredDimension, StatsLocalNameSubject, StatsZeroForGap,
 	StatsWatermarkAhead, StatsSubjectsAboveTotal, StatsSinceIgnored, StatsFinalMoves, StatsUnknownMetricOK,
 	StatsPageOverlap, StatsNoBufferGap, StatsTotalMissing, StatsDimensionNamesPerson, StatsGapsAllBegan, FoldsNames, OffWaitsOnOperator,
-	OmitsSubject, ConflictAlsoAttributed, ReusedID, AdoptIgnoresAccountID, AdoptRefusesRepeat, ReleaseIgnoresAccountID}
+	OmitsSubject, ConflictAlsoAttributed, ReusedID, AdoptIgnoresAccountID, AdoptRefusesRepeat, ReleaseIgnoresAccountID, SettingIgnoresLifecycle,
+	SettingOmitsRetryAfter}
 
 // ParseDefects turns names into a set, refusing any name it does not know.
 func ParseDefects(names []string) (map[Defect]bool, error) {
@@ -224,6 +227,8 @@ func (a *Addon) deviate(route string, h func(*http.Request, []byte) reply, r *ht
 		Desired     map[string]json.RawMessage `json:"desired"`
 		Params      map[string]any             `json:"params"`
 		Preview     bool                       `json:"preview"`
+		Value       string                     `json:"value"`
+		Actor       string                     `json:"actor"`
 	}
 	_ = json.Unmarshal(body, &req)
 	apply := route == "POST /apply"
@@ -348,6 +353,13 @@ func (a *Addon) deviate(route string, h func(*http.Request, []byte) reply, r *ht
 	defer a.mu.Unlock()
 	if d[ReusedID] && route == "POST /operations/{name}" && r.PathValue("name") == "account.purge" && rep.status == 200 && existed {
 		a.dev.purged = heldID
+	}
+	if d[SettingIgnoresLifecycle] && route == "PUT /settings/{name}" && codeOf(rep) == "LIFECYCLE_REFUSAL" {
+		// The refusal overruled: the write the handler would have made.
+		rep = a.setHomePrinter(req.Value, req.Actor)
+	}
+	if d[SettingOmitsRetryAfter] && route == "PUT /settings/{name}" && codeOf(rep) == "LIFECYCLE_REFUSAL" {
+		rep.retryAfter = 0
 	}
 	if d[CallsEchoParams] && route == "POST /operations/{name}" && req.CallID != "" {
 		if a.dev.params == nil {

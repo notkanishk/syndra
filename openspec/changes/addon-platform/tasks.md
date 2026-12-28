@@ -1291,3 +1291,17 @@ too. Production showed every `system:reconcile` row to the NAS sent by hand.
   allows `locked` on such an account; not yet seen on the makerspace NAS. The
   first departure the runner sends is the check: its outcome should be
   `applied` with `locked: true` observed. `ready-for-human`
+
+## 38. The client library's close frame raced a request (28 Dec 2026)
+
+- [x] 38.1 `truenas_api.Client.Close`, called by the library's own reader when
+  TrueNAS drops the connection, wrote its close frame with `WriteMessage` while
+  a `Call` could be writing its request (13.5 serialised our calls, not the
+  library's own writer). gorilla allows one writer beside `Close` and
+  `WriteControl` only, so it was a data race and could panic on the library's
+  goroutine, exiting the add-on. The library is vendored with three changes
+  (`addons/truenas/third_party/api_client_golang/CHANGES.md`): the close frame
+  goes by `WriteControl`, the socket is always closed, and the shared default
+  dialer is no longer mutated. CI now runs the add-on's tests with `-race`.
+  Test: `client_close_race_test.go` (mutation-checked: change 1 reverted, the
+  race is reported). Drop the copy and its `replace` when upstream fixes it.

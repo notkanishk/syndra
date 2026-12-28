@@ -1,0 +1,15 @@
+{
+  "type": "urn:syndra:addon:error:TARGET_VERSION_UNSUPPORTED",
+  "title": "Target version unsupported",
+  "status": 503,
+  "detail": "Syndra's add-on stopped user.update after TrueNAS accepted a change twice and didn't make it. Nothing was sent. Check the account in TrueNAS, then press Try again on the system's page.",
+  "code": "TARGET_VERSION_UNSUPPORTED",
+  "retry": "retry_after",
+  "details": {
+    "functions": [
+      "user.update"
+    ],
+    "verdict": "unchanged",
+    "stopped": true
+  }
+}

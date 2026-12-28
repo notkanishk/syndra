@@ -303,5 +303,7 @@ describe("one sentence under the storage meter (Q18)", () => {
     expect(roomLine(0.95 * 100 * GB, 100 * GB)).toMatch(/^5(\.0)? GiB left\.$/);
     expect(roomLine(100 * GB, 100 * GB)).toBeNull();
     expect(roomLine(5 * GB, 0)).toBeNull();
+    // What is left reads in the limit's unit, ungrouped, as "X of Y" above it does.
+    expect(roomLine(2048 * GB, 3072 * GB)).toBe("1024.0 GiB left.");
   });
 });

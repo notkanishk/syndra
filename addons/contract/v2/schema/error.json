@@ -93,7 +93,7 @@
     },
     "details": {
       "type": "object",
-      "description": "TARGET_VERSION_UNSUPPORTED, where it is required: the app functions the add-on is behind on, the field when one is known, and their verdict.",
+      "description": "TARGET_VERSION_UNSUPPORTED, where it is required: the app functions held, the field when one is known, and their verdict. A function is held because its schema changed or is missing, or because the add-on stopped it after it misbehaved in use, or both. The verdict is the schema's own: changed or missing for those whose schema holds them, unchanged when every function is held only because it was stopped.",
       "properties": {
         "functions": {
           "type": "array",
@@ -113,6 +113,10 @@
             "changed",
             "missing"
           ]
+        },
+        "stopped": {
+          "type": "boolean",
+          "description": "True when the add-on refused because it stopped a function it needs after that function misbehaved in use (its own record). Absent or false otherwise: a schema hold, or a reply that failed its decode."
         }
       },
       "required": [

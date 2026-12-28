@@ -279,7 +279,7 @@ func TestLocateOutcomesComeBeforeTheHold(t *testing.T) {
 // an unchanged version the same lock reads it back.
 func TestALockIsNotHeldByAnOptionalRead(t *testing.T) {
 	const body = `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"enabled":false,"home_quota":[]}}`
-	for _, f := range []string{"", "sharing.smb.query", "pool.dataset.get_quota"} {
+	for _, f := range []string{"", "sharing.smb.query", "pool.dataset.query", "pool.dataset.get_quota"} {
 		s, m := homeServer(t, homeUser, map[string]string{
 			"sharing.smb.query":      `[{"name":"main","path":"/mnt/pool/main","enabled":true}]`,
 			"pool.dataset.get_quota": `[{"id":3001,"quota":10737418240,"used_bytes":10}]`,
@@ -303,7 +303,7 @@ func TestALockIsNotHeldByAnOptionalRead(t *testing.T) {
 // is sent and the limit is not, read or written, so it stays unknown.
 func TestALockIsNotHeldByItsLimit(t *testing.T) {
 	const body = `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"enabled":false,"home_quota":["10737418240"]}}`
-	for _, f := range []string{"", "pool.dataset.get_quota", "pool.dataset.set_quota", "sharing.smb.query", "filesystem.getacl"} {
+	for _, f := range []string{"", "pool.dataset.get_quota", "pool.dataset.set_quota", "sharing.smb.query", "pool.dataset.query"} {
 		s, m := homeServer(t, homeUser, map[string]string{"pool.dataset.get_quota": `[]`}, nil)
 		if f != "" {
 			changing(t, s, f)
@@ -410,8 +410,64 @@ func TestAGateOnAnUnreadCheckIsBusy(t *testing.T) {
 	s, _ := homeServer(t, homeUser, nil, nil)
 	connect(t, s.nas)
 	s.nas.report, s.nas.probeDue = nil, s.nas.now().Add(time.Minute)
-	_, err := s.gate(t.Context(), nil, desiredState{})
+	_, err := s.gate(t.Context(), caller{}, nil, desiredState{})
 	if !errors.Is(err, ErrBusy) || !errors.Is(err, ErrNotSent) || errors.As(err, new(*versionHeld)) {
 		t.Fatalf("want busy, nothing sent, never held; got %v", err)
+	}
+}
+
+// A store that fails under the gate changes nothing it answers: a function its
+// own record stops is still held, never answered as the store's failure
+// (errStoreUnreadable). That the records come from the snapshot is
+// TestAGateTakesTheArmedTrialFromTheSnapshot's.
+func TestAGateHoldsAStoppedFunctionFromTheSnapshot(t *testing.T) {
+	s, _ := boundServer(t, unlockedCharlotte)
+	putHold(t, s, Hold{Function: "user.update", Subject: "sub-1"})
+	s.store.db.Close()
+	_, err := s.gate(t.Context(), caller{operation: "apply", subject: "sub-1", callID: "c1"}, nil, desiredState{})
+	held := new(*versionHeld)
+	if !errors.As(err, held) || !slices.Equal((*held).stopped, []string{"user.update"}) || errors.Is(err, errStoreUnreadable) {
+		t.Fatalf("want user.update held from the snapshot, the store unread; got %v", err)
+	}
+}
+
+// The gate takes its records from the snapshot the check was run with, never
+// the store (admit reads that before each write): where the two disagree on
+// Try again's armed trial, the gate follows the snapshot both ways.
+func TestAGateTakesTheArmedTrialFromTheSnapshot(t *testing.T) {
+	who := caller{operation: "apply", subject: "sub-1", callID: "c1"}
+	for _, c := range []struct {
+		name            string
+		store, snapshot *Trial
+		wantHeld        bool
+	}{
+		{"armed in the snapshot only", nil, &Trial{CallID: "c1", Subject: "sub-1"}, false},
+		{"armed in the store only", &Trial{CallID: "c1", Subject: "sub-1"}, nil, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _ := boundServer(t, unlockedCharlotte)
+			putHold(t, s, Hold{Function: "user.update", Subject: "sub-1", Trial: c.store})
+			s.nas.mu.Lock()
+			snapshot := slices.Clone(s.nas.holds)
+			snapshot[0].Trial = c.snapshot
+			s.nas.holds = snapshot
+			s.nas.mu.Unlock()
+			_, err := s.gate(t.Context(), who, nil, desiredState{})
+			if held := errors.As(err, new(*versionHeld)); held != c.wantHeld || (!held && err != nil) {
+				t.Fatalf("held %v, want %v: %v", held, c.wantHeld, err)
+			}
+		})
+	}
+}
+
+// A gate whose check lost the session before it answered is the NAS down,
+// nothing sent, as ready answers it: never busy, never held.
+func TestAGateOnALostCheckIsNotReached(t *testing.T) {
+	s, _ := homeServer(t, homeUser, nil, nil)
+	connect(t, s.nas)
+	s.nas.report, s.nas.client = nil, nil
+	_, err := s.gate(t.Context(), caller{}, nil, desiredState{})
+	if !errors.Is(err, ErrNotSent) || errors.Is(err, ErrBusy) || errors.As(err, new(*versionHeld)) {
+		t.Fatalf("want not reached, nothing sent; got %v", err)
 	}
 }

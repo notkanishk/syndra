@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"syndra/addons/strictjson"
@@ -71,6 +72,11 @@ type server struct {
 	// fresh keeps the last read of each thing a read may be answered from
 	// (fresh.go, feature freshness).
 	fresh fresher
+
+	// holdsMu orders the changes to the records (changeHolds), so health
+	// takes them in the order they were committed. Lock order: holdsMu, then
+	// the store's transaction, then nas.mu.
+	holdsMu sync.Mutex
 
 	// calls is every write executing now, by call_id, and subjects the one
 	// write per subject allowed at a time (calls.go).
@@ -164,20 +170,24 @@ func (s *server) availability(operationID string) (bool, string) {
 // the manifest never offers what the route then refuses.
 //
 // A function missing withdraws the operation, read or write. A function
-// changed holds a write; a read stays declared and its reply is marked
-// unchecked (call). Unread holds nothing here: every call answers busy until
-// the check has answered (NAS.ready).
+// changed, or stopped by its own record, holds a write; a read stays declared
+// and its reply is marked unchecked (call). Unread holds nothing here: every
+// call answers busy until the check has answered (NAS.ready).
 func (s *server) unavailable(operationID string) *versionHeld {
-	held := &versionHeld{version: s.nas.Version(), verdict: compat.Missing}
+	c := s.nas.snapshot()
+	return unavailableIn(c.report, c.version, operationID)
+}
+
+// unavailableIn is unavailable from one snapshot of the report and the
+// version it was checked on.
+func unavailableIn(report compat.Report, version, operationID string) *versionHeld {
+	held := &versionHeld{version: version, verdict: compat.Unchanged}
 	for _, method := range methodsFor(operationID) {
-		switch v := s.nas.verdictOf(method); {
-		case v == compat.Missing:
-			held.functions = append(held.functions, method)
-		case v == compat.Changed && !readOperation(operationID):
-			held.functions, held.verdict = append(held.functions, method), compat.Changed
+		if v := verdictIn(report, method); v.State == compat.Missing || (v.State == compat.Changed || v.Stopped) && !readOperation(operationID) {
+			held.add(method, v)
 		}
 	}
-	if len(held.functions) == 0 {
+	if !held.any() {
 		return nil
 	}
 	return held
@@ -246,19 +256,31 @@ type VersionFunction struct {
 	Verdict string   `json:"verdict"`
 	Detail  string   `json:"detail,omitempty"`
 	Holds   []string `json:"holds,omitempty"`
+	// Observed is every stored record of the function seen misbehaving
+	// (design-version-check §12.5); absent when there is none.
+	Observed []ObservedRecord `json:"observed,omitempty"`
+}
+
+// ObservedRecord is one stored record (Hold) as health says it.
+type ObservedRecord struct {
+	Subject  string    `json:"subject"`
+	Detail   string    `json:"detail"`
+	Narrowed bool      `json:"narrowed"`
+	SeenAt   time.Time `json:"seen_at"`
 }
 
 // versionCheck is health's version_check, from the report (design-version-
-// check §7): unread while there is none, changed when any function is not
-// unchanged, and per function its verdict and the operations it holds or
-// withdraws (unavailable, so health and the manifest cannot disagree).
+// check §7): unread while there is none, changed when any function's schema
+// verdict is not unchanged, and per function that verdict, its records
+// (observed: a record not narrowed stops it, §12.2) and the operations it
+// holds or withdraws (unavailable, so health and the manifest cannot
+// disagree).
 // Whether the version is one a capture was recorded on is not said: it
-// changes nothing anyone does.
+// changes nothing anyone does. Every verdict, record and hold it lists is
+// one snapshot's (NAS.snapshot), never a later one's.
 func (s *server) versionCheck() VersionCheck {
-	n := s.nas
-	n.mu.Lock()
-	report, at, version := n.report, n.checkedAt.UTC(), n.version
-	n.mu.Unlock()
+	c := s.nas.snapshot()
+	report, at, version, holds := c.report, c.at, c.version, c.holds
 	v := VersionCheck{State: "unread", Version: version, Functions: []VersionFunction{},
 		Note: "The add-on hasn't finished checking TrueNAS yet, and checks again by itself."}
 	if report == nil {
@@ -267,14 +289,18 @@ func (s *server) versionCheck() VersionCheck {
 	v.State, v.Note, v.CheckedAt = "unchanged", "", &at
 	var off []string
 	for _, name := range slices.Sorted(maps.Keys(report)) {
-		f := VersionFunction{Name: name, Effect: "write", Verdict: string(report[name].State), Detail: report[name].Detail}
+		f := VersionFunction{Name: name, Effect: "write", Verdict: string(report[name].State), Detail: report[name].Detail,
+			Observed: observedRecords(holds, name)}
 		if readMethods[name] {
 			f.Effect = "read"
 		}
 		if report[name].State != compat.Unchanged {
+			v.State = "changed"
 			off = append(off, name+" ("+f.Verdict+")")
+		}
+		if report[name].State != compat.Unchanged || report[name].Stopped {
 			for _, op := range operationSet(nil) {
-				if slices.Contains(methodsFor(op.ID), name) && s.unavailable(op.ID) != nil {
+				if slices.Contains(methodsFor(op.ID), name) && unavailableIn(report, version, op.ID) != nil {
 					f.Holds = append(f.Holds, op.ID)
 				}
 			}
@@ -286,10 +312,12 @@ func (s *server) versionCheck() VersionCheck {
 		if len(off) == 1 {
 			fns = "function"
 		}
-		v.State = "changed"
 		v.Note = "TrueNAS " + strings.TrimPrefix(version, "TrueNAS-") + " changed " + strconv.Itoa(len(off)) + " " + fns +
 			" Syndra uses: " + strings.Join(off, ", ") + ". They stay off; everything else works. Update the add-on."
 	}
+	// A record's part, after the changed functions' (design-version-check
+	// §12.2): it ends on Try again, never on updating the add-on.
+	v.Note = strings.TrimSpace(v.Note + " " + stoppedNote(holds))
 	return v
 }
 
@@ -641,7 +669,7 @@ func (s *server) handleSubjects(w http.ResponseWriter, r *http.Request, _ []byte
 				log.Printf("[STORE] could not persist snapshot: %v", putErr)
 			}
 		}
-		read, err := s.attributed(snap.Subjects, s.homeLimits(ctx, snap.Subjects), snap.Truncated)
+		read, err := s.attributed(snap.Subjects, s.homeLimits(ctx, s.homeMapOnce(ctx), snap.Subjects), snap.Truncated)
 		return read, snap.TakenAt, err
 	})
 	if writeCooldown(w, err) {

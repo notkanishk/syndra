@@ -31,7 +31,8 @@ func checked(n *NAS) {
 	if n.selfName == "" {
 		n.selfName = "syndra" // else a probe reads auth.me behind the test
 	}
-	n.report = compat.Check(baselines, deps, captured())
+	n.methods = captured()
+	n.report = compat.Check(baselines, deps, n.methods, n.observed)
 	n.probeDue = n.now()
 }
 
@@ -402,6 +403,14 @@ func TestAReportFromAReplacedConnectionIsNotKept(t *testing.T) {
 	}
 	if err := write(); !errors.Is(err, ErrNotSent) {
 		t.Fatalf("after the old check landed: want nothing sent, got %v", err)
+	}
+	// That write started the new connection's check, detached; let it land
+	// before reading the fakes, or it writes their calls as they are read.
+	s.nas.mu.Lock()
+	probing := s.nas.probing
+	s.nas.mu.Unlock()
+	if probing != nil {
+		<-probing
 	}
 	if count(old, "user.update") != 0 || count(upgraded, "user.update") != 0 {
 		t.Fatalf("user.update was sent: %v %v", old.calls, upgraded.calls)

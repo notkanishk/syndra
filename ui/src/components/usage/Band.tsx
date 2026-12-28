@@ -5,6 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { dayBefore, dayGap, dayKept, dayNoValue, dayPending, dayValue, limitWord, sparkLabel } from "@/components/usage/copy";
 import { stillMotion } from "@/lib/motion";
 import type { StatsMetric, StatsUnit } from "@/lib/queries/useStats";
+import { formatLimit } from "@/lib/fields";
 import { dayWords, formatValue, type Cell, type Plot } from "@/lib/usage";
 
 /**
@@ -113,7 +114,7 @@ export function Band({
   // The limit's word sits above its line, at the right; where a value over the limit (a folder past full)
   // would rise into it there, at the line's left; where it would at both ends, it is not drawn (the meter
   // above says "full" in words). ~7px a character at 12.5px.
-  const word = limit !== undefined ? limitWord(formatValue(limit, unit)) : "";
+  const word = limit !== undefined ? limitWord(unit === "bytes" ? formatLimit(limit, unit) : formatValue(limit, unit)) : "";
   const span = word.length * 7 + 4;
   const over = (from: number, to: number) => cells.some((c, i) => c.value !== undefined && c.value > (limit ?? Infinity) && x(i) >= from && x(i) <= to);
   const wordAt: "end" | "start" | null = !over(W - span, W) ? "end" : !over(baseLeft, baseLeft + span) ? "start" : null;

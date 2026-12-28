@@ -365,12 +365,20 @@ func TestAddonPassesHaltOnTheMaintenanceSwitch(t *testing.T) {
 	}
 }
 
+// haltOf is haltWhy's reason, "" when the pass may send.
+func haltOf(st addons.HealthState) string {
+	if why := haltWhy(st); why != nil {
+		return why.Reason
+	}
+	return ""
+}
+
 // A lifecycle word Syndra does not know halts as read_only, as the add-on
 // reads one: the reason is a word the pages say, not the add-on's own.
 func TestAnUnknownLifecycleHaltsAsReadOnly(t *testing.T) {
 	for in, want := range map[string]string{"": "", "active": "", "draining": "draining", "read_only": "read_only", "readonly": "read_only"} {
-		if got := haltReason(addons.HealthState{State: addons.StateAnswering, Lifecycle: in}); got != want {
-			t.Errorf("haltReason(%q) = %q, want %q", in, got, want)
+		if got := haltOf(addons.HealthState{State: addons.StateAnswering, Lifecycle: in}); got != want {
+			t.Errorf("haltWhy(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -385,7 +393,7 @@ func TestAVersionHoldHoldsTheRowAndSendsTheOneBehindIt(t *testing.T) {
 		h.dispatched = append(h.dispatched, req)
 		if req.CallID == "held" {
 			return addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported,
-				Why: addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update"}, HeldBy: []string{"user.update"}}
+				Why: addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update"}, Held: addons.VersionHold{Functions: []string{"user.update"}, Refused: true}}
 		}
 		return addons.ApplyResponse{Outcome: addons.OutcomeSucceeded}
 	}))
@@ -401,7 +409,7 @@ func TestAVersionHoldHoldsTheRowAndSendsTheOneBehindIt(t *testing.T) {
 		t.Fatalf("the held row waits with what held it and no attempt spent: released %v, held by %v, attempts %d",
 			h.released, h.heldBy, h.attempts)
 	}
-	if haltReason(addons.HealthState{State: addons.StateAnswering}) != "" {
+	if haltOf(addons.HealthState{State: addons.StateAnswering}) != "" {
 		t.Fatal("an answering active target halts nothing")
 	}
 }
@@ -428,8 +436,9 @@ func TestAnOutageDefersARowHeldByNothing(t *testing.T) {
 func TestWaitingCountsOnlyTheReportsHeldFunctions(t *testing.T) {
 	stubAddonDrain(t)
 	var asked []string
-	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, functions []string) (int, error) {
-		asked = functions
+	var askedAll bool
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, all bool, functions, _ []string) (int, error) {
+		askedAll, asked = all, functions
 		return 3, nil
 	}))
 	t.Cleanup(swap(&countByFunction, func(context.Context, string) (map[string]int, error) {
@@ -447,28 +456,27 @@ func TestWaitingCountsOnlyTheReportsHeldFunctions(t *testing.T) {
 		t.Fatalf("got %d %v (%v), want 3 %v", removals, byFunction, err, want)
 	}
 	// The removals are counted under the same functions (CountWaitingRemovals).
-	if !slices.Equal(asked, []string{"user.update", "pool.dataset.set_quota", "group.query"}) {
+	if askedAll || !slices.Equal(asked, []string{"user.update", "pool.dataset.set_quota", "group.query"}) {
 		t.Fatalf("removals counted under %v, want the report's held functions", asked)
 	}
-	// The whole-version gate's report names no function and holds every one: nil, all held rows.
-	if _, _, err := Waiting(context.Background(), "truenas", addons.VersionCheck{State: "changed"}); err != nil || asked != nil {
+	// The whole-version gate's report names no function and holds every one: all held rows.
+	if _, _, err := Waiting(context.Background(), "truenas", addons.VersionCheck{State: "changed"}); err != nil || !askedAll || asked != nil {
 		t.Fatalf("a report naming no function counts every held removal: asked %v (%v)", asked, err)
 	}
 	// A changed report that lists only unchanged functions holds none of them:
-	// no removal is counted under it, never every held one (the nil above).
-	asked = []string{"unset"}
-	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, functions []string) (int, error) {
-		asked = functions
-		if functions != nil && len(functions) == 0 {
+	// no removal is counted under it, never every held one (all above).
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, all bool, functions, _ []string) (int, error) {
+		askedAll, asked = all, functions
+		if !all && len(functions) == 0 {
 			return 0, nil // rows naming one of no functions: none
 		}
 		return 3, nil
 	}))
 	onlyUnchanged := addons.VersionCheck{State: "changed", Functions: []addons.VersionFunction{{Name: "user.query", Verdict: "unchanged"}}}
-	if removals, byFunction, err := Waiting(context.Background(), "truenas", onlyUnchanged); err != nil || removals != 0 || byFunction != nil || asked == nil || len(asked) != 0 {
+	if removals, byFunction, err := Waiting(context.Background(), "truenas", onlyUnchanged); err != nil || removals != 0 || byFunction != nil || askedAll || len(asked) != 0 {
 		t.Fatalf("a report listing only unchanged functions: %d %v, asked %v (%v); want 0, under no function", removals, byFunction, asked, err)
 	}
-	t.Cleanup(swap(&countRemovals, func(context.Context, string, []string) (int, error) {
+	t.Cleanup(swap(&countRemovals, func(context.Context, string, bool, []string, []string) (int, error) {
 		t.Fatal("a report holding nothing reads nothing")
 		return 0, nil
 	}))
@@ -476,5 +484,76 @@ func TestWaitingCountsOnlyTheReportsHeldFunctions(t *testing.T) {
 		if removals, byFunction, _ := Waiting(context.Background(), "truenas", addons.VersionCheck{State: state}); removals != 0 || byFunction != nil {
 			t.Fatalf("a %q report counts nothing: %d %v", state, removals, byFunction)
 		}
+	}
+}
+
+// A narrowed record leaves the report unchanged, and its account's removal
+// ended at the plan's blocked, so it is counted under the narrowed accounts
+// alone, under no held function (design-version-check §12.4).
+func TestWaitingCountsANarrowedAccountsRemoval(t *testing.T) {
+	stubAddonDrain(t)
+	var functions, narrowed []string
+	var all bool
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, a bool, f, n []string) (int, error) {
+		all, functions, narrowed = a, f, n
+		return 1, nil
+	}))
+	t.Cleanup(swap(&countByFunction, func(context.Context, string) (map[string]int, error) {
+		t.Fatal("an unchanged report counts no held change")
+		return nil, nil
+	}))
+	report := addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{
+		Name: "user.update", Verdict: "unchanged",
+		Observed: []addons.ObservedRecord{{Subject: "kane", Narrowed: true, SeenAt: "2026-12-28T08:35:12Z"}, {Subject: "edge", Narrowed: true, SeenAt: "2026-12-28T08:35:12Z"}},
+	}}}
+	removals, byFunction, err := Waiting(context.Background(), "truenas", report)
+	if err != nil || removals != 1 || byFunction != nil {
+		t.Fatalf("got %d %v (%v), want 1 and no function", removals, byFunction, err)
+	}
+	if all || len(functions) != 0 || !slices.Equal(narrowed, []string{"kane", "edge"}) {
+		t.Fatalf("counted under %v and %v, want no function and the narrowed accounts", functions, narrowed)
+	}
+}
+
+// A function the add-on stopped keeps its schema's verdict, unchanged, and
+// its report's state with it (design-version-check §12.2): the report halts
+// all the same (VersionCheck.Halts), so what it holds is waiting, counted
+// under the stopped function, beside a narrowed account's removal.
+func TestWaitingCountsAStoppedFunctionsHeldChanges(t *testing.T) {
+	stubAddonDrain(t)
+	var functions, narrowed []string
+	var all bool
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, a bool, f, n []string) (int, error) {
+		all, functions, narrowed = a, f, n
+		return 2, nil
+	}))
+	t.Cleanup(swap(&countByFunction, func(context.Context, string) (map[string]int, error) {
+		return map[string]int{"user.update": 4, "user.query": 1}, nil
+	}))
+	report := addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{
+		{Name: "user.update", Verdict: "unchanged", Observed: []addons.ObservedRecord{{Subject: "kane", SeenAt: "2026-12-28T08:35:12Z"}, {Subject: "edge", Narrowed: true, SeenAt: "2026-12-28T08:35:12Z"}}},
+		{Name: "user.query", Verdict: "unchanged"},
+	}}
+	removals, byFunction, err := Waiting(context.Background(), "truenas", report)
+	if err != nil || removals != 2 || !maps.Equal(byFunction, map[string]int{"user.update": 4}) {
+		t.Fatalf("got %d %v (%v), want 2 and user.update's 4", removals, byFunction, err)
+	}
+	if all || !slices.Equal(functions, []string{"user.update"}) || !slices.Equal(narrowed, []string{"edge"}) {
+		t.Fatalf("counted under %v and %v, want user.update and the narrowed account", functions, narrowed)
+	}
+}
+
+// A halt while checking carries the last miss's cause and wait, so Try again
+// and the one-row pass word it as the monitor saw it (HaltWhy).
+func TestACheckingHaltCarriesTheLastMissesCause(t *testing.T) {
+	st := addons.HealthState{State: addons.StateChecking, LastMiss: addons.StateAddonUnreachable, LastMissCause: addons.CauseTimeout, RetryAfter: 30}
+	want := addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseTimeout, RetryAfter: 30}
+	if got := haltWhy(st); got == nil || *got != want {
+		t.Fatalf("haltWhy = %+v, want %+v", got, want)
+	}
+	t.Cleanup(swap(&addonState, func(string) addons.HealthState { return st }))
+	res, err := SendAddonRow(context.Background(), "truenas", "o1")
+	if err != nil || !res.Halted || res.Unsent == nil || *res.Unsent != want {
+		t.Fatalf("SendAddonRow = %+v %v, want halted with %+v", res, err, want)
 	}
 }

@@ -6,10 +6,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"syndra/internal/db"
 )
 
 // Probe results, as observe sees them.
@@ -379,5 +382,153 @@ func TestAFailedReleaseIsRetriedAtTheNextProbe(t *testing.T) {
 	_ = ProbeAll(context.Background())
 	if calls != 2 {
 		t.Fatalf("released, the same report again releases nothing: %d calls", calls)
+	}
+}
+
+// A stopped function is told once per hold (design-version-check §12.2, 9j.4):
+// the monitor hands every observed record to the one emitter when an answered
+// report changed, and only then. The emitter's store (audit_logs) says which
+// records it has told already, so a restart's first probe hands them again.
+// A failed read and an unread report hand nothing: an unread report clears
+// nothing.
+func TestAStoppedFunctionIsHandedToTheEmitterOncePerChangedReport(t *testing.T) {
+	m, r, rec := monitor, releaseVersionHolds, recordFunctionHolds
+	monitor = newHealthMonitor()
+	releaseVersionHolds = func(context.Context, string) error { return nil }
+	var told [][]db.FunctionHold
+	var versions []string
+	recordFunctionHolds = func(_ context.Context, target, version string, holds []db.FunctionHold) error {
+		if target != "truenas" {
+			t.Errorf("recorded for %q", target)
+		}
+		told, versions = append(told, holds), append(versions, version)
+		return nil
+	}
+	t.Cleanup(func() { monitor, releaseVersionHolds, recordFunctionHolds = m, r, rec })
+	// One field, one fact: a stopped function's schema is unchanged; observed alone says stopped.
+	held := `{"state":"unchanged","version":"25.10.7","checked_at":"2026-12-28T09:00:00Z","functions":[{"name":"user.update","effect":"write","verdict":"unchanged",` +
+		`"observed":[{"subject":"undertaker","detail":"user.update: asked locked: true, read locked: false","narrowed":false,"seen_at":"2026-12-28T08:35:12Z"},` +
+		`{"subject":"kane","detail":"user.update: asked locked: true, read locked: false","narrowed":true,"seen_at":"2026-12-28T08:40:00Z"}]}]}`
+	var report, answer atomic.Value
+	report.Store(held)
+	answer.Store(true)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !answer.Load().(bool) {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"reachable":true,"product":"TrueNAS","lifecycle":"active","log_head":"h","credential_expiry":"none","version_check":` + report.Load().(string) + `}`))
+	}))
+	t.Cleanup(srv.Close)
+	signedAddon(t, srv.URL, "a-held-secret")
+
+	want := []db.FunctionHold{{Function: "user.update", Subject: "undertaker", SeenAt: "2026-12-28T08:35:12Z",
+		Detail: "user.update: asked locked: true, read locked: false"},
+		{Function: "user.update", Subject: "kane", SeenAt: "2026-12-28T08:40:00Z",
+			Detail: "user.update: asked locked: true, read locked: false", Narrowed: true}}
+	_ = ProbeAll(context.Background())
+	if len(told) != 1 || !reflect.DeepEqual(told[0], want) || versions[0] != "25.10.7" {
+		t.Fatalf("the first answered report hands its records: %+v %v", told, versions)
+	}
+	_ = ProbeAll(context.Background())
+	if len(told) != 1 {
+		t.Fatalf("the same report again hands nothing: %d", len(told))
+	}
+	answer.Store(false)
+	_ = ProbeAll(context.Background())
+	if len(told) != 1 {
+		t.Fatalf("a failed read hands nothing: %d", len(told))
+	}
+	answer.Store(true)
+	report.Store(`{"state":"unread","functions":[]}`)
+	_ = ProbeAll(context.Background())
+	if len(told) != 1 {
+		t.Fatalf("an unread report hands nothing, so it clears nothing: %d", len(told))
+	}
+	// Fail closed (fix round 1, P2-c): a state absent or unknown is no read either.
+	for _, r := range []string{`{"state":""}`, `{"functions":[]}`, `{"state":"later","functions":[]}`} {
+		report.Store(r)
+		_ = ProbeAll(context.Background())
+		if len(told) != 1 {
+			t.Fatalf("a report of no known state hands nothing, so it clears nothing (%s): %d", r, len(told))
+		}
+	}
+	report.Store(held)
+	monitor = newHealthMonitor() // a restart
+	_ = ProbeAll(context.Background())
+	if len(told) != 2 || !reflect.DeepEqual(told[1], want) {
+		t.Fatalf("a fresh monitor hands the records again, for the store to dedupe: %+v", told)
+	}
+	// A schema changed is no stop: the verdict and state never make a hold.
+	report.Store(`{"state":"changed","version":"25.10.7","functions":[{"name":"user.update","effect":"write","verdict":"changed"}]}`)
+	_ = ProbeAll(context.Background())
+	if len(told) != 3 || len(told[2]) != 0 {
+		t.Fatalf("a changed schema with no record hands none, which clears the hold: %+v", told)
+	}
+}
+
+// An emitter that fails is handed the records again at the next probe, as a
+// failed release is: nothing told is lost to one database error.
+func TestAFailedEmitIsRetriedAtTheNextProbe(t *testing.T) {
+	m, r, rec := monitor, releaseVersionHolds, recordFunctionHolds
+	monitor = newHealthMonitor()
+	releaseVersionHolds = func(context.Context, string) error { return nil }
+	calls, fail := 0, true
+	recordFunctionHolds = func(context.Context, string, string, []db.FunctionHold) error {
+		calls++
+		if fail {
+			return errors.New("the database is away")
+		}
+		return nil
+	}
+	t.Cleanup(func() { monitor, releaseVersionHolds, recordFunctionHolds = m, r, rec })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"reachable":true,"product":"TrueNAS","lifecycle":"active","log_head":"h","credential_expiry":"none","version_check":{"state":"unchanged","functions":[{"name":"user.update","effect":"write","verdict":"unchanged","observed":[{"subject":"kane","detail":"d","narrowed":true,"seen_at":"2026-12-28T08:35:12Z"}]}]}}`))
+	}))
+	t.Cleanup(srv.Close)
+	signedAddon(t, srv.URL, "an-emit-secret")
+
+	_ = ProbeAll(context.Background())
+	fail = false
+	_ = ProbeAll(context.Background())
+	_ = ProbeAll(context.Background())
+	if calls != 2 {
+		t.Fatalf("a failed emit is handed again once, then not: %d calls", calls)
+	}
+}
+
+// Home's item for a stopped function reads one fact (design-version-check
+// §12.2): any observed record. A record narrowed to one account leaves the
+// report unchanged, and still counts: someone who left may keep access.
+func TestAReportWithAnyRecordIsStopped(t *testing.T) {
+	narrowed := VersionCheck{State: VerdictUnchanged, Functions: []VersionFunction{{Name: "user.update", Verdict: VerdictUnchanged,
+		Observed: []ObservedRecord{{Subject: "kane", Narrowed: true, SeenAt: "2026-12-28T08:35:12Z"}}}}}
+	if !narrowed.Stopped() {
+		t.Fatal("a narrowed record alone is a stopped function")
+	}
+	schema := VersionCheck{State: CheckChanged, Functions: []VersionFunction{{Name: "user.update", Verdict: "changed"}}}
+	if schema.Stopped() {
+		t.Fatal("a schema change with no record is not one: it has no Try again")
+	}
+}
+
+// A record with no subject or no seen_at breaks the contract: never a real
+// stop. It is dropped once, where health is decoded, so every reader agrees:
+// the emitter, Stopped, Halts and the narrowed subjects.
+func TestARecordWithNoSubjectOrSeenAtIsNoStop(t *testing.T) {
+	bad := []ObservedRecord{{Subject: "", SeenAt: "2026-12-28T08:35:12Z"}, {Subject: "undertaker", SeenAt: ""}}
+	only := healthWire{VersionCheck: VersionCheck{State: CheckUnchanged, Functions: []VersionFunction{
+		{Name: "user.update", Verdict: VerdictUnchanged, Observed: bad},
+	}}}.view("truenas", 200, Clock{}).VersionCheck
+	if only.Stopped() || only.Halts() {
+		t.Fatalf("malformed records alone stop nothing: %+v", only)
+	}
+	report := healthWire{VersionCheck: VersionCheck{Functions: []VersionFunction{{Name: "user.update", Observed: append(bad,
+		ObservedRecord{Subject: "kane", SeenAt: "2026-12-28T08:40:00Z"})}}}}.view("truenas", 200, Clock{}).VersionCheck
+	want := []db.FunctionHold{{Function: "user.update", Subject: "kane", SeenAt: "2026-12-28T08:40:00Z"}}
+	if got := report.records(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("records: %+v", got)
 	}
 }

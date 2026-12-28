@@ -400,7 +400,7 @@ describe("a role's home folder", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Gives a home folder" }));
     // A size is the first choice, and nothing previews until it has one.
     expect(preview().hasAttribute("disabled")).toBe(true);
-    fireEvent.change(screen.getByLabelText("Limit in GB"), { target: { value: "20" } });
+    fireEvent.change(screen.getByLabelText("Limit in GiB"), { target: { value: "20" } });
     fireEvent.click(preview());
 
     await waitFor(() => expect(state.rehearsals.length).toBe(3));
