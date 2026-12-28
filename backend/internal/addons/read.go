@@ -914,23 +914,6 @@ type VersionFunction struct {
 	Observed []ObservedRecord `json:"observed,omitempty"`
 }
 
-// Stopped says the add-on stopped a function, or a function for one account,
-// after it misbehaved in use (design-version-check §12.2): any observed
-// record. The one test of the fact; a narrowed record alone leaves State
-// unchanged, so State never says it.
-func (c VersionCheck) Stopped() bool { return len(c.holds()) > 0 }
-
-// holds is every observed record of the report, as the emitter keys them.
-func (c VersionCheck) holds() []db.FunctionHold {
-	var out []db.FunctionHold
-	for _, f := range c.Functions {
-		for _, r := range f.Observed {
-			out = append(out, db.FunctionHold{Function: f.Name, Subject: r.Subject, SeenAt: r.SeenAt, Detail: r.Detail, Narrowed: r.Narrowed})
-		}
-	}
-	return out
-}
-
 // ObservedRecord is one such record, carried to the page field for field.
 // SeenAt stays the add-on's exact string: Try again sends it back as its
 // If-Match, compared as written, never re-marshalled.
@@ -975,6 +958,23 @@ func (w healthWire) view(target string, status int, c Clock) TargetHealth {
 		UnauditedShares: w.UnauditedShares, SharesReadable: w.SharesReadable,
 		Outcome: OutcomeSucceeded, Status: status,
 	}
+}
+
+// Stopped says the add-on stopped a function, or a function for one account,
+// after it misbehaved in use (design-version-check §12.2): any observed
+// record. The one test of the fact; a narrowed record alone leaves State
+// unchanged, so State never says it.
+func (c VersionCheck) Stopped() bool { return len(c.holds()) > 0 }
+
+// holds is every observed record of the report, as the emitter keys them.
+func (c VersionCheck) holds() []db.FunctionHold {
+	var out []db.FunctionHold
+	for _, f := range c.Functions {
+		for _, r := range f.Observed {
+			out = append(out, db.FunctionHold{Function: f.Name, Subject: r.Subject, SeenAt: r.SeenAt, Detail: r.Detail, Narrowed: r.Narrowed})
+		}
+	}
+	return out
 }
 
 // ErrLifecycleRefused is the add-on answering a lifecycle change with no: it
