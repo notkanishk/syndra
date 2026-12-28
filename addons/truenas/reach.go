@@ -585,10 +585,9 @@ func (s *server) memberPlaces(ctx context.Context, fresh bool, groupIDs []apiID,
 		}
 	}
 	places := placesFor(read.places, who, nil)
-	if sh, inside, ok := shareAt(read.shares, home); ok && inside != "" {
-		dataset, _, _, _ := homeAt(read.shares, read.mounts, home)
-		places = append(places, Place{Share: sh.Name, Folder: inside, Path: home,
-			Access: accessChange, Dataset: dataset, Home: true})
+	if at := homeAt(homeMap{read.shares, read.mounts}, home); at.inShare {
+		places = append(places, Place{Share: at.share.Name, Folder: at.inside, Path: home,
+			Access: accessChange, Dataset: at.dataset, Home: true})
 		sortPlaces(places)
 	}
 	for i, p := range places {

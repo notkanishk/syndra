@@ -468,10 +468,9 @@ func (s *server) collectUsage(ctx context.Context, now time.Time, snap Snapshot,
 	// says not counted, and nobody else's does.
 	lockedHomeOf := map[string][]string{}
 	for _, sub := range snap.Subjects {
-		sh, inside, ok := shareAt(shares, sub.Home)
-		if _, _, _, locked := homeAt(shares, mounts, sub.Home); ok && inside != "" && locked {
+		if at := homeAt(homeMap{shares, mounts}, sub.Home); at.inShare && at.locked {
 			if subject, bound := bound[sub.UID]; bound {
-				lockedHomeOf[sh.Name] = append(lockedHomeOf[sh.Name], subject)
+				lockedHomeOf[at.share.Name] = append(lockedHomeOf[at.share.Name], subject)
 			}
 		}
 	}
@@ -548,14 +547,14 @@ func (s *server) collectUsage(ctx context.Context, now time.Time, snap Snapshot,
 	var lockedHomes []string
 	var homeGaps []StatGap
 	for _, sub := range snap.Subjects {
-		sh, inside, ok := shareAt(shares, sub.Home)
-		if !ok || inside == "" {
+		at := homeAt(homeMap{shares, mounts}, sub.Home)
+		if !at.inShare {
 			continue
 		}
-		dataset, _, _, locked := homeAt(shares, mounts, sub.Home)
-		if locked { // never read, never a 0
-			where := sh.Name
-			if dir := path.Dir(inside); dir != "." {
+		dataset := at.dataset
+		if at.locked { // never read, never a 0
+			where := at.share.Name
+			if dir := path.Dir(at.inside); dir != "." {
 				where += " › " + dir
 			}
 			lockedHomes = append(lockedHomes, "a home folder in "+where+" (locked)")
