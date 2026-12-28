@@ -115,13 +115,13 @@ func whySentence(system, product string, why addons.Why, member bool) string {
 		case addons.CauseWrongHost:
 			s = "Something answered at " + system + "'s add-on address, but it isn't the add-on registered here. Check the address and the shared secret, then restart the add-on."
 		case addons.CauseTimeout:
-			s = system + "'s add-on started answering and stopped. Syndra keeps trying. If it lasts, read the add-on's log."
+			s = system + "'s add-on started answering and stopped. Syndra keeps trying to reach it. If it lasts, read the add-on's log."
 		case addons.CauseFault:
 			s = system + "'s add-on answered with an error it didn't explain. Read the add-on's log."
 		case addons.CauseNoKey:
 			s = "Syndra can't load " + system + "'s shared secret. Check Syndra's secret file."
 		default:
-			s = "Syndra can't reach " + system + "'s add-on. Check that its container is running. Syndra keeps trying."
+			s = "Syndra can't reach " + system + "'s add-on. Check that its container is running. Syndra keeps trying to reach it."
 		}
 		if why.RetryAfter > 0 {
 			s += " Syndra tries again in " + strconv.Itoa(why.RetryAfter) + " s."

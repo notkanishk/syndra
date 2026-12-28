@@ -16,6 +16,7 @@ import { groupPlan, resultOutcome } from "@/lib/plan-groups";
 import { describeDrain } from "@/lib/drain-outcome";
 import {
   DRAIN_UNKNOWN_NEXT,
+  drainUnknownNext,
   nextStepOf,
   revokeQueued,
   sendsItselfWord,
@@ -193,10 +194,24 @@ describe("N3: no promise either way before the drain switch is read", () => {
     expect(describeDrain({ applied: 0, failed: 0, requeued: 2, errored: 0 } as never, targetLabel, null).detail).not.toMatch(promise);
   });
 
+  it("the word names the connected system a change has not reached", () => {
+    expect(sendsItselfWord({ kind: "queued", message: "", next: drainUnknownNext("TrueNAS") })).toBe("Not in TrueNAS yet");
+    expect(sendsItselfWord({ kind: "queued", message: "", next: "Nothing for you to do." })).toBe("On its way");
+  });
+
   it("a bulk revoke before the switch is read is neither on its way nor waiting for Send", () => {
     const p = plan("remove_role", [row({ effect: "queued", wait_reason: "halted:zitadel_offline" })]);
     expect(splitQueued(p, null)).toMatchObject({ waiting: 0, going: 0, unsure: 1 });
     expect(queuedStep(p, null)).toEqual({ sendsItself: true, next: DRAIN_UNKNOWN_NEXT });
+  });
+
+  it("names the connected system a change is for, never Zitadel", () => {
+    const next = "Open Pending changes to see what has not reached TrueNAS yet.";
+    const p = { ...plan("delete_mapping" as BulkPlan["op"], [row({ effect: "queued", wait_reason: "halted:retrying", delivery: "straight_away" })]), applied: true };
+    expect(queuedStep(p, null, "TrueNAS").next).toBe(next);
+    expect(resultOutcome(p, ["person", "people"], null, "TrueNAS")?.outcome.next).toBe(next);
+    const sent = { applied: 0, failed: 0, requeued: 1, errored: 0, passes: [{ target: "truenas", requeued: 1 }] } as never;
+    expect(describeDrain(sent, () => "TrueNAS", null).next).toBe(next);
   });
 
   it("Home's retry card names no rule it hasn't read", () => {

@@ -39,7 +39,7 @@ vi.mock("@/components/targets/MergeFindings", () => ({ MergeFindings: () => null
 
 afterEach(() => vi.unstubAllGlobals());
 
-const ADDON_DOWN = "Syndra can't reach TrueNAS's add-on. Check that its container is running. Syndra keeps trying.";
+const ADDON_DOWN = "Syndra can't reach TrueNAS's add-on. Check that its container is running. Syndra keeps trying to reach it.";
 const notRead = (reason = "addon_unreachable", message = ADDON_DOWN, wait = 30) =>
   new Response(JSON.stringify({ error: "TARGET_NOT_READ", message, details: { reason, cause: "no_answer" } }), {
     status: 503,

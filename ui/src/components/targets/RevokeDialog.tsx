@@ -2,7 +2,7 @@
 
 import { useSystemNames } from "@/lib/queries/useFieldSchema";
 
-import { describeFailure, DRAIN_UNKNOWN_NEXT, NOTHING_TO_DO, SEND_IT, sentence, UNCONFIRMED, UNCONFIRMED_NEXT, UPDATE_THEN_SEND } from "@/lib/outcome";
+import { describeFailure, drainUnknownNext, NOTHING_TO_DO, SEND_IT, sentence, UNCONFIRMED, UNCONFIRMED_NEXT, UPDATE_THEN_SEND } from "@/lib/outcome";
 import { useState } from "react";
 
 import { ConfirmByTyping, useTypedConfirmation } from "@/components/ui/Acknowledge";
@@ -55,9 +55,9 @@ function rotationNext(rotation: RevocationResult["rotation"]): string {
 }
 
 /** The step once the credential is replaced: the revocation itself may still wait for the reader. */
-function appliedNext(changed: boolean, auto: boolean | null): string {
+function appliedNext(changed: boolean, auto: boolean | null, name: string): string {
   // Not known yet whether the background drain is on: no promise.
-  if (auto === null) return changed ? UPDATE : DRAIN_UNKNOWN_NEXT;
+  if (auto === null) return changed ? UPDATE : drainUnknownNext(name);
   if (changed) return auto ? "Update the add-on; Syndra then applies it by itself." : UPDATE_THEN_SEND;
   return auto ? NOTHING_TO_DO : SEND_IT;
 }
@@ -115,7 +115,7 @@ export function RevokeDialog({
               kind: "queued",
               sendsItself: auto !== false,
               message: result.detail,
-              next: result.rotated ? appliedNext(changed, auto) : rotationNext(result.rotation),
+              next: result.rotated ? appliedNext(changed, auto, name) : rotationNext(result.rotation),
             }}
           />
         </div>
