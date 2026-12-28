@@ -1,9 +1,12 @@
 package repoguard
 
 import (
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -36,14 +39,12 @@ func TestEveryGoBuildUsesTheModulesGo(t *testing.T) {
 	}
 	want := goOf("backend/go.mod")
 	if !regexp.MustCompile(`^\d+\.\d+\.\d+$`).MatchString(want) {
-		t.Fatalf("backend/go.mod says go %s; name the exact release, as 1.27.4", want)
+		t.Fatalf("backend/go.mod says go %s; name the exact release, major.minor.patch", want)
 	}
 
-	// A vendored copy's go.mod (third_party/, kept verbatim) is a dependency's
-	// minimum, not a build: it compiles under its importer's go directive.
-	mods := repoFiles(t, func(name string) bool {
-		return filepath.Base(name) == "go.mod" && !strings.Contains(filepath.ToSlash(name), "/third_party/")
-	})
+	all := repoFiles(t, func(name string) bool { return filepath.Base(name) == "go.mod" })
+	skip := vendoredModules(all, read)
+	mods := slices.DeleteFunc(all, func(mod string) bool { return skip[mod] })
 	if len(mods) < 2 {
 		t.Fatalf("found only %v", mods)
 	}
@@ -89,6 +90,37 @@ func TestEveryGoBuildUsesTheModulesGo(t *testing.T) {
 
 	if !regexp.MustCompile(`(?m)^golang ` + regexp.QuoteMeta(want) + `$`).MatchString(read(".tool-versions")) {
 		t.Errorf(".tool-versions does not name golang %s", want)
+	}
+}
+
+// vendoredModules are the go.mod files among mods that another one replaces a
+// module with, from its own third_party/: a copy kept verbatim, whose go line
+// is a dependency's minimum, not a build (it compiles under its importer's).
+func vendoredModules(mods []string, read func(string) string) map[string]bool {
+	replace := regexp.MustCompile(`(?m)^(?:replace)?[ \t]*[^ \t\n/(][^ \t\n]*(?:[ \t]+v\S+)?[ \t]+=>[ \t]+(\./third_party/\S+)`)
+	out := map[string]bool{}
+	for _, mod := range mods {
+		for _, m := range replace.FindAllStringSubmatch(read(mod), -1) {
+			out[path.Join(path.Dir(mod), m[1], "go.mod")] = true
+		}
+	}
+	return out
+}
+
+func TestOnlyAReplacedThirdPartyModuleIsExemptFromTheGoRule(t *testing.T) {
+	files := map[string]string{
+		"a/go.mod": "replace example.com/x => ./third_party/x\n" +
+			"// replace example.com/old => ./third_party/old\n" +
+			"replace (\n\texample.com/y v1.0.0 => ./third_party/y\n)\n",
+		"a/third_party/x/go.mod":     "",
+		"a/third_party/y/go.mod":     "",
+		"a/third_party/old/go.mod":   "",
+		"a/third_party/stray/go.mod": "",
+	}
+	got := vendoredModules(slices.Collect(maps.Keys(files)), func(mod string) string { return files[mod] })
+	want := map[string]bool{"a/third_party/x/go.mod": true, "a/third_party/y/go.mod": true}
+	if !maps.Equal(got, want) {
+		t.Errorf("exempt %v, want %v", got, want)
 	}
 }
 

@@ -4,9 +4,10 @@ A copy of github.com/truenas/api_client_golang at upstream commit
 `508624041bb3` (pseudo-version `v0.0.0-20260827000124-508624041bb3`, the
 version the add-on pinned, copied 28 Dec 2026; the earlier copy of
 `fc6edc0b6ebe` differed from it only in `README.md`), used through a
-`replace` in `addons/truenas/go.mod`. Licensed LGPL-3.0 (`LICENSE`, unchanged). Only
-`truenas_api/` and the module files are kept; upstream's `examples/` and its
-root `truenas_go.go` command are not built by the add-on and are left out.
+`replace` in `addons/truenas/go.mod`. Licensed LGPL-3.0 (`LICENSE`,
+unchanged). Kept: `truenas_api/`, `go.mod`, `go.sum`, `LICENSE` and
+`README.md`. Upstream's `examples/` and its root `truenas_go.go` command are
+not built by the add-on and are left out.
 
 Three changes, all in `truenas_api/truenas_api.go`, plus a one-line notice at
 its top pointing here; nothing else differs:
