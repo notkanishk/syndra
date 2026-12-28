@@ -1,5 +1,8 @@
-import { sortByName } from "@/lib/sort";
+import { OPERATOR, whyLine } from "@/components/results/copy";
+import { personOr } from "@/lib/names";
 import { NOTHING_TO_DO, UPDATE_THEN_SEND, UPDATE_THEN_WAITED, type AutoRetry } from "@/lib/outcome";
+import type { Why } from "@/lib/queries/read";
+import { sortByName } from "@/lib/sort";
 
 /**
  * Every sentence a version hold says on the system page (addon-contract slice 9h, design-version-check
@@ -116,3 +119,148 @@ export const heldBecause = (labels: string[]) => `Held because of it: ${sortByNa
 export const waitOnIt = (n: number) => (n === 1 ? "1 change waits on it." : `${n} changes wait on it.`);
 export const caption = (product: string) => `The add-on compares these with the ${product} it was built for, every time it connects.`;
 export const checkedAt = (when: string) => `Checked ${when}.`;
+
+/**
+ * Slice 9j: a function the add-on stopped after it misbehaved in use (design-version-check §12; copy guide
+ * §19, "When a function stopped after it misbehaved"). People read "stopped", never "held". Syndra's own
+ * sentences name no function: its name is only in the add-on's reason, shown as written. `name` is a
+ * person's display name; with none, the one phrase for a person Syndra can't name, never an id.
+ */
+export const TRY_AGAIN = "Try again";
+export const NOT_NOW = "Not now";
+export const SEND_ONE = "Send one change";
+export const SENDING = "Sending";
+export const STOPPED = "Stopped";
+
+/** One stored record, as the words need it. */
+export interface StoppedRecord {
+  name?: string;
+  narrowed: boolean;
+}
+
+/** The notice: the function's own record leads; else one account, else a count. */
+export function stoppedNotice({ records, product, system, people }: { records: StoppedRecord[]; product: string; system: string; people?: number }) {
+  const own = records.find((r) => !r.narrowed);
+  const press = records.length > 1 ? "then press its Try again." : "then press Try again.";
+  if (own && people && people > 0)
+    return {
+      tone: "danger" as const,
+      title: peopleSentence(people, system),
+      body: `${product} accepted a change twice and didn't make it. Syndra has stopped using that function so it can't repeat this, and their revocations wait unsent. They are listed under Unfinished revocations.`,
+      next: `Check ${personOr(own.name)}'s account in ${product}, ${press}`,
+    };
+  if (own)
+    return {
+      tone: "warn" as const,
+      title: `${product} accepted a change twice and didn't make it.`,
+      body: "Syndra has stopped using that function, so it can't repeat this. Changes that need it wait unsent.",
+      next: `Check ${personOr(own.name)}'s account in ${product}, ${press}`,
+    };
+  if (records.length === 1) {
+    const who = personOr(records[0].name);
+    return {
+      tone: "warn" as const,
+      title: `${product} isn't making a change for ${who}.`,
+      body: `It accepted the change twice and didn't make it. Syndra has stopped sending that change for ${who} only. Everyone else's changes go out.`,
+      next: `Check that account in ${product}, ${press}`,
+    };
+  }
+  return {
+    tone: "warn" as const,
+    title: `${product} isn't making a change for ${records.length} accounts.`,
+    body: "It accepted each change twice and didn't make it. Syndra has stopped sending those changes for these accounts only. Everyone else's changes go out.",
+    next: `Check each account in ${product}, ${press}`,
+  };
+}
+
+/** The functions dialog's lede for what is stopped: the notice's title again (an open dialog covers it), then its step. */
+export function stoppedLede(facts: { records: StoppedRecord[]; product: string; system: string; people?: number }) {
+  const w = stoppedNotice({ ...facts, people: undefined });
+  const lead = facts.people && facts.people > 0 && facts.records.some((r) => !r.narrowed);
+  return `${lead ? `${peopleSentence(facts.people!, facts.system)} ` : ""}${w.title} ${w.next}`;
+}
+
+/** The question that opens under Try again. */
+export const askOf = (narrowed: boolean, name?: string) =>
+  narrowed
+    ? `Send ${personOr(name)}'s change to see if it takes now? Syndra sends that one change and nothing else.`
+    : "Send one change to see if it works now? Syndra sends one waiting change and nothing else.";
+
+/** The route's endings (design-version-check §12.5's table). */
+export type Ending = "took" | "other" | "same" | "untested" | "already" | "unsent" | "no_row" | "unproved";
+export interface RetryWords {
+  word: string;
+  text: string;
+  step: string;
+}
+
+/** The first sentence of a why's line, without its own step: what happened, not what to do about it. */
+const whyFirst = (why: Why | undefined, system: string, product: string) =>
+  why ? whyLine(why, system, OPERATOR, product).split(/(?<=\.) /)[0].replace(/\.$/, "") : `${system} didn't answer`;
+
+/**
+ * What Try again found: a word, a sentence and a step, picked by the route's `ending` alone. `name` is
+ * the account the route's `subject` names; `narrowed` is the pressed record's.
+ */
+export function tryAgainSaid({ ending, narrowed, name, product, system, why, versionChanged }: {
+  ending: Ending;
+  narrowed: boolean;
+  name?: string;
+  product: string;
+  system: string;
+  why?: Why;
+  versionChanged?: boolean;
+}): RetryWords {
+  const who = personOr(name);
+  const NOT_SENT = "Nothing was sent";
+  switch (ending) {
+    case "took":
+      return narrowed
+        ? { word: "Works again", text: `${product} made ${who}'s change this time. Syndra sends their changes as usual again.`, step: NOTHING_TO_DO }
+        : { word: "Works again", text: `${product} made the change this time. Syndra uses that function again and is sending what waited.`, step: NOTHING_TO_DO };
+    case "other":
+      return {
+        word: "It took for another account",
+        text: `Syndra is sending what waited. ${personOr(name, true)}'s account is the one that still doesn't take the change.`,
+        step: `Check that account in ${product}, then press Try again.`,
+      };
+    case "same":
+      return { word: "Still the same", text: `${product} accepted ${who}'s change twice and didn't make it. Nothing else was sent.`, step: `Check ${product}, or update the add-on.` };
+    case "already":
+      if (narrowed)
+        return {
+          word: "Nothing was tested",
+          text: `${personOr(name, true)} is already as Syndra wants it, so nothing was sent and their changes stay stopped.`,
+          step: "When their access next changes, that change stops here. Press Try again then and it is sent.",
+        };
+    // A function's own record: the trial changed nothing, so it tested nothing, as untested.
+    // falls through
+    case "untested":
+      return { word: "Nothing was tested", text: "The change Syndra sent didn't touch what failed, so nothing was proved.", step: "Press Try again to send the next one." };
+    case "unsent":
+      // Owner-pending (9j.5, 28 Dec 2026): the drain row's words.
+      if (why?.reason === "drain_in_progress")
+        return { word: NOT_SENT, text: "Another send was running, so nothing was tested.", step: "Press Try again in a moment." };
+      return { word: NOT_SENT, text: `${whyFirst(why, system, product)}, so nothing was tested.`, step: `Press Try again when ${system} answers.` };
+    case "no_row":
+      return { word: NOT_SENT, text: `${whyFirst(why, system, product)}. Nothing was tested.`, step: `Press Try again once ${system} answers.` };
+    case "unproved":
+      // Owner-pending (9j.5, 28 Dec 2026): the version-changed row's words.
+      if (versionChanged)
+        return { word: "Not confirmed", text: `Syndra couldn't confirm the change took, and ${product} changed version meanwhile.`, step: "Read again to see where things stand." };
+      return narrowed
+        ? { word: "Not confirmed", text: `Syndra sent ${who}'s change and couldn't confirm it took, so nothing was proved and their changes stay stopped.`, step: "Press Try again." }
+        : { word: "Not confirmed", text: "Syndra sent one change and couldn't confirm it took, so nothing was proved and that function is still stopped.", step: "Press Try again." };
+  }
+}
+
+/** The list: one record under its function. `when` is the record's `seen_at`, as the dialog's note says a time. */
+export const recordLine = ({ name, narrowed, when }: StoppedRecord & { when: string }) =>
+  narrowed ? `Not for ${personOr(name)}, since ${when}` : `${personOr(name, true)}'s account, ${when}`;
+export const stoppedBecause = (labels: string[]) => `Stopped because of it: ${sortByName(labels, (l) => l, (l) => l).join("; ")}.`;
+
+/** The functions row's seat when something is stopped: functions off of the total, else accounts. */
+export function seatOf({ stopped, changed, total, accounts }: { stopped: number; changed: number; total: number; accounts: number }) {
+  if (stopped > 0) return `${stopped + changed} of ${total} ${changed > 0 ? "off" : "stopped"}`;
+  return accounts === 1 ? "Not for 1 account" : `Not for ${accounts} accounts`;
+}

@@ -68,6 +68,7 @@ export function Notice({
   live = false,
   blocking = false,
   action,
+  after,
   reference,
   className = "",
   open,
@@ -81,6 +82,8 @@ export function Notice({
   live?: boolean;
   blocking?: boolean;
   action?: { label: string; onClick: () => void };
+  /** What the step acts on, under it: a list of items each with its own control (9j's records). */
+  after?: ReactNode;
   /** A request id, shown copyable so it can be quoted. */
   reference?: string;
   className?: string;
@@ -118,6 +121,7 @@ export function Notice({
         <p data-notice-next className="measure text-body font-semibold text-ink [text-wrap:pretty]">
           {nothingToDo !== undefined ? `${NOTHING_TO_DO} ${nothingToDo}` : next}
         </p>
+        {after}
         {(action || reference) && (
           <div className="mt-1.5 flex flex-wrap items-center gap-3">
             {action && (

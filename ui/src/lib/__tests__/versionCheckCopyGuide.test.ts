@@ -13,7 +13,7 @@ import { describeDrain } from "@/lib/drain-outcome";
  * outcome. If one moves the other fails.
  */
 const guide = readFileSync(resolve(__dirname, "../../../../openspec/changes/plain-language-copy/design.md"), "utf8");
-const block = guide.slice(guide.indexOf("### When a system changed under its add-on"));
+const block = guide.slice(guide.indexOf("### When a system changed under its add-on"), guide.indexOf("### When a function stopped after it misbehaved"));
 const rows = block
   .split("\n")
   .filter((line) => line.startsWith("| ") && !line.startsWith("| Where"))
@@ -142,3 +142,117 @@ describe("section 19's block for a system that changed under its add-on", () => 
     for (const s of said) expect(s).not.toMatch(/[—!]|refused/i);
   });
 });
+
+/**
+ * Slice 9j: the copy guide's section 19 block for a function stopped after it misbehaved, and what the
+ * system page says for it: the notice, the question, its buttons and every after-Try-again line.
+ */
+const block9j = guide.slice(guide.indexOf("### When a function stopped after it misbehaved"));
+const rows9j = block9j
+  .slice(0, block9j.indexOf("\n## ") > 0 ? block9j.indexOf("\n## ") : undefined)
+  .split("\n")
+  .filter((line) => line.startsWith("| ") && !line.startsWith("| Where"))
+  .map((line) => line.split("|").slice(1, -1).map((cell) => cell.trim()) as [string, string]);
+/** A 9j row filled, with any "(Owner-pending …)" note dropped. */
+const says9j = (where: string, nth = 0) => {
+  const cell = rows9j.filter(([w]) => w === where)[nth]?.[1];
+  if (cell === undefined) throw new Error(`the guide has no row "${where}"`);
+  return fill(cell.replace(/ \(Owner-pending[^)]*\)$/, "")).replaceAll("{account}", "Rhea Ripley");
+};
+const line = (w: copy.RetryWords) => `**${w.word}** · ${w.text} · ${w.step}`;
+const at = { product: "TrueNAS", system: "Ringside NAS", name: "Rhea Ripley" } as const;
+
+describe("section 19's block for a function stopped after it misbehaved", () => {
+  it("is in the guide", () => expect(rows9j.length).toBeGreaterThan(30));
+
+  it("words the notice for the function, one account and several", () => {
+    const own = copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: false }], ...at });
+    expect(own.title).toBe(says9j("The notice, a function stopped: title"));
+    expect(own.body).toBe(says9j("The same: body"));
+    expect(own.next).toBe(says9j("The same: next"));
+    const people = copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: false }], ...at, people: 3 });
+    expect(people.tone).toBe("danger");
+    expect(people.title).toBe(says9j("The notice, a function stopped and revocations waiting: title (9h's line, unchanged)"));
+    expect(people.body).toBe(says9j("The same: body", 1));
+    const one = copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: true }], ...at });
+    expect(one.title).toBe(says9j("The notice, one account only: title"));
+    expect(one.body).toBe(says9j("The same: body", 2));
+    expect(one.next).toBe(says9j("The same: next", 1));
+    const two = copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: true }, { name: "Bianca Belair", narrowed: true }], ...at });
+    expect(two.title).toBe(says9j("The notice, several accounts: title").replace("5 accounts", "2 accounts"));
+    expect(two.body).toBe(says9j("The same: body", 3));
+    expect(two.next).toBe(says9j("The same: next", 2));
+  });
+
+  it("words the control, the question and its buttons", () => {
+    expect(`**${copy.TRY_AGAIN}**`).toBe(says9j("Each record's control"));
+    expect(copy.askOf(false)).toBe(says9j("The question, a function stopped"));
+    expect(copy.askOf(true, "Rhea Ripley")).toBe(says9j("The question, one account"));
+    expect(`${copy.NOT_NOW} · **${copy.SEND_ONE}** · ${copy.SENDING}`).toBe(says9j("Its two buttons; the second while it runs"));
+  });
+
+  it("words every ending the route answers", () => {
+    const said = (ending: copy.Ending, narrowed = false, more: Partial<Parameters<typeof copy.tryAgainSaid>[0]> = {}) =>
+      line(copy.tryAgainSaid({ ending, narrowed, ...at, ...more }));
+    expect(said("took")).toBe(says9j("After Try again, it took: word, sentence, step"));
+    expect(said("took", true)).toBe(says9j("The same, an account's own"));
+    expect(said("other")).toBe(says9j("After Try again, it took for another account"));
+    expect(said("same")).toBe(says9j("After Try again, it didn't"));
+    expect(said("untested")).toBe(says9j("After Try again, nothing was tested (`untested`; and `already` on a function's own record)"));
+    expect(said("already")).toBe(says9j("After Try again, nothing was tested (`untested`; and `already` on a function's own record)"));
+    expect(said("already", true)).toBe(says9j("The same, an account already as Syndra wants it (`already` on a narrowed record: the trial answered `no_change`, so nothing was sent)"));
+    expect(said("unsent", false, { why: { reason: "drain_in_progress" } })).toBe(says9j("After Try again, another send was running (`unsent`, `why` `drain_in_progress`)"));
+    const busy = copy.tryAgainSaid({ ending: "unsent", narrowed: false, ...at, why: { reason: "busy", retryAfter: 3 } });
+    expect(busy.text).toBe("TrueNAS is busy right now, so nothing was tested.");
+    expect(`**${busy.word}** · {why}, so nothing was tested. · ${busy.step}`).toBe(
+      says9j("After Try again, nothing was sent (busy, unreachable, changed under the read, the read before failed)").replace("§19's sentence for why, then: so", "{why}, so"),
+    );
+    const none = copy.tryAgainSaid({ ending: "no_row", narrowed: false, ...at, why: { reason: "addon_unreachable", cause: "no_answer" } });
+    expect(none.text).toBe("Syndra can't reach Ringside NAS's add-on. Nothing was tested.");
+    expect(`**${none.word}** · {why}. Nothing was tested. · ${none.step}`).toBe(
+      says9j("After Try again, no change could be made (no accepted manifest)").replace("§19's sentence for why, then: Nothing", "{why}. Nothing"),
+    );
+    expect(said("unproved")).toBe(says9j("After Try again, any other ending (refused, a stale plan, in doubt, not confirmed)"));
+    expect(said("unproved", true)).toBe(says9j("The same, an account's own", 1));
+    expect(said("unproved", false, { versionChanged: true })).toBe(says9j("After Try again, TrueNAS changed version (`unproved` with `version_changed`; either record)"));
+  });
+
+  it("ends every after-Try-again line on its next step", () => {
+    const endings: copy.Ending[] = ["took", "other", "same", "untested", "already", "unsent", "no_row", "unproved"];
+    const steps = rows9j.filter(([w]) => w.startsWith("After Try again") || w.startsWith("The same, an account")).map(([, c]) => c.replace(/ \(Owner-pending[^)]*\)$/, "").split(" · ").at(-1)!);
+    for (const ending of endings)
+      for (const narrowed of [false, true]) {
+        const w = copy.tryAgainSaid({ ending, narrowed, ...at, why: { reason: "busy" } });
+        expect(w.step, `${ending}${narrowed ? ", narrowed" : ""}`).toMatch(/^(Nothing for you to do\.|.*(Press|Check|Read again).*\.)$/);
+        expect(steps.map(fill).map((s) => s.replaceAll("{account}", "Rhea Ripley"))).toContain(w.step);
+      }
+  });
+
+  it("words the list's records and the row's seat", () => {
+    expect(`${copy.STOPPED} · ${copy.recordLine({ name: "{account}", narrowed: false, when: "{when}" })}, then the add-on's reason as written, in mono`).toBe(
+      cellOf9j("The list, a stopped function: verdict, then each record"),
+    );
+    expect(`${copy.VERDICT.unchanged} · ${copy.recordLine({ name: "{account}", narrowed: true, when: "{when}" })}, then the add-on's reason as written, in mono`).toBe(
+      cellOf9j("The list, a function stopped for an account only"),
+    );
+    expect(cellOf9j("The list, a stopped function that holds work (the board's \"Held because of it\", in this section's word)")).toBe(
+      copy.stoppedBecause(["{the operations' labels as What it can do says them, A to Z}"]),
+    );
+    expect(`${copy.seatOf({ stopped: 2, changed: 0, total: 12, accounts: 0 })} · with a changed function too: ${copy.seatOf({ stopped: 1, changed: 1, total: 12, accounts: 0 })} · accounts only: ${copy.seatOf({ stopped: 0, changed: 0, total: 12, accounts: 5 })} (one: ${copy.seatOf({ stopped: 0, changed: 0, total: 12, accounts: 1 })})`).toBe(
+      fill(cellOf9j("The functions row: seat")).replace("{n}", "5"),
+    );
+  });
+
+  it("is said in plain words (no em dash, no exclamation, never held or on hold)", () => {
+    const all = (["took", "other", "same", "untested", "already", "unsent", "no_row", "unproved"] as copy.Ending[]).flatMap((ending) =>
+      [false, true].map((narrowed) => copy.tryAgainSaid({ ending, narrowed, ...at, why: { reason: "drain_in_progress" } })),
+    );
+    for (const w of all) expect(`${w.word} ${w.text} ${w.step}`).not.toMatch(/[—!]|\bheld\b|on hold|user\./i);
+  });
+});
+
+function cellOf9j(where: string) {
+  const cell = rows9j.find(([w]) => w === where)?.[1];
+  if (cell === undefined) throw new Error(`the guide has no row "${where}"`);
+  return cell;
+}

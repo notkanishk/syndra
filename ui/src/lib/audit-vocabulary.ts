@@ -215,7 +215,7 @@ export const OPERATION_NOUN: Record<string, string> = {
   "account.purge": "a delete of an account",
   "account.adopt": "an account assignment",
   "account.release": "a release of an account",
-  "function.retry": "a try of a stopped function",
+  "function.retry": "a retry of a stopped function",
   "setting.put": "a settings change",
   // S5: addon.<t>.lifecycle.set.dispatched (backend/internal/addons/read.go).
   "lifecycle.set": "a maintenance change",

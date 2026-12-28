@@ -12,6 +12,8 @@ import { REASON, type Why } from "@/lib/queries/read";
 /** Who is reading: a member about themselves, or an operator about `person`. */
 export type Reader = { audience: "member" } | { audience: "operator"; person: string };
 export const MEMBER: Reader = { audience: "member" };
+/** An operator reading about a system rather than a person. */
+export const OPERATOR: Reader = { audience: "operator", person: "" };
 
 /** A readable list with nothing in it. "Records" means things held or done, so the sentence fits any shape. */
 export const emptyRecords = (name: string, who: Reader) =>

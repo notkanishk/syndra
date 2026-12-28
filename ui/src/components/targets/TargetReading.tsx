@@ -1,5 +1,5 @@
 import { STATUS_TONE, StatusDot, type StatusTone } from "@/components/ui/Badge";
-import { whyLine, type Reader } from "@/components/results/copy";
+import { OPERATOR, whyLine } from "@/components/results/copy";
 import { formatClock } from "@/lib/format";
 import { REASON, type Why } from "@/lib/queries/read";
 import type { HealthState, TargetStatus } from "@/lib/queries/useTargets";
@@ -148,7 +148,6 @@ export function targetReading({
 }
 
 /** The page's reader: an operator (the person is not named on a system page). */
-const OPERATOR: Reader = { audience: "operator", person: "" };
 
 /**
  * The last three checks, oldest first: lime filled answered, amber ring
