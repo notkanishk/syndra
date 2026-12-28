@@ -473,7 +473,7 @@ function PendingGroups({
         return (
           <div key={group.key}>
             {count > 1 && (
-              <div className="row-divider flex items-center gap-3 bg-surface-0 px-5 py-2.5">
+              <div className="row-divider flex flex-wrap items-center gap-x-3 gap-y-1 bg-surface-0 px-5 py-2.5">
                 <button
                   type="button"
                   aria-expanded={open}

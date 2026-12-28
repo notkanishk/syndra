@@ -196,10 +196,15 @@ export function unsizedColumns(root: Element): string[] {
 
 const TIERS = [["", "max-tablet"], ["", "max-desktop", "tablet"], ["", "tablet", "desktop"]];
 
-/** A `min-w-*` that holds words: not unset, `auto` or zero, and not a length under 90px (a meter's column, the narrowest that reads; names take ~100px, sentences ~180px). */
+/**
+ * A `min-w-*` that holds words: not unset, `auto` or zero, and not a length under 90px. 90 is the narrowest
+ * column the app gives words, the review queue's project · role (`WHAT_COL`, RowSeats.tsx, pinned in
+ * RowSeatsBudget.test.ts). The guard can't tell names from sentences: a sentence wants ~180px.
+ */
 function holds(min: string): boolean {
   const value = min.replace(/^min-w-/, "");
-  if (/^(|auto|px|\(0\))$/.test(value)) return false;
+  // `min` and `[min-content]` are a flex item's own `auto`.
+  if (/^(|auto|px|\(0\)|min|\[min-content\])$/.test(value)) return false;
   const [, length, unit, steps] = value.match(/^(?:\[(?:min\()?([\d.]+)(px|rem)?|([\d.]+)$)/) ?? [];
   // A keyword or a variable (`fit`, `full`, `var(--tap)`) is taken at its word.
   return steps ? Number(steps) * 4 >= 90 : !length || Number(length) * (unit === "rem" ? 16 : 1) >= 90;
