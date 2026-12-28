@@ -88,7 +88,7 @@ func ReadOf(o *Observation, why Why) ReadState {
 		}
 		kept.Detail = s.Note
 		if s.RetryAfter != nil {
-			kept.RetryAfter = *s.RetryAfter
+			kept.RetryAfter = min(max(*s.RetryAfter, 0), maxRetryAfter) // as a Retry-After header is kept
 		}
 	}
 	return kept

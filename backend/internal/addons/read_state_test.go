@@ -115,6 +115,17 @@ func TestAnUncheckedReadIsKeptAndOutdated(t *testing.T) {
 	}
 }
 
+// A body's retry_after is kept as a Retry-After header is: at most an hour
+// (maxRetryAfter), so no add-on's word holds a change for longer.
+func TestAStaleRetryAfterIsBounded(t *testing.T) {
+	at := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
+	for given, want := range map[int]int{600: 600, maxRetryAfter + 1: maxRetryAfter, -5: 0} {
+		if s := ReadOf(&Observation{TakenAt: at, Stale: &Stale{Reason: ReasonUnchecked, RetryAfter: &given}}, Why{}); s.RetryAfter != want {
+			t.Errorf("retry_after %d kept as %d, want %d", given, s.RetryAfter, want)
+		}
+	}
+}
+
 // A plan that says current and carries an unchecked stale is refused: nothing
 // may be concluded from it, whatever `current` claims (task 9g).
 func TestACurrentPlanMarkedUncheckedIsRefused(t *testing.T) {

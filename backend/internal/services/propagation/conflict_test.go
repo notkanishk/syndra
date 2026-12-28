@@ -266,14 +266,16 @@ func TestAnUncheckedReplanIsHeldOnTheFunctionsItNames(t *testing.T) {
 			h := stubAddonDrain(t, addonRow("o1"))
 			h.intent.OutboxID, h.intent.Surface = "o1", db.SystemConvergenceSurface
 			var why string
-			t.Cleanup(swap(&deferRow, func(_ context.Context, id, w string, _ time.Duration, heldBy []string) error {
-				h.released, h.heldBy, why = append(h.released, id), append(h.heldBy, heldBy), w
+			var delay time.Duration
+			t.Cleanup(swap(&deferRow, func(_ context.Context, id, w string, d time.Duration, heldBy []string) error {
+				h.released, h.heldBy, why, delay = append(h.released, id), append(h.heldBy, heldBy), w, d
 				return nil
 			}))
+			wait := int(2 * addons.ProbeInterval() / time.Second) // the add-on's, past the monitor's probe
 			t.Cleanup(swap(&subjectEmail, func(context.Context, string) string { return "" }))
 			t.Cleanup(swap(&planOne, func(context.Context, string, []addons.PlanSubject) addons.PlanResult {
 				return addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: current, TakenAt: time.Now().UTC(),
-					Stale:    &addons.Stale{Reason: addons.ReasonUnchecked, Functions: []string{"group.query", "user.query"}},
+					Stale:    &addons.Stale{Reason: addons.ReasonUnchecked, RetryAfter: &wait, Functions: []string{"group.query", "user.query"}},
 					Outcomes: []addons.SubjectOutcome{{Subject: "sub-1", Effect: db.PlanEffectApply, Fingerprint: "fp-now"}}}
 			}))
 
@@ -281,7 +283,7 @@ func TestAnUncheckedReplanIsHeldOnTheFunctionsItNames(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(h.dispatched) != 0 || res.Errored != 0 || res.Deferred != 1 || h.attempts != 0 {
+			if len(h.dispatched) != 0 || res.Errored != 0 || res.Deferred != 1 || res.Held != 1 || h.attempts != 0 {
 				t.Fatalf("an unchecked re-read is held, unsent, no attempt spent: sent %d, %+v, attempts %d", len(h.dispatched), res, h.attempts)
 			}
 			if !slices.Equal(h.released, []string{"o1"}) || len(h.heldBy) != 1 || !slices.Equal(h.heldBy[0], []string{"group.query", "user.query"}) {
@@ -289,6 +291,9 @@ func TestAnUncheckedReplanIsHeldOnTheFunctionsItNames(t *testing.T) {
 			}
 			if !strings.HasPrefix(why, "TrueNAS changed something this needs; nothing was sent. Update the add-on.") {
 				t.Fatalf("an apply hold's sentence, not the mirror's: %q", why)
+			}
+			if delay != time.Duration(wait)*time.Second {
+				t.Fatalf("deferred %s; want the add-on's retry_after, %d s, as an apply hold's", delay, wait)
 			}
 		})
 	}

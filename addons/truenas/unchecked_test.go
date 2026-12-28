@@ -89,6 +89,9 @@ func TestAnUncheckedPlanNamesTheChangedFunctions(t *testing.T) {
 	if got.Stale == nil || got.Stale.Reason != "unchecked" || !slices.Equal(got.Stale.Functions, []string{"user.query"}) {
 		t.Errorf("stale %+v; want unchecked naming user.query alone", got.Stale)
 	}
+	if err := v2Validate(t, "plan_response.json", json.RawMessage(rr.Body.Bytes())); err != nil {
+		t.Errorf("the reply as sent is not a plan_response: %v\n%s", err, rr.Body)
+	}
 
 	s.nas.mu.Lock()
 	s.nas.report["group.query"] = s.nas.report["user.query"]
@@ -99,6 +102,20 @@ func TestAnUncheckedPlanNamesTheChangedFunctions(t *testing.T) {
 	_ = json.Unmarshal(rr.Body.Bytes(), &got)
 	if got.Stale == nil || !slices.Equal(got.Stale.Functions, []string{"group.query", "user.query"}) {
 		t.Errorf("stale %+v; want both, sorted, each once", got.Stale)
+	}
+}
+
+// An unchecked reply waits as long as a version hold (versionHoldRetryAfter):
+// it ends on a new connection, so asking sooner reads the NAS again for the
+// same answer.
+func TestAnUncheckedReplyWaitsAsLongAsAHold(t *testing.T) {
+	s := testServer(t, &fakeRPC{users: fixtureUsers, groups: fixtureGroups})
+	changing(t, s, "user.query")
+	rr := httptest.NewRecorder()
+	planInto(t, s, rr, `{"subjects":[]}`)
+	var got PlanResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || got.Stale == nil || got.Stale.RetryAfter < versionHoldRetryAfter {
+		t.Errorf("stale %+v (%v); want retry_after at least %d", got.Stale, err, versionHoldRetryAfter)
 	}
 }
 

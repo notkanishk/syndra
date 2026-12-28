@@ -359,9 +359,17 @@ func planChunk(ctx context.Context, a *Addon, target string, subjects []PlanSubj
 		}
 		out.Current = decoded.Current != nil && *decoded.Current
 		out.Truncated = decoded.Truncated == nil || *decoded.Truncated
+		// functions travels only with unchecked, and is required with it
+		// (common/stale.json): decoded as the schema reads it. An unchecked
+		// plan naming no function is a broken reply, never a hold on nothing.
 		out.Stale = decoded.Stale
-		if out.Stale != nil {
-			out.Stale.Functions = boundFunctions(out.Stale.Functions)
+		if s := out.Stale; s != nil && s.Reason != ReasonUnchecked {
+			s.Functions = nil
+		} else if s != nil {
+			if s.Functions = boundFunctions(s.Functions); len(s.Functions) == 0 {
+				out.Outcome, out.Err = OutcomeIndeterminate, fmt.Errorf("addon %s: an unchecked plan names no function", target)
+				return out
+			}
 		}
 		if err := staleInvariant(resp.Body); err != nil {
 			// Two answers about one read, as on /subjects: never a live plan.

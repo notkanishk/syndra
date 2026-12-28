@@ -415,7 +415,8 @@ A read reply already says whether it can be concluded from: `current`, and
 there, **`stale.reason: "unchecked"`**, with `current: false` and the
 add-on's sentence in `note`, and the changed functions it went through in
 **`stale.functions`** (sorted, each once; present exactly with `unchecked`;
-the owner's yes, 28 Dec 2026). `taken_at` stays the real moment of the read.
+the owner's yes, 28 Dec 2026), and a `retry_after` of at least the version
+hold's 600 s (§7). `taken_at` stays the real moment of the read.
 It is set for a function the report does not judge `unchanged`:
 `changed`, and also `missing` or unread, failing closed; and for any read
 whose connection was replaced before it answered. The check's own reads
@@ -1274,7 +1275,12 @@ only after it has been asked once.
   and the row joins `deferUnsent` with them: pending, no attempt spent, the
   apply hold's sentence (`versionHeldWhy`), `held_by` the named functions,
   so `waiting_by_function` counts it as it counts an apply's hold. Its wait
-  is the monitor's probe interval: a plan carries no `Retry-After`.
+  is the plan's `stale.retry_after`, which the add-on sets to at least the
+  apply hold's `Retry-After` (600 s, the check's cap, §8; `marked`), as an
+  apply hold's: each ask sooner would be a full `user.query` and
+  `group.query` on the NAS for the same answer (fix round 1, 28 Dec 2026).
+  An `unchecked` plan naming no function is a broken reply, and `functions`
+  with any other reason is dropped on decode, as the schema reads it.
 - *`HoldsApply`* was read only by `haltReason`. It is replaced by
   `HealthState.VersionCheck`, the last answered report, which the health
   route counts against when the add-on does not answer.

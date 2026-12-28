@@ -653,14 +653,17 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 	// planChunk turns a plan with no read time into a failed one. It is a
 	// version hold, as an apply's: nothing sent, no attempt spent, held by the
 	// functions the plan named (stale.functions, design-version-check §14).
-	_, unread := answer.Read()
+	read, unread := answer.Read()
 	switch {
 	case unread != nil:
 		var held []string
 		if answer.Stale != nil {
 			held = answer.Stale.Functions
 		}
-		res.deferUnsent(ctx, row, versionHeldWhy(systemName(ctx, row.Target), row), 0, held)
+		// It waits the add-on's retry_after (stale.retry_after), as an apply
+		// hold its Retry-After: each ask sooner is a full read of the target
+		// for the same answer.
+		res.deferUnsent(ctx, row, versionHeldWhy(systemName(ctx, row.Target), row), read.RetryAfter, held)
 		return "", true
 	case !answer.Current:
 		res.persistErr(intent.OutboxID, "re-read state",

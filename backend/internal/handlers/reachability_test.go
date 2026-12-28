@@ -656,7 +656,11 @@ func keptCopiesHandler(t *testing.T, stale string) http.Handler {
 			r = doc["result"].(map[string]any)
 		}
 		if stale != "" {
-			r["current"], r["taken_at"], r["stale"] = false, keptAt.Format(time.RFC3339), map[string]any{"reason": stale}
+			why := map[string]any{"reason": stale}
+			if stale == addons.ReasonUnchecked {
+				why["functions"] = []string{"user.query"} // required with unchecked (common/stale.json)
+			}
+			r["current"], r["taken_at"], r["stale"] = false, keptAt.Format(time.RFC3339), why
 		}
 		b, _ := json.Marshal(doc)
 		return b

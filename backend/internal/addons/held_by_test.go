@@ -58,7 +58,28 @@ func TestAnUncheckedPlanNamesItsFunctions(t *testing.T) {
 	if r := plan(`{"reason":"unchecked","functions":["user.query"],"functions":["group.query"]}`); r.Outcome != OutcomeIndeterminate {
 		t.Fatalf("a name twice is no plan, got %s %+v", r.Outcome, r.Stale)
 	}
-	if r := plan(`{"reason":"unchecked","Functions":["user.query"]}`); r.Stale == nil || r.Stale.Functions != nil {
+	if r := plan(`{"reason":"cached","Functions":["user.query"]}`); r.Stale == nil || r.Stale.Functions != nil {
 		t.Fatalf("a case variant is not functions, got %+v", r.Stale)
+	}
+}
+
+// functions is required with unchecked (common/stale.json): an unchecked plan
+// naming none, or none left once bounded, is a broken reply, as one that
+// will not decode, never a hold on nothing.
+func TestAnUncheckedPlanNamingNoFunctionIsBroken(t *testing.T) {
+	for _, stale := range []string{`{"reason":"unchecked"}`, `{"reason":"unchecked","functions":[" ",""]}`, `{"reason":"unchecked","Functions":["user.query"]}`} {
+		addonServing(t, []byte(`{"outcomes":[],"current":false,"taken_at":"2026-11-10T09:30:00Z","truncated":false,"stale":`+stale+`}`))
+		if r := Plan(context.Background(), "truenas", []PlanSubject{{Subject: "s"}}); r.Outcome != OutcomeIndeterminate {
+			t.Errorf("%s: got %s; want a broken reply", stale, r.Outcome)
+		}
+	}
+}
+
+// functions is absent with any other reason (the schema's else): decoded as
+// the schema reads it, so no other stale carries names.
+func TestOnlyAnUncheckedPlanKeepsFunctions(t *testing.T) {
+	addonServing(t, []byte(`{"outcomes":[],"current":false,"taken_at":"2026-11-10T09:30:00Z","truncated":false,"stale":{"reason":"cached","functions":["user.query"]}}`))
+	if r := Plan(context.Background(), "truenas", []PlanSubject{{Subject: "s"}}); r.Outcome != OutcomeSucceeded || r.Stale == nil || r.Stale.Functions != nil {
+		t.Fatalf("got %s, stale %+v; want a cached plan naming nothing", r.Outcome, r.Stale)
 	}
 }
