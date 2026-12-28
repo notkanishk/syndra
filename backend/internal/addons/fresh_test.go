@@ -255,3 +255,13 @@ func withJSON(t *testing.T, raw []byte, edit func(map[string]any)) []byte {
 	out, _ := json.Marshal(d)
 	return out
 }
+
+// A cooldown whose copy is undated (taken_at unreadable) still keeps its wait:
+// without it the UI's one retry lands inside the cooldown.
+func TestAnUndatedCooldownKeepsItsWait(t *testing.T) {
+	retry := 30
+	r := SubjectsResult{Outcome: OutcomeSucceeded, Stale: &Stale{Reason: StaleCooldown, RetryAfter: &retry}}
+	if wait, cooled := r.CooledDown(); !cooled || wait != 30 {
+		t.Errorf("wait %d cooled %t, want 30 and cooled", wait, cooled)
+	}
+}

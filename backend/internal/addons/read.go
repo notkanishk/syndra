@@ -610,15 +610,21 @@ func Attribution(ctx context.Context, target string) (outdated bool, why string)
 
 // CooledDown reports a fresh read the add-on would not make yet, inside its
 // cooldown: refused with nothing to serve, or answered with its last read
-// (stale.reason cooldown). retryAfter is the seconds until it may.
+// (stale.reason cooldown). retryAfter is the seconds until it may, 0 when the
+// add-on did not say (CooldownWait is what a person is told then). Never for
+// an outdated add-on: no wait helps it.
 func (r SubjectsResult) CooledDown() (retryAfter int, ok bool) {
-	if why := Unread(r.reply()); why.Reason == ReasonCooldown {
-		return why.RetryAfter, true
+	if r.Outdated {
+		return 0, false
+	}
+	if Unread(r.reply()).Reason == ReasonCooldown {
+		return r.RetryAfter, true
 	}
 	if r.Stale != nil && r.Stale.Reason == StaleCooldown {
-		// Through Read, so ReadOf is the one reader of the body's retry_after
-		// and it is bounded as a header's is.
-		return r.Read().RetryAfter, true
+		if r.Stale.RetryAfter == nil {
+			return 0, true
+		}
+		return boundRetryAfter(int64(*r.Stale.RetryAfter)), true
 	}
 	return 0, false
 }
