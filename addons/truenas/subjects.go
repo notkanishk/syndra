@@ -479,7 +479,7 @@ func ambiguityWords() (detail, next string) {
 // floor here as on any call (invoke), and the reads queued behind the ping
 // wait 5 s, not the client's own 10.
 func (n *NAS) Ping(ctx context.Context) error {
-	c, err := n.session(ctx)
+	c, _, err := n.session(ctx)
 	if err != nil {
 		return err
 	}

@@ -260,11 +260,11 @@ func TestAProvenSessionDroppedMeanwhileIsNotReturned(t *testing.T) {
 	n = newNAS(func() (rpc, error) { c := dials[0]; dials = dials[1:]; return c, nil })
 	n.now = func() time.Time { return clock }
 
-	if _, err := n.session(t.Context()); err != nil {
+	if _, _, err := n.session(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	clock = clock.Add(5 * time.Minute) // idle: the next session() proves it
-	got, err := n.session(t.Context())
+	got, _, err := n.session(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

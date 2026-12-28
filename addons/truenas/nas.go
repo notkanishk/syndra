@@ -275,12 +275,14 @@ func (n *NAS) lineUp(ctx context.Context) error {
 
 func (n *NAS) leave() { <-n.line }
 
-// session returns a live client, connecting if needed.
+// session returns a live client and the count of its connection (conns),
+// connecting if needed. Both are read under one lock, so a reconnect after
+// it returns cannot pair this client with the next connection's count.
 //
 // The cooldown is checked before dialling rather than after failing, so a burst
 // of calls during an outage costs one login attempt rather than one each. This
 // is the whole defence against the ten-minute lockout.
-func (n *NAS) session(ctx context.Context) (rpc, error) {
+func (n *NAS) session(ctx context.Context) (rpc, uint64, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for n.settling != nil {
@@ -292,25 +294,25 @@ func (n *NAS) session(ctx context.Context) (rpc, error) {
 		case <-ch:
 		case <-ctx.Done():
 			n.mu.Lock()
-			return nil, fmt.Errorf("%w: %w: no session within the request's time", ErrNotSent, ErrBusy)
+			return nil, 0, fmt.Errorf("%w: %w: no session within the request's time", ErrNotSent, ErrBusy)
 		}
 		n.mu.Lock()
 	}
 	if n.client != nil {
 		if n.now().Sub(n.lastRead) < idleProbeAfter {
-			return n.client, nil
+			return n.client, n.conns, nil
 		}
 		c, live := n.client, false
 		var inLine error
 		n.offLock(func() { live, inLine = n.proven(ctx, c) })
 		if inLine != nil {
-			return nil, inLine
+			return nil, 0, inLine
 		}
 		// Re-checked: a call that failed while the lock was off may have
 		// dropped and closed c, and a closed client is not a live one.
 		if live && n.client == c {
 			n.lastRead = n.now()
-			return c, nil
+			return c, n.conns, nil
 		}
 		// Dead, and dropped here rather than reported. Falling through to a
 		// fresh dial is the whole point: the target is reachable and only this
@@ -324,17 +326,17 @@ func (n *NAS) session(ctx context.Context) (rpc, error) {
 		// Open. Refusing here rather than at the call site is deliberate: the
 		// thing being protected is the login, and a breaker checked after the
 		// session is established protects nothing.
-		return nil, fmt.Errorf("%w: the circuit is open until %s",
+		return nil, 0, fmt.Errorf("%w: the circuit is open until %s",
 			ErrNotSent, n.openUntil.UTC().Format(time.RFC3339))
 	}
 	if since := n.now().Sub(n.lastTry); since < n.floor {
-		return nil, fmt.Errorf("%w: waiting out the reconnect cooldown", ErrNotSent)
+		return nil, 0, fmt.Errorf("%w: waiting out the reconnect cooldown", ErrNotSent)
 	}
 	if d, ok := ctx.Deadline(); ok && time.Until(d) < n.dialWithin {
 		// Too little of the request's time is left for a dial in full: not
 		// tried, so nothing is counted and the floor is not armed. A dial cut
 		// short would fail on our clock, not the NAS's, and read as an outage.
-		return nil, fmt.Errorf("%w: %w: too little time left to connect", ErrNotSent, ErrBusy)
+		return nil, 0, fmt.Errorf("%w: %w: too little time left to connect", ErrNotSent, ErrBusy)
 	}
 
 	var c rpc
@@ -345,7 +347,7 @@ func (n *NAS) session(ctx context.Context) (rpc, error) {
 		// network error, arms the floor.
 		n.lastTry = n.now()
 		n.recordFailureLocked(err)
-		return nil, fmt.Errorf("%w: %v", ErrNotSent, err)
+		return nil, 0, fmt.Errorf("%w: %v", ErrNotSent, err)
 	}
 	// A successful login clears the count outright rather than decrementing it.
 	// The failure this guards is a burst, so one working connection means the
@@ -361,7 +363,7 @@ func (n *NAS) session(ctx context.Context) (rpc, error) {
 	// the moment it opens, and the probe fires in front of the very first call
 	// on a socket that was established microseconds earlier.
 	n.lastRead = n.now()
-	return c, nil
+	return c, n.conns, nil
 }
 
 // dialBounded is dial, given up after within or at ctx's deadline, whichever
@@ -648,7 +650,7 @@ func (n *NAS) Self() (string, int64, bool) {
 // Not required for correctness — every call probes what it needs — which is why
 // its failure is not fatal.
 func (n *NAS) Probe(ctx context.Context) error {
-	if _, err := n.session(ctx); err != nil {
+	if _, _, err := n.session(ctx); err != nil {
 		return err
 	}
 	n.ensureProbed(ctx)
@@ -782,7 +784,7 @@ var readMethods = map[string]bool{
 // distinguishes "nothing happened" from "it refused" from "we do not know", and
 // collapsing them here would make that distinction a fiction one layer up.
 func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any) (uint64, error) {
-	c, err := n.session(ctx)
+	c, conn, err := n.session(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -790,9 +792,6 @@ func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any)
 	if err := n.ready(method); err != nil {
 		return 0, fmt.Errorf("%s: %w", method, err)
 	}
-	n.mu.Lock()
-	conn := n.conns
-	n.mu.Unlock()
 
 	raw, err := n.invoke(ctx, c, method, params)
 	if err != nil {
