@@ -232,6 +232,27 @@ func TestSettingsAreWrittenOnlyWithMutateSettings(t *testing.T) {
 	}
 }
 
+// A value the add-on no longer offers is one it may refuse back: the write-back
+// is skipped with a note, never failed.
+func TestASettingNoLongerOfferedIsNotWrittenBack(t *testing.T) {
+	url, seen := serveRewriting(t, testSecret, nil, func(r *http.Request, reply []byte) []byte {
+		if r.URL.Path != "/settings" {
+			return reply
+		}
+		return bytes.ReplaceAll(reply, []byte(`"value":"mk4-a"`), []byte(`"value":"retired"`))
+	}, nil)
+	cfg := config(url, true)
+	cfg.MutateSettings = true
+	r := run(t, cfg)
+	// The check keeps its pass for the read it did make; the note says why nothing was written.
+	noted := slices.ContainsFunc(r.Results, func(res Result) bool {
+		return res.ID == "settings" && res.Status == "pass" && strings.Contains(strings.Join(res.Detail, " "), "still offers")
+	})
+	if !noted || slices.ContainsFunc(seen(), func(s string) bool { return strings.HasPrefix(s, "PUT /settings") }) {
+		t.Errorf("settings noted %v, requests %v", noted, writes(seen()))
+	}
+}
+
 // Under -mutate-settings, requests.exact-names also probes the setting write,
 // each probe carrying the value the setting already holds, so an add-on that
 // took one would write back what it has.

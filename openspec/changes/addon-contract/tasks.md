@@ -1095,6 +1095,9 @@ settings with the full §5 rules.
   its `Retry-After` for both probes (defect `setting-omits-retry-after`); the
   setting probe is sent only with a value that is empty or still offered, and
   is otherwise noted as skipped.
+  *Review 2:* the kit's `settings` write-back and its lifecycle probe read one answer
+  (`firstSetting`): a current value the setting no longer offers is not sent, and the
+  report notes the skip.
 - [ ] 4.7 **The reference add-on's unserialised-pair test passes every time under `-race`.** `go test -race` in `addons/reference` fails `TestAConcurrentPairPassesTheLimitOnce/checkout-unserialised` about 1 in 5 runs: when a pair of that run does not overlap enough, the second checkout answers 409 `CALL_UNSETTLED`, which the iteration's one-ok-one-limited assertion fails on before the doubled count is judged.
 
 ## 5. The guide

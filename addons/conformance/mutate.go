@@ -803,7 +803,7 @@ func (k *kit) lifecycle(c, refusal *check) {
 		// add-on that took it changes nothing; target-wide, so -mutate-settings.
 		// Only a value an add-on would take: one that validates before the
 		// lifecycle gate answers a value it no longer offers with a 400.
-		if target, body, offered := k.firstSetting(c); offered {
+		if target, body := k.firstSetting(c); body != nil {
 			ex := k.send(request{method: http.MethodPut, target: target, body: body(), schema: "setting_put_request.json"})
 			k.lifecycleRefused(c, ex, "a setting write while read_only")
 		} else {
@@ -861,9 +861,9 @@ func (k *kit) settingsWrite(c *check) {
 		c.skip("the write-back touches a target-wide setting: needs -mutate-settings")
 		return
 	}
-	target, body, _ := k.firstSetting(c)
+	target, body := k.firstSetting(c)
 	if body == nil {
-		c.skip("no setting read from a valid reply: nothing written back")
+		c.skip("no setting read with a value it still offers: nothing written back")
 		return
 	}
 	k.ok(c, k.send(request{method: http.MethodPut, target: target, body: body(), schema: "setting_put_request.json"}), "setting.json")
@@ -875,23 +875,24 @@ func (k *kit) settingsWrite(c *check) {
 
 // firstSetting reads the first setting from a reply that validated: its route,
 // and a write of the value it holds now under a fresh call_id. body is nil
-// when none was read. offered says the value is empty or one of the setting's
-// values.
-func (k *kit) firstSetting(c *check) (target string, body func() map[string]any, offered bool) {
+// when none was read, or when the value is neither empty nor one of the
+// setting's values: an add-on may refuse to take that one back.
+func (k *kit) firstSetting(c *check) (target string, body func() map[string]any) {
 	failed := len(c.fails)
 	doc := k.ok(c, k.send(request{method: http.MethodGet, target: "/settings"}), "settings.json")
 	list := objects(doc["settings"])
 	if len(list) == 0 {
-		return "", nil, false
+		return "", nil
 	}
 	value, isString := list[0]["value"].(string)
-	if len(c.fails) > failed || !isString {
-		return "", nil, false
-	}
 	values, _ := list[0]["values"].([]any)
+	offered := value == "" || slices.Contains(values, any(value))
+	if len(c.fails) > failed || !isString || !offered {
+		return "", nil
+	}
 	return "/settings/" + url.PathEscape(str(list[0], "name")), func() map[string]any {
 		return map[string]any{"contract_version": Major, "call_id": k.callID(), "value": value, "actor": "conformance-kit"}
-	}, value == "" || slices.Contains(values, any(value))
+	}
 }
 
 func (k *kit) withdrawExisting(c, channel, standing *check) {
