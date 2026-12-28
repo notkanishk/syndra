@@ -119,6 +119,16 @@ func FreshCooldown(target string) time.Duration {
 	return isoCooldown(m.Limits.FreshReadCooldown)
 }
 
+// CooldownWait is the seconds a person is told to wait out a target's
+// cooldown: retryAfter, or when the add-on did not say (0), its declared
+// cooldown, rounded up and bounded as a Retry-After is.
+func CooldownWait(target string, retryAfter int) int {
+	if retryAfter > 0 {
+		return retryAfter
+	}
+	return boundRetryAfter(int64(math.Ceil(FreshCooldown(target).Seconds())))
+}
+
 // isoDuration is an ISO 8601 duration of days and clock time, RFC 3339
 // Appendix A's dur-day and dur-time (P1D, PT24H, PT1M30S), each part at most
 // once and in order, plus the decimal fraction ISO 8601 allows on the last
