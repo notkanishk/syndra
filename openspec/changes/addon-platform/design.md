@@ -469,10 +469,12 @@ in force with an actor and a reason, and suppressed nothing. §6 exists so that
 "why does this person have access to X" has one answer; this was the failure
 where it had a confident wrong one.
 
-## The TrueNAS client: moving to `api-client-go` (28 Dec 2026, blocked)
+## The TrueNAS client: moving to `api-client-go` (28 Dec 2026, parked)
 
-**Status: designed, not built. Three owner decisions stand in the way (below).
-Nothing in `addons/truenas` changes until he answers.**
+**Status: designed, parked until the NAS runs TrueNAS 26 (owner, 28 Dec 2026:
+D1 (a), SCRAM only). D2 and D3 are decided then. Until then the add-on runs
+our patched copy of the archived client (`third_party/api_client_golang`,
+PR 290), which fixes the close race.**
 
 ### Why
 
