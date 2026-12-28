@@ -19,6 +19,10 @@ Four buckets, in the order they actually unblock each other:
 
 Source: `from-design/A-20-second-pass.md`; plan and tasks in [`changes/second-pass`](changes/second-pass/tasks.md). Built so far: **P5** (one word per state across the System group) and **P8** (the forecast on Drift, Remove, Give, bulk and Cancel; the rail's count set from the answer). Open from them: the plain-language guard for state words, "people" for counts in the System group, a backend `recent` array on `/zitadel/health` so Offline survives a reload, and the rail counts for bulk decisions. **P11** (Technical detail, the one fold for the machine's words across the System group) is built on `feat/a20-p11-system`; open from it: `ErrorState` body under Technical detail, `RoleRef` showing a role key outside System, and the signing key rotated by Syndra itself (owner chose hands-off; replaces the unbuilt four-step guide).
 
+## 0i. Dependency hygiene (28 Dec 2026)
+
+Branch `fix/security-patch-dec`. Next.js 15.5.31, Go 1.27.5 (both modules and every build image), pgx 5.9.2, and the high and critical npm advisories fixed within their majors. `govulncheck` and `bun audit --audit-level=high` now fail CI. Open, all the owner's: enable Dependabot alerts and security updates in the repo settings; confirm Zitadel is 4.23.2 or newer (GHSA-p245-g2qx-8h8p). **Next 16 slice: starts right after contract 2 reaches main, must land before 31 Jan 2027 (the date Next 15 reaches end of life).**
+
 ## 0h. The TrueNAS client library is a patched copy (28 Dec 2026)
 
 Branch `fix/truenas-client-close-race`; [`changes/addon-platform`](changes/addon-platform/tasks.md) §38. The library's close frame raced a request frame when TrueNAS dropped the connection, which could panic the add-on. It is vendored in `addons/truenas/third_party/api_client_golang/` with three changes (its `CHANGES.md`). Open: drop the copy and its `replace` when upstream fixes it.
