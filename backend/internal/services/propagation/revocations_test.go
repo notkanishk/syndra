@@ -450,6 +450,20 @@ func TestWaitingCountsOnlyTheReportsHeldFunctions(t *testing.T) {
 	if _, _, err := Waiting(context.Background(), "truenas", addons.VersionCheck{State: "changed"}); err != nil || asked != nil {
 		t.Fatalf("a report naming no function counts every held removal: asked %v (%v)", asked, err)
 	}
+	// A changed report that lists only unchanged functions holds none of them:
+	// no removal is counted under it, never every held one (the nil above).
+	asked = []string{"unset"}
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, functions []string) (int, error) {
+		asked = functions
+		if functions != nil && len(functions) == 0 {
+			return 0, nil // rows naming one of no functions: none
+		}
+		return 3, nil
+	}))
+	onlyUnchanged := addons.VersionCheck{State: "changed", Functions: []addons.VersionFunction{{Name: "user.query", Verdict: "unchanged"}}}
+	if removals, byFunction, err := Waiting(context.Background(), "truenas", onlyUnchanged); err != nil || removals != 0 || byFunction != nil || asked == nil || len(asked) != 0 {
+		t.Fatalf("a report listing only unchanged functions: %d %v, asked %v (%v); want 0, under no function", removals, byFunction, asked, err)
+	}
 	t.Cleanup(swap(&countRemovals, func(context.Context, string, []string) (int, error) {
 		t.Fatal("a report holding nothing reads nothing")
 		return 0, nil
