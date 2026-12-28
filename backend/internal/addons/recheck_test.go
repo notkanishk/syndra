@@ -146,10 +146,10 @@ func TestAProbeWaitingForARecheckKeepsItsWholeBudget(t *testing.T) {
 // check was running (check_in_progress), never that the add-on timed out; the
 // caller giving up says only that.
 func TestARecheckThatCannotTakeTheWriterSaysAnotherCheckRan(t *testing.T) {
-	m, pt, rt := monitor, probeTimeout, releaseTimeout
+	m, pt, rt, ws := monitor, probeTimeout, releaseTimeout, writerSlack
 	monitor = newHealthMonitor()
-	probeTimeout, releaseTimeout = 20*time.Millisecond, 20*time.Millisecond
-	t.Cleanup(func() { monitor, probeTimeout, releaseTimeout = m, pt, rt })
+	probeTimeout, releaseTimeout, writerSlack = 20*time.Millisecond, 20*time.Millisecond, 0
+	t.Cleanup(func() { monitor, probeTimeout, releaseTimeout, writerSlack = m, pt, rt, ws })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		t.Error("a read that never took the writer reached the add-on")
 	}))

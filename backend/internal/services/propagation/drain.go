@@ -330,14 +330,6 @@ func haltWhy(st addons.HealthState) *addons.Why {
 	return &addons.Why{Reason: "read_only"}
 }
 
-// haltReason is haltWhy's reason, "" when the pass may send.
-func haltReason(st addons.HealthState) string {
-	if why := haltWhy(st); why != nil {
-		return why.Reason
-	}
-	return ""
-}
-
 // pruneAfterDrain is the retention work, run once per drain rather than once
 // per pass: it is global, and repeating it per target would do the same scan
 // once for every registered add-on.

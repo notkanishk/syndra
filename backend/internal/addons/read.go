@@ -826,7 +826,7 @@ func probe(ctx context.Context, target string) {
 	if _, err := Get(target); err != nil {
 		return
 	}
-	_, _ = lockedRead(ctx, target, func(TargetHealth) bool { return true })
+	_, _ = lockedRead(ctx, target, true)
 }
 
 // ReasonCheckInProgress is Try again's read that could not take the target's
@@ -852,7 +852,7 @@ func Recheck(ctx context.Context, target string) TargetHealth {
 	if _, err := Get(target); err != nil {
 		return TargetHealth{Outcome: OutcomeUnreached, Err: err}
 	}
-	h, err := lockedRead(ctx, target, TargetHealth.Answered)
+	h, err := lockedRead(ctx, target, false)
 	switch {
 	case errors.Is(err, errWriterBusy):
 		return TargetHealth{Outcome: OutcomeUnreached, Err: err, Why: Why{Reason: ReasonCheckInProgress}}
@@ -864,17 +864,18 @@ func Recheck(ctx context.Context, target string) TargetHealth {
 
 // lockedRead is the probe's and Recheck's one step as the target's writer
 // (healthMonitor.writer): take the writer, read with a fresh probeTimeout,
-// then, when keep says so, observe and releaseIfChanged, so an older read
-// never lands after a newer one and what follows a changed report runs once
-// per change. The wait has its own budget, probeTimeout + releaseTimeout:
-// the longest another writer holds the target, so the read's budget is
-// never spent waiting. It assumes one other writer at most, which holds:
+// then observe and releaseIfChanged an answered read, and a miss only when
+// misses says so (the probe's), so an older read never lands after a newer
+// one and what follows a changed report runs once per change. The wait has
+// its own budget, probeTimeout + releaseTimeout + writerSlack: the longest
+// another writer holds the target, and the hand-over, so the read's budget
+// is never spent waiting. It assumes one other writer at most, which holds:
 // ProbeAll probes each target once per round, and Recheck runs only under
 // the drain lock (services.TryAgain), one at a time. A second Recheck
 // caller would queue behind both and could run out of its wait. The error is
 // the wait's cause: errWriterBusy when its budget ran out, ctx's otherwise.
-func lockedRead(ctx context.Context, target string, keep func(TargetHealth) bool) (TargetHealth, error) {
-	wait, cancel := context.WithTimeoutCause(ctx, probeTimeout+releaseTimeout, errWriterBusy)
+func lockedRead(ctx context.Context, target string, misses bool) (TargetHealth, error) {
+	wait, cancel := context.WithTimeoutCause(ctx, probeTimeout+releaseTimeout+writerSlack, errWriterBusy)
 	defer cancel()
 	unlock, ok := monitor.writer(wait, target)
 	if !ok {
@@ -884,7 +885,7 @@ func lockedRead(ctx context.Context, target string, keep func(TargetHealth) bool
 	read, cancelRead := context.WithTimeout(ctx, probeTimeout)
 	defer cancelRead()
 	h := readHealth(read, target)
-	if keep(h) {
+	if misses || h.Answered() {
 		releaseIfChanged(ctx, target, h.VersionCheck, monitor.observe(target, h, timeNow().UTC()))
 	}
 	return h, nil
@@ -978,15 +979,7 @@ const (
 // never halts. Syndra's own pass never halts for it: the add-on holds each
 // change that needs a held function (§14).
 func (c VersionCheck) Halts() bool {
-	if c.State == CheckChanged {
-		return true
-	}
-	for _, f := range c.Functions {
-		if f.OwnRecord() {
-			return true
-		}
-	}
-	return false
+	return c.State == CheckChanged || slices.ContainsFunc(c.Functions, VersionFunction.OwnRecord)
 }
 
 // VersionFunction is one app function the add-on checked.
@@ -1011,6 +1004,11 @@ func (f VersionFunction) OwnRecord() bool {
 	}
 	return false
 }
+
+// Held says the add-on holds changes needing this function while its
+// report halts: its schema changed or went missing (a verdict not unchanged),
+// or it stopped the function (OwnRecord).
+func (f VersionFunction) Held() bool { return f.Verdict != VerdictUnchanged || f.OwnRecord() }
 
 // ObservedRecord is one such record, carried to the page field for field.
 // SeenAt stays the add-on's exact string: Try again sends it back as its

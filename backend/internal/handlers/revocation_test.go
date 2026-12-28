@@ -476,6 +476,29 @@ func TestARevocationDuringAChangedReportMayWaitForTheAddOn(t *testing.T) {
 		t.Errorf("no answer lifts a version hold, and no function is named: %s", body)
 	}
 
+	// The report halts on a function the add-on stopped, whatever its state
+	// (VersionCheck.Halts), and the words are the report's own: stopped asks
+	// for Try again, both for the update first. A narrowed record stops one
+	// account, never the function, so it keeps the ordinary ending.
+	own := []addons.ObservedRecord{{Subject: "kane"}}
+	for name, tc := range map[string]struct {
+		report addons.VersionCheck
+		want   string
+	}{
+		"stopped": {addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged", Observed: own}}},
+			`Not yet applied on \S+: its add-on stopped a function this needs, so this waits until Try again on \S+'s page works\. Until it is applied, the account there still works\.`},
+		"both": {addons.VersionCheck{State: addons.CheckChanged, Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "changed", Observed: own}}},
+			`Not yet applied on \S+: \S+ changed functions Syndra uses, and its add-on stopped a function this needs, so this waits until its add-on is updated and then Try again on \S+'s page works\. Until it is applied, the account there still works\.`},
+		"narrowed": {addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged", Observed: []addons.ObservedRecord{{Subject: "edge", Narrowed: true}}}}},
+			`Not yet applied on \S+\. Until it is, the account there still works\. Syndra applies it by itself when \S+ answers\.`},
+	} {
+		addonsHealthOf = func(string) addons.HealthState { return addons.HealthState{VersionCheck: tc.report} }
+		body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
+		if !regexp.MustCompile(tc.want).MatchString(body) || (name != "narrowed" && strings.Contains(body, " answers.")) {
+			t.Errorf("%s: want %s: %s", name, tc.want, body)
+		}
+	}
+
 	propagation.SetDrainEvery(0)
 	t.Cleanup(func() { propagation.SetDrainEvery(time.Minute) })
 	for _, state := range []string{addons.CheckChanged, "unchanged", "unread", ""} {

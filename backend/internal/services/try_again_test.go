@@ -337,6 +337,8 @@ func TestTryAgainEndings(t *testing.T) {
 			TryAgainAnswer{Ending: EndingUnproved, Subject: "kane"}},
 		{"after read failed", own("kane", seen), addons.TargetHealth{Outcome: addons.OutcomeUnreached}, applied,
 			TryAgainAnswer{Ending: EndingUnproved, Subject: "kane"}},
+		{"after read cannot read its app", own("kane", seen), addons.TargetHealth{Outcome: addons.OutcomeSucceeded}, applied,
+			TryAgainAnswer{Ending: EndingUnproved, Subject: "kane"}},
 		{"version changed", own("kane", seen), held("27.04"), applied,
 			TryAgainAnswer{Ending: EndingUnproved, Subject: "kane", VersionChanged: true}},
 	} {

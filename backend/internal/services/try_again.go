@@ -159,7 +159,7 @@ func pickTrial(ctx context.Context, target, actor string, r addons.ObservedRecor
 // answer. A record gone proves the trial only on the same TrueNAS version.
 func endingOf(answer TryAgainAnswer, r addons.ObservedRecord, before, after addons.TargetHealth, function string, applied *addons.ApplyResponse) TryAgainAnswer {
 	answer.Ending = EndingUnproved
-	if after.Outcome != addons.OutcomeSucceeded {
+	if !after.Answered() {
 		return answer
 	}
 	records := observedOf(after.VersionCheck, function)

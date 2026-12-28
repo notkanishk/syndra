@@ -365,12 +365,20 @@ func TestAddonPassesHaltOnTheMaintenanceSwitch(t *testing.T) {
 	}
 }
 
+// haltOf is haltWhy's reason, "" when the pass may send.
+func haltOf(st addons.HealthState) string {
+	if why := haltWhy(st); why != nil {
+		return why.Reason
+	}
+	return ""
+}
+
 // A lifecycle word Syndra does not know halts as read_only, as the add-on
 // reads one: the reason is a word the pages say, not the add-on's own.
 func TestAnUnknownLifecycleHaltsAsReadOnly(t *testing.T) {
 	for in, want := range map[string]string{"": "", "active": "", "draining": "draining", "read_only": "read_only", "readonly": "read_only"} {
-		if got := haltReason(addons.HealthState{State: addons.StateAnswering, Lifecycle: in}); got != want {
-			t.Errorf("haltReason(%q) = %q, want %q", in, got, want)
+		if got := haltOf(addons.HealthState{State: addons.StateAnswering, Lifecycle: in}); got != want {
+			t.Errorf("haltWhy(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -401,7 +409,7 @@ func TestAVersionHoldHoldsTheRowAndSendsTheOneBehindIt(t *testing.T) {
 		t.Fatalf("the held row waits with what held it and no attempt spent: released %v, held by %v, attempts %d",
 			h.released, h.heldBy, h.attempts)
 	}
-	if haltReason(addons.HealthState{State: addons.StateAnswering}) != "" {
+	if haltOf(addons.HealthState{State: addons.StateAnswering}) != "" {
 		t.Fatal("an answering active target halts nothing")
 	}
 }

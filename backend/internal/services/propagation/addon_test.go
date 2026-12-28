@@ -949,7 +949,7 @@ func TestACheckingHaltNamesTheLastMissAndNeverAnUnseenCause(t *testing.T) {
 		{addons.StateAppUnreachable, addons.ReasonAppUnreachable},
 		{addons.StateAddonUnreachable, addons.ReasonAddonUnreachable},
 	} {
-		if got := haltReason(addons.HealthState{State: addons.StateChecking, LastMiss: tc.miss}); got != tc.want {
+		if got := haltOf(addons.HealthState{State: addons.StateChecking, LastMiss: tc.miss}); got != tc.want {
 			t.Errorf("checking after %q: halt %q, want %q", tc.miss, got, tc.want)
 		}
 	}
@@ -1221,7 +1221,9 @@ func TestBusyCopySaysWhoSendsItNext(t *testing.T) {
 // true, by the same ending as busy (sendsAgain): Syndra by itself when the
 // background drain runs and claims the row, otherwise the operator's Send.
 func TestHeldCopySaysWhoSendsItNext(t *testing.T) {
-	held := func(row models.PendingPropagation) string { return versionHeldWhy("TrueNAS", row, nil, addons.VersionCheck{}) }
+	held := func(row models.PendingPropagation) string {
+		return versionHeldWhy("TrueNAS", row, nil, addons.VersionCheck{})
+	}
 	const lede = "TrueNAS changed something this needs; nothing was sent. Update the add-on. "
 	if got, want := held(addonRow("o1")), lede+"Syndra sends it again by itself."; got != want {
 		t.Fatalf("drain on: %q, want %q", got, want)
@@ -1262,7 +1264,7 @@ func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
 	const update = "TrueNAS changed something this needs; nothing was sent. Update the add-on. Syndra sends it again by itself."
 	const both = "TrueNAS changed something this needs, and Syndra's add-on stopped a function after TrueNAS accepted a change twice and didn't make it; nothing was sent. Check the account in TrueNAS. Update the add-on, then press Try again on the system's page. Syndra sends it again by itself."
 	for held, want := range map[string]string{
-		"user.update": stopped, "user.delete": both, "user.update,group.update": both,
+		"user.update": stopped, "user.delete": both, "user.update,group.update": both, "user.update,user.create": both,
 		"group.update": update, "user.create": update, "user.unlisted": update, "": update,
 	} {
 		var names []string

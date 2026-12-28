@@ -107,8 +107,8 @@ func drainAddonPass(ctx context.Context, target string) (DrainResult, error) {
 
 // HaltWhy is why an add-on pass on target would halt before claiming
 // anything, its wait kept: nil when it would not. The one computation
-// (haltWhy), asked by drainAddonPass, SendAddonRow and Try again before its
-// pick (services.TryAgain).
+// (haltWhy), asked by drainAddonPass, SendAddonRow, the revocations pass
+// and Try again before its pick (services.TryAgain).
 func HaltWhy(target string) *addons.Why { return haltWhy(addonState(target)) }
 
 // errNotSent is a one-row pass that sent nothing and could say why to no one:
@@ -517,7 +517,7 @@ func Waiting(ctx context.Context, target string, report addons.VersionCheck) (re
 		held = []string{}
 	}
 	for _, f := range report.Functions {
-		if halts && (f.Verdict != addons.VerdictUnchanged || f.OwnRecord()) {
+		if halts && f.Held() {
 			held = append(held, f.Name)
 		}
 	}
@@ -588,15 +588,9 @@ func unreachedWhy(system string, row models.PendingPropagation, resp addons.Appl
 // operator does (sendsAgain).
 func versionHeldWhy(system string, row models.PendingPropagation, held []string, report addons.VersionCheck) string {
 	then := sendsAgain(row, "Then press Send on Pending changes.")
-	stopped, update := false, len(held) == 0
-	for _, name := range held {
-		f := functionOf(report, name)
-		stopped = stopped || f.OwnRecord()
-		update = update || !f.OwnRecord() || f.Verdict != addons.VerdictUnchanged
-	}
+	stopped, update := holdNeeds(report, held)
 	switch {
 	case stopped && update:
-		// Owner-pending words (copy guide §19, 9j fix round 3, 28 Dec 2026).
 		return system + " changed something this needs, and Syndra's add-on stopped a function after " + system +
 			" accepted a change twice and didn't make it; nothing was sent. Check the account in " + system +
 			". Update the add-on, then press Try again on the system's page. " + then
@@ -605,6 +599,38 @@ func versionHeldWhy(system string, row models.PendingPropagation, held []string,
 			system + ", then press Try again on the system's page. " + then
 	}
 	return system + " changed something this needs; nothing was sent. Update the add-on. " + then
+}
+
+// holdNeeds is what a hold on the functions held asks for, read against
+// report: stopped, some held function the add-on stopped (its own record
+// stands, §12.2), so Try again; update, some held function changed, missing
+// or not listed as stopped, or a hold naming none (the whole-version gate),
+// so an update. The one reading of it: a held row's sentence
+// (versionHeldWhy) and a removal not yet sent (ReportNeeds) say the same.
+func holdNeeds(report addons.VersionCheck, held []string) (stopped, update bool) {
+	update = len(held) == 0
+	for _, name := range held {
+		f := functionOf(report, name)
+		stopped = stopped || f.OwnRecord()
+		update = update || !f.OwnRecord() || f.Verdict != addons.VerdictUnchanged
+	}
+	return stopped, update
+}
+
+// ReportNeeds is holdNeeds for every function report holds
+// (VersionFunction.Held): what a change not yet sent may wait on. Neither
+// when the report does not halt (VersionCheck.Halts).
+func ReportNeeds(report addons.VersionCheck) (stopped, update bool) {
+	if !report.Halts() {
+		return false, false
+	}
+	var held []string
+	for _, f := range report.Functions {
+		if f.Held() {
+			held = append(held, f.Name)
+		}
+	}
+	return holdNeeds(report, held)
 }
 
 // functionOf is the report's entry for name; zero when it lists none.
