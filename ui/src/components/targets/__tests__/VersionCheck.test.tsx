@@ -166,6 +166,13 @@ describe("while held", () => {
     expect(screen.queryByText(/Accepting changes/)).toBeNull();
   });
 
+  // Fails safe: a held check whose functions all read unchanged still draws the notice.
+  it("still draws while the check is held though no listed function is changed", () => {
+    state.health = held({ version_check: { state: "changed", version: "TrueNAS-26.04.0", functions: [fn("Pool.query", "read")] } });
+    renderTarget();
+    expect(notice()).not.toBeNull();
+  });
+
   it("leads with the people when revocations wait, and is danger", () => {
     state.health = held({ waiting_removals: 3 });
     renderTarget();
@@ -320,6 +327,39 @@ describe("Read again", () => {
     auto.on = null;
     expect(screen.getByText("What waited is in Pending changes. Open it to see what still waits.")).toBeTruthy();
     expect(screen.queryByText(/Syndra sends what waited on its own|press Send to send it/)).toBeNull();
+  });
+
+  // Owner, 28 Dec 2026: a read that leaves only a function both changed and stopped closes 9h's notice with no
+  // answer of its own; 9j's notice says what to do, and focus goes to its Try again.
+  it("says nothing when it leaves only a function both changed and stopped, and hands focus to Try again", async () => {
+    state.health = held();
+    const own = { subject: "289471021834760197", detail: "user.update: asked locked: true, read locked: false", narrowed: false, seen_at: "2026-12-27T08:35:12Z" };
+    const v = held().version_check!;
+    state.next = held({ version_check: { ...v, functions: v.functions!.map((f) => (f.name === "user.update" ? { ...f, observed: [own] } : { ...f, verdict: "unchanged" as const })) } });
+    renderTarget();
+    const button = screen.getByRole("button", { name: "Read again" });
+    button.focus();
+    await act(async () => fireEvent.click(button));
+    await waitFor(() => expect(notice()).toBeNull());
+    expect(screen.queryByText("Checked fine")).toBeNull();
+    expect(screen.queryByText(/^Read just now/)).toBeNull();
+    expect(document.querySelector("[data-answer]")).toBeNull();
+    await waitFor(() => expect((document.activeElement as HTMLElement).dataset.try).toBeDefined());
+  });
+
+  it("never takes focus from where the reader moved it while the page's own read was late (WCAG 3.2.2)", async () => {
+    state.health = held();
+    state.next = atRest();
+    state.late = true;
+    const { rerender } = renderTarget();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Read again" })));
+    const elsewhere = screen.getByRole("button", { name: "Show the list" });
+    elsewhere.focus();
+    // The page's own read lands now: the answer shows, and focus stays where the reader put it.
+    state.health = state.next;
+    redraw(rerender);
+    await screen.findByText("Checked fine");
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   it("never shows the outcome to a visit that found nothing held by itself", () => {

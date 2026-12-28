@@ -183,18 +183,45 @@ describe("revoking access on a target", () => {
     expect(screen.getByText(step, { exact: false })).toBeInTheDocument();
   });
 
-  // 9j: the add-on halts on a function it stopped, the check itself unchanged. The step is Try again, for
-  // the reply says the revocation waits for it; with the check held too, the update comes first.
+  // 9j (owner, 28 Dec 2026): while a function is stopped, for everyone or for this person, the reply's own
+  // sentence carries the step (Try again, after the update when a function also changed), so the dialog adds
+  // none: no second step, and never "Syndra then applies it by itself". A record narrowed to someone else
+  // holds nothing of this removal's, so the usual step stands.
+  const record = (subject: string, narrowed: boolean) => ({ subject, detail: "user.update: asked locked: true, read locked: false", narrowed, seen_at: "2026-12-27T08:35:12Z" });
+  const STOPPED = "Recorded. Not yet applied on TrueNAS; it may wait on its add-on. If it does, press Try again on TrueNAS's page. Until it is applied, the account there still works.";
+  const BOTH = "Recorded. Not yet applied on TrueNAS; it may wait on its add-on. If it does, update the add-on, then press Try again on TrueNAS's page. Until it is applied, the account there still works.";
   it.each([
-    ["unchanged", "Press Try again on TrueNAS's page."],
-    ["changed", "Update the add-on; Syndra then applies it by itself."],
-  ])("ends on Try again while a function is stopped, the version check %s", (versionCheck, step) => {
+    ["stopped for everyone", "unchanged", [{ name: "user.update", effect: "write", verdict: "unchanged", observed: [record("s1", false)] }], STOPPED],
+    ["changed and stopped", "changed", [{ name: "user.update", effect: "write", verdict: "changed", observed: [record("s1", false)] }], BOTH],
+    [
+      "one function changed and another stopped",
+      "changed",
+      [
+        { name: "user.lock", effect: "write", verdict: "unchanged", observed: [record("s1", false)] },
+        { name: "user.update", effect: "write", verdict: "changed" },
+      ],
+      BOTH,
+    ],
+    ["stopped for this person", "unchanged", [{ name: "user.update", effect: "write", verdict: "unchanged", observed: [record("u1", true)] }], STOPPED],
+  ])("adds no step of its own while a function is %s", (_name, versionCheck, functions, detail) => {
     state.versionCheck = versionCheck;
-    state.functions = [{ name: "user.update", effect: "write", verdict: versionCheck, observed: [{ subject: "s1", detail: "user.update: asked locked: true, read locked: false", narrowed: false, seen_at: "2026-12-27T08:35:12Z" }] }];
+    state.functions = functions;
+    state.result = recorded({ detail });
+    renderRevoke(true);
+    confirm();
+    expect(screen.getByText(detail)).toBeInTheDocument();
+    expect(screen.getAllByText(/Try again/)).toHaveLength(1);
+    expect(screen.queryByText(/applies it by itself/)).toBeNull();
+    expect(screen.queryByText("Nothing for you to do.")).toBeNull();
+    state.functions = undefined;
+  });
+
+  it("keeps the usual step while a function is stopped for someone else only", () => {
+    state.functions = [{ name: "user.update", effect: "write", verdict: "unchanged", observed: [record("s1", true)] }];
     state.result = recorded({});
     renderRevoke(true);
     confirm();
-    expect(screen.getByText(step)).toBeInTheDocument();
+    expect(screen.getByText("Nothing for you to do.")).toBeInTheDocument();
     state.functions = undefined;
   });
 

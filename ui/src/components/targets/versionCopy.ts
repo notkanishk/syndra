@@ -103,7 +103,7 @@ export const stillHeld = (product: string, m: number) =>
  * with the drain off every change is the reader's to send. While a stopped record stands (9j) what waited
  * may still wait on it, so nothing is promised: the step that only points at what still waits.
  */
-export const clearedOutcome = (product: string, version: string | undefined, auto: AutoRetry, stands: boolean) => ({
+export const clearedOutcome = (product: string, version: string | undefined, auto: AutoRetry, { stands }: { stands: boolean }) => ({
   word: "Checked fine",
   message: `${named(product, version)} answers every function Syndra uses the way its add-on expects.`,
   next:

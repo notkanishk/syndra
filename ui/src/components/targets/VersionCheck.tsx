@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { copyLine, cooldownLine, READ_AGAIN, READING, OPERATOR, whyLine } from "@/components/results/copy";
 import * as copy from "@/components/targets/versionCopy";
@@ -49,7 +49,7 @@ export function checkOf(check: VersionCheck | undefined) {
   const functions = sortByName(check?.functions ?? [], (f) => f.name.toLowerCase(), (f) => f.name);
   const stopped = functions.filter(isStopped);
   const changed = functions.filter(isChanged);
-  const unstopped = changed.filter((f) => !isStopped(f));
+  const unstopped = changed.filter((f) => !stopped.includes(f));
   const off = functions.filter((f) => isStopped(f) || isChanged(f));
   const records = functions.flatMap((f) => (f.observed ?? []).map((r) => ({ ...r, fn: f.name, changed: isChanged(f) })));
   const held = check?.state === "changed";
@@ -62,7 +62,8 @@ export function checkOf(check: VersionCheck | undefined) {
     records,
     held,
     halts: held || stopped.length > 0,
-    versionNotice: held && (functions.length === 0 || unstopped.length > 0),
+    // A held check that names no changed function still says so (fails safe).
+    versionNotice: held && (changed.length === 0 || unstopped.length > 0),
   };
 }
 
@@ -75,9 +76,29 @@ function productOf(said: TargetHealth | undefined, name: string) {
 
 type HealthAgain = { press: () => Promise<TargetHealthReply>; pending: boolean; error: unknown; errorAt?: number };
 
-/** What a fresh read found: judged on the read's own reply, never on the page's copy, which lands later. */
-const foundIn = (reply: TargetHealthReply) =>
-  notRead(reply.addon) ? ("not_read" as const) : checkOf(dataOf(reply.addon)?.version_check).versionNotice ? ("held" as const) : ("cleared" as const);
+/**
+ * What a fresh read found: judged on the read's own reply, never on the page's copy, which lands later.
+ * `stopped`: the check still holds, but only for functions 9j's notice says (both changed and stopped), so
+ * 9h's says nothing and closes (owner, 28 Dec 2026). "Checked fine" only once nothing is held.
+ */
+function foundIn(reply: TargetHealthReply) {
+  if (notRead(reply.addon)) return "not_read" as const;
+  const { held, versionNotice } = checkOf(dataOf(reply.addon)?.version_check);
+  return versionNotice ? ("held" as const) : held ? ("stopped" as const) : ("cleared" as const);
+}
+
+/**
+ * Whether focus is free to move: on nothing, or still inside `within` (the part folding away under it). Focus
+ * the reader put anywhere else is never taken (WCAG 3.2.2).
+ */
+const focusFree = (within: Element | null | undefined) => {
+  const at = document.activeElement;
+  return !at || at === document.body || Boolean(within?.contains(at));
+};
+
+/** The first Try again under `root` that can be pressed, else the first. */
+const firstTry = (root: ParentNode | null | undefined) =>
+  root?.querySelector<HTMLElement>("[data-try]:not([aria-disabled])") ?? root?.querySelector<HTMLElement>("[data-try]");
 
 /**
  * The notice, above the two cards. Danger while someone whose access was revoked still has it, warn
@@ -106,8 +127,25 @@ export function VersionNotice({ name, health, again }: { name: string; health: T
 
   // What a press of mine found, set by the press itself: never by a clock, so a re-render or a poll
   // never replays it.
-  const [found, setFound] = useState<"held" | "cleared" | "not_read" | null>(null);
+  const [found, setFound] = useState<"held" | "stopped" | "cleared" | "not_read" | null>(null);
   const cleared = found === "cleared" && !versionNotice;
+  const row = useRef<HTMLDivElement>(null);
+  // Said nothing: the button this press was on folds away with the notice, so focus goes to 9j's Try again,
+  // which opens a render later (as Modal finds its result's Close): watched for until it is there, or until
+  // the reader has put focus somewhere of their own.
+  useEffect(() => {
+    if (found !== "stopped") return;
+    const hand = () => {
+      if (!focusFree(row.current)) return true;
+      const to = firstTry(document);
+      to?.focus();
+      return Boolean(to);
+    };
+    if (hand()) return;
+    const watch = new MutationObserver(() => hand() && watch.disconnect());
+    watch.observe(document.body, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [found]);
 
   const cooldown = cooldownOf(again.error, again.errorAt);
   const left = useCountdown(cooldown?.retry_after, cooldown?.since);
@@ -129,14 +167,14 @@ export function VersionNotice({ name, health, again }: { name: string; health: T
     ""
   );
 
-  const outcome = copy.clearedOutcome(product, version, auto, records.length > 0);
+  const outcome = copy.clearedOutcome(product, version, auto, { stands: records.length > 0 });
   return (
     <>
       <Notice open={show && !cleared} tone={words.tone} title={words.title} next={words.next}>
         {words.body}
         {/* A block of its own: a button is never inside the Notice's sentence (D-1 §4). Its words are said
             by the Notice's own live region. */}
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div ref={row} className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           <Button
             variant="outline"
             size="sm"
@@ -161,7 +199,7 @@ export function VersionNotice({ name, health, again }: { name: string; health: T
           </span>
         </div>
       </Notice>
-      {cleared && <Answer word={outcome.word} outcome={{ kind: "applied", message: outcome.message, next: outcome.next }} />}
+      {cleared && <Answer from={row} word={outcome.word} outcome={{ kind: "applied", message: outcome.message, next: outcome.next }} />}
     </>
   );
 }
@@ -169,11 +207,16 @@ export function VersionNotice({ name, health, again }: { name: string; health: T
 /**
  * What a press of yours found once the notice it was pressed in has gone (9h's Read again, 9j's Try again):
  * one form for both, as the boards draw it, with no box: the dot and its light, the words at the card's
- * inset. It takes focus as it lands, since the button that was pressed went with the notice.
+ * inset. It takes focus as it lands, since the button that was pressed went with the notice: only while focus
+ * is free (on nothing, or still `from`, the notice's part it was pressed in), never from where the reader put it.
  */
-function Answer({ word, outcome }: { word: string; outcome: Outcome }) {
+function Answer({ word, outcome, from }: { word: string; outcome: Outcome; from: RefObject<HTMLElement | null> }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => ref.current?.focus(), []);
+  useEffect(() => {
+    if (focusFree(from.current)) ref.current?.focus();
+    // Once, as it lands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <div ref={ref} tabIndex={-1} data-answer className="px-(--card-x)">
       <ActionOutcome placement="block" bare word={word} outcome={outcome} />
@@ -456,27 +499,27 @@ function StoppedNoticeBody({ target, name, health }: { target: string; name: str
   // the button it was on, lands on words.
   const done = !found || records.length ? null : found.seat ? found : outcomeOf(copy.retryRefused("none", false, name), "no_change");
 
-  // A read that removes the record whose question is open closes it, decided here as it renders; focus, lost
-  // with it, goes to the first Try again left, unless a send runs, whose answer places focus as it lands.
+  // A read that removes the record whose question is open, or says its function changed (the add-on refuses
+  // Try again on it), closes it, decided here as it renders; focus, lost with it, goes to the first Try again
+  // that can be pressed, else the first, unless a send runs, whose answer places focus as it lands.
   const [lost, setLost] = useState(0);
-  if (asking && !records.some((r) => seatKey(r) === asking)) {
+  if (asking && !records.some((r) => seatKey(r) === asking && !r.changed)) {
     setAsking(null);
     if (!sending) setLost((n) => n + 1);
   }
 
   const box = useRef<HTMLDivElement>(null);
   const tryButton = (key: string) => [...(box.current?.querySelectorAll<HTMLButtonElement>("[data-try]") ?? [])].find((el) => el.dataset.try === key);
-  const firstTry = () => box.current?.querySelector<HTMLButtonElement>("[data-try]");
   useEffect(() => {
     // The question folds away under the focus: focus goes to the Try again it was asked from, as that record
     // stands now, else to the first one left. The seat's answer takes focus itself (`Answer`).
     if (!found || done) return;
-    (tryButton(found.key) ?? firstTry())?.focus();
+    (tryButton(found.key) ?? firstTry(box.current))?.focus();
     // Once per answer: `found` is new for each press.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [found]);
   useEffect(() => {
-    if (lost && (!document.activeElement || document.activeElement === document.body)) box.current?.querySelector<HTMLButtonElement>("[data-try]")?.focus();
+    if (lost && focusFree(box.current)) firstTry(box.current)?.focus();
   }, [lost]);
 
   const send = (r: Stopped) => {
@@ -556,7 +599,7 @@ function StoppedNoticeBody({ target, name, health }: { target: string; name: str
       >
         {words?.body}
       </Notice>
-      {done && <Answer word={done.word} outcome={done.outcome} />}
+      {done && <Answer from={box} word={done.word} outcome={done.outcome} />}
     </>
   );
 }

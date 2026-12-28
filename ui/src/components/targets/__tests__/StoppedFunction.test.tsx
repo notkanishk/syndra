@@ -565,6 +565,50 @@ describe("Try again", () => {
     expect(screen.queryByRole("button", { name: "Send one change" })).toBeNull();
   });
 
+  it("never takes focus from where the reader moved it when a later poll empties the records (WCAG 3.2.2)", async () => {
+    state.health = withRecords([ownRec, narrowRec]);
+    state.answer = { ending: "same", narrowed: false, subject: RHEA };
+    renderTarget();
+    fireEvent.click(tryAgain()[0]);
+    await send();
+    await waitFor(() => expect(said("Rhea Ripley").textContent).toMatch(/^Still the same\./));
+    const elsewhere = document.body.appendChild(document.createElement("button"));
+    elsewhere.focus();
+    poll(withRecords(undefined));
+    await waitFor(() => expect(document.querySelector("[data-answer]")).not.toBeNull());
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
+  it("gives focus to the first Try again that can be pressed when a read removes the asked record", async () => {
+    // The function's own record, changed (its Try again off), then two accounts of another function.
+    const second = { ...narrowRec, subject: "289471021834760199" };
+    const health = withRecords([ownRec], {}, "changed");
+    health.version_check!.functions!.push({ name: "zfs.snapshot", effect: "write", verdict: "unchanged", observed: [narrowRec, second] });
+    state.health = health;
+    renderTarget();
+    const [off, asked] = tryAgain();
+    expect(off.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(asked);
+    screen.getByRole("button", { name: "Send one change" }).focus();
+    const rest = withRecords([ownRec], {}, "changed");
+    rest.version_check!.functions!.push({ name: "zfs.snapshot", effect: "write", verdict: "unchanged", observed: [second] });
+    poll(rest);
+    await waitFor(() => expect(document.activeElement).toBe(tryAgain()[1]));
+  });
+
+  it("closes an open question once a poll says its function changed, focus back on its Try again", async () => {
+    state.health = withRecords([ownRec]);
+    renderTarget();
+    const button = tryAgain()[0];
+    fireEvent.click(button);
+    screen.getByRole("button", { name: "Send one change" }).focus();
+    poll(withRecords([ownRec], {}, "changed"));
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
   it("leads one account's stop with the people too, in danger", () => {
     state.health = withRecords([narrowRec], { waiting_removals: 1 });
     renderTarget();

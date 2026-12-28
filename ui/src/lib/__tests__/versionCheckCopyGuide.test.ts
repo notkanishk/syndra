@@ -80,13 +80,13 @@ describe("section 19's block for a system that changed under its add-on", () => 
     expect(copy.readingNow("Ringside NAS")).toBe(says("Beside it, while it runs").main);
     expect(copy.stillHeld("TrueNAS", 2)).toBe(says("Beside it, still held").main);
     expect(copy.stillHeld("TrueNAS", 1)).toContain(says("Beside it, still held").one!);
-    const cleared = copy.clearedOutcome("TrueNAS", "26.04.0", true, false);
+    const cleared = copy.clearedOutcome("TrueNAS", "26.04.0", true, { stands: false });
     expect(`${cleared.word} · ${cleared.message} · ${cleared.next}`).toBe(says("The seat, after Read again found nothing held: word, sentence, step").main);
-    expect(copy.clearedOutcome("TrueNAS", "26.04.0", false, false).next).toBe(says("The same: step, the drain off").main);
+    expect(copy.clearedOutcome("TrueNAS", "26.04.0", false, { stands: false }).next).toBe(says("The same: step, the drain off").main);
     const unknown = says("The same: step, not known yet whether the drain is on, or while a stopped record stands (slice 9j: what waited may still wait on it, so nothing is promised)").main;
-    expect(copy.clearedOutcome("TrueNAS", "26.04.0", null, false).next).toBe(unknown);
+    expect(copy.clearedOutcome("TrueNAS", "26.04.0", null, { stands: false }).next).toBe(unknown);
     // While a stopped record stands, what waited may still wait on it: no promise, whatever the drain.
-    for (const auto of [true, false, null]) expect(copy.clearedOutcome("TrueNAS", "26.04.0", auto, true).next).toBe(unknown);
+    for (const auto of [true, false, null]) expect(copy.clearedOutcome("TrueNAS", "26.04.0", auto, { stands: true }).next).toBe(unknown);
     // "Everything else works." is never said while anything stands stopped.
     expect(copy.versionNotice({ ...base, auto: true, stopped: true }).body).not.toMatch(/Everything else works/);
     expect(copy.versionNotice({ ...base, people: 3, auto: true, stopped: true }).body).not.toMatch(/Everything else works/);

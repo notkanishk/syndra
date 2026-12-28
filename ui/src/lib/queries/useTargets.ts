@@ -436,7 +436,7 @@ export function useRetryFunction(target: string) {
     onSettled: () => {
       invalidateAfter(client, "target", { target });
       // Waited on: the answer is placed by what the read after it shows still standing.
-      return client.refetchQueries({ queryKey: targetHealthKey(target), type: "active" }, { cancelRefetch: false });
+      return client.refetchQueries({ queryKey: targetHealthKey(target), type: "active" });
     },
   });
 }
