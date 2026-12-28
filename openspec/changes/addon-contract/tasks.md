@@ -1098,6 +1098,10 @@ settings with the full §5 rules.
   *Review 2:* the kit's `settings` write-back and its lifecycle probe read one answer
   (`firstSetting`): a current value the setting no longer offers is not sent, and the
   report notes the skip.
+  *Kit follow-ups (PR 305 review):* the storage test wrapper passes non-200 replies
+  through (it panicked on the transport probes); the invalid-`/settings` guard and a
+  stop during the `settings` step have tests; the step names `strict-requests` and
+  `requests.exact-names`; the skip says "from a reply that validated".
 - [ ] 4.7 **The reference add-on's unserialised-pair test passes every time under `-race`.** `go test -race` in `addons/reference` fails `TestAConcurrentPairPassesTheLimitOnce/checkout-unserialised` about 1 in 5 runs: when a pair of that run does not overlap enough, the second checkout answers 409 `CALL_UNSETTLED`, which the iteration's one-ok-one-limited assertion fails on before the doubled count is judged.
 
 ## 5. The guide

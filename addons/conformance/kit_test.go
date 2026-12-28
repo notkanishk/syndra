@@ -240,7 +240,7 @@ func TestASettingNotWritableIsNotedEverywhere(t *testing.T) {
 		"no setting read holds a value it still offers": func(reply []byte) []byte {
 			return bytes.ReplaceAll(reply, []byte(`"value":"mk4-a"`), []byte(`"value":"retired"`))
 		},
-		"no setting was read": func([]byte) []byte { return []byte(`{"settings":[]}`) },
+		"no setting was read from a reply that validated": func([]byte) []byte { return []byte(`{"settings":[]}`) },
 	} {
 		t.Run(why, func(t *testing.T) {
 			url, seen := serveRewriting(t, testSecret, nil, func(r *http.Request, reply []byte) []byte {
@@ -269,6 +269,67 @@ func TestASettingNotWritableIsNotedEverywhere(t *testing.T) {
 				t.Errorf("requests %v", writes(seen()))
 			}
 		})
+	}
+}
+
+// A /settings reply that fails its schema is not written back from, even when
+// the list in it is not empty.
+func TestASettingFromAnInvalidReplyIsNotWritten(t *testing.T) {
+	var writing atomic.Bool // the reads' /settings stays valid, or no write runs at all
+	url, seen := serveRewriting(t, testSecret, nil, func(r *http.Request, reply []byte) []byte {
+		writing.CompareAndSwap(false, r.URL.Path == "/apply")
+		if r.URL.Path != "/settings" || !writing.Load() {
+			return reply
+		}
+		return bytes.Replace(reply, []byte(`"settings":[`), []byte(`"settings":[{},`), 1)
+	}, nil)
+	cfg := config(url, true)
+	cfg.MutateSettings = true
+	r := run(t, cfg)
+	if r.Status("settings") != "fail" || slices.ContainsFunc(seen(), func(s string) bool { return strings.HasPrefix(s, "PUT /settings") }) {
+		t.Errorf("settings %s, requests %v", r.Status("settings"), writes(seen()))
+	}
+}
+
+// A kit that stops writing during the settings step judges none of the step's
+// checks, the two the step judges beside settings included. The stop comes with
+// the step's last request, so no later send of the step marks them for it.
+func TestAStopDuringTheSettingsStepCutsItsChecksShort(t *testing.T) {
+	var puts, last, stepPuts int
+	var k *kit
+	mutateOnce := func() {
+		url, _ := wrapped(t, func(_ http.ResponseWriter, r *http.Request, _ http.Handler) bool {
+			switch {
+			case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/settings/"):
+				if puts++; puts == last {
+					k.stopReason = "stopped by the test"
+				}
+			case r.URL.Path == "/plan" && puts > 0 && stepPuts == 0:
+				stepPuts = puts // the next step has begun
+			}
+			return false
+		})
+		cfg := config(url, true)
+		cfg.MutateSettings = true
+		var err error
+		if k, err = newKit(context.Background(), cfg); err != nil {
+			t.Fatal(err)
+		}
+		k.reads()
+		if err := k.mutate(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mutateOnce() // counts the step's writes
+	if stepPuts < 2 {
+		t.Fatalf("the settings step sent %d setting writes", stepPuts)
+	}
+	puts, last = 0, stepPuts
+	mutateOnce()
+	for _, id := range []string{"settings", "strict-requests", "requests.exact-names"} {
+		if got := k.at(id).notJudged; !strings.HasPrefix(got, "not judged: the run stopped before") {
+			t.Errorf("%s: %q", id, got)
+		}
 	}
 }
 
@@ -1826,6 +1887,12 @@ func storageServing(t *testing.T, reachTaken func() string) string {
 		case "/capabilities":
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, r)
+			if rec.Code != http.StatusOK { // the transport probes' refusals pass through as sent
+				maps.Copy(w.Header(), rec.Header())
+				w.WriteHeader(rec.Code)
+				_, _ = w.Write(rec.Body.Bytes())
+				return true
+			}
 			var doc map[string]any
 			_ = json.Unmarshal(rec.Body.Bytes(), &doc)
 			doc["kind"] = "storage"
@@ -1854,6 +1921,9 @@ func TestTheStorageProfilesReadsAreHeldToCurrent(t *testing.T) {
 	r = run(t, config(storageServing(t, func() string { return time.Now().UTC().Format(time.RFC3339Nano) }), false))
 	if r.Status("current") != "pass" {
 		t.Errorf("a live /reach failed current: %+v", failures(r))
+	}
+	if r.Status("transport.refusals") != "pass" {
+		t.Errorf("the storage wrapper spoils the add-on's refusals: %+v", failures(r))
 	}
 }
 
