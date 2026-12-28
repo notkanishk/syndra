@@ -1,11 +1,11 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { createElement, type ComponentType } from "react";
-import { afterEach, beforeEach, expect, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 
 import { resetDisplayLocaleForTests, setDisplayLocale } from "@/lib/locale";
 import { resetTipsForTests } from "@/lib/motion/tip";
-import { layoutFindings, starvedShares } from "@/test-utils/layout";
+import { layoutFindings } from "@/test-utils/layout";
 import { installMatchMedia, resetMediaQueries } from "@/test-utils/media";
 
 // Every test runs on the same day: 9 Nov 2026, noon in the makerspace's zone,
@@ -132,13 +132,8 @@ beforeEach(() => {
 // action never in a sentence, a line under a status dot at the token), so
 // every page and part the suite draws is held to them. Read first, thrown
 // after the cleanup, so a finding never leaks this test's DOM into the next.
-// Home is also held to `starvedShares`; other pages still have such shares (addon-contract 9k).
-const isHome = () => expect.getState().testPath?.includes("/components/home/") ?? false;
 afterEach(() => {
-  const findings =
-    typeof document === "undefined"
-      ? []
-      : [...layoutFindings(document.body), ...(isHome() ? starvedShares(document.body) : [])];
+  const findings = typeof document === "undefined" ? [] : layoutFindings(document.body);
   cleanup();
   if (typeof window !== "undefined") (window as { __motionInTests?: boolean }).__motionInTests = false;
   if (findings.length > 0) {

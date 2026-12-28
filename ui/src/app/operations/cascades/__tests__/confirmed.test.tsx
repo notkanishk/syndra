@@ -77,7 +77,8 @@ describe("Change history: sent vs. confirmed", () => {
     renderPage();
 
     expect(screen.getByText("3 confirmed by Zitadel")).toBeInTheDocument();
-    expect(screen.getByText(/all of them went through/)).toBeInTheDocument();
+    // jsdom has no layout: at 320 the rule that keeps the sentence in the card is the class.
+    expect(screen.getByText(/all of them went through/)).toHaveClass("[overflow-wrap:anywhere]");
   });
 
   it("distinguishes sent from confirmed when read-back is still pending", () => {

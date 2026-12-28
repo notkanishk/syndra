@@ -412,7 +412,8 @@ function EventRow({
           </span>
           {/* Outcome has its own column from desktop up; below it, it sits under the sentence. */}
           <span className="inline-flex items-center gap-2 text-small desktop:hidden">
-            {outcomeWord}
+            {/* At 320 the date wraps, not the word ("Not acted on" lost 3px). */}
+            <span className="flex-none">{outcomeWord}</span>
             <span className="font-normal text-faint tablet:hidden">
               · {formatWhen(row.at)}
             </span>
