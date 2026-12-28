@@ -19,9 +19,11 @@ Four buckets, in the order they actually unblock each other:
 
 For the owner to decide. Nothing here has been closed or merged. `ready-for-human`
 
-**Close candidates (15).** Each reads as already decided, built or declined.
+**Close candidates (17).** Each reads as already decided, built or declined.
 
-- `addon-contract:5.3a`: Its only listed difference moved to 5.3b, which is done.
+- `addon-contract:5.3a`: Its only listed difference moved to 5.3b, which is done; the reference's adopt and release, the other open line, are served (`addons/reference/reference.go`, checked 29 Dec 2026).
+- `addon-contract:6.3`: Built: the Go half, 6.3r and the UI half are ticked, and every header requirement is in the code (checked 29 Dec 2026). The one deferral, redacting a remembered `/calls` reply, is now its own ticket, 6.3s.
+- `addon-contract:7t`: Built: 7t-1 to 7t-8 are ticked; the header's three defects are gone (drift no longer matches on `account_id`, checked 29 Dec 2026).
 - `addon-platform:9.11`: Built; the plan step is left out on purpose.
 - `addon-transport-derived-keys:9.11`: Proposed separately as the reconciliation-as-merge change.
 - `architecture-deepening:6`: Taken up as the addon-contract change.
