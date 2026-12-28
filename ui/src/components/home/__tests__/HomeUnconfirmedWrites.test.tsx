@@ -236,4 +236,20 @@ describe("Home shows a write Zitadel accepted and has not confirmed", () => {
     expect(reason.className).not.toContain("truncate");
     expect(reason.className).toContain("[text-wrap:pretty]");
   });
+
+  // jsdom has no layout: the classes are the rule.
+  it("keeps the roles cell on a row with no roles, and no empty seat line on a phone", async () => {
+    state.unconfirmed = {
+      count: 1,
+      top: [{ id: "outbox-1", op_type: "grant", user_id: "u-a", project_id: "p1", applied_at: new Date().toISOString() }],
+    };
+    renderHome();
+
+    const row = (await screen.findByRole("link", { name: "u-a" })).closest("[data-card-row]") as HTMLElement;
+    const roles = row.querySelector('[class*="tablet:w-[250px]"]') as HTMLElement;
+    expect(roles).toBeTruthy();
+    expect(roles.textContent).toBe("");
+    expect(roles.className).toContain("max-tablet:empty:hidden");
+    expect(row.className).toContain("max-tablet:[&>[data-action-seat]:empty]:hidden");
+  });
 });
