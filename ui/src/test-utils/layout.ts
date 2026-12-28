@@ -194,30 +194,31 @@ export function unsizedColumns(root: Element): string[] {
   return found;
 }
 
+const TIERS = [["", "max-tablet"], ["", "max-desktop", "tablet"], ["", "tablet", "desktop"]];
+
 /**
  * A row's share with no minimum starves: flex breaks the line on each part's basis held to its
- * min-width, so `flex-1` alone reports only its longest word and `min-w-0` reports 0, and its words
- * are squeezed beside the next column (staging, 28 Dec: "Ends 31 Dec" in 14px at 1100). A truncated
- * name gives up its end by design. A minimum, basis or truncate excuses a share only where it holds on
- * a phone: unprefixed or `max-tablet:`.
+ * min-width, so `flex-1` alone reports 0 and its words are squeezed beside the next column
+ * (staging, 28 Dec: "Ends 31 Dec" in 14px at 1100). A truncated name gives up its end by design.
+ * Judged in each width tier: a tier's later prefix wins. Rows wrap at every width, so the minimum must hold at each.
  * Run over Home only (test-setup); addon-contract 9k lists the other pages that still have such shares.
  */
 export function starvedShares(root: Element): string[] {
   const found: string[] = [];
   for (const part of Array.from(root.querySelectorAll("[data-card-row] > *"))) {
-    const all = (part.getAttribute("class") ?? "").split(/\s+/);
-    const share = all.some((c) => /^(?:[a-z-]+:)*(?:min-w-0|flex-1|grow|flex-\[[1-9])/.test(c));
-    if (!share) continue;
-    const held = all
-      .map((c) => c.replace(/^max-tablet:/, ""))
-      .some(
-        (c) =>
-          c === "truncate" ||
-          /^basis-(?!\[?0(?![.\d]))/.test(c) ||
-          /^flex-\[\d+_\d+_(?!0)/.test(c) ||
-          /^min-w-(?!(?:0|\[0[a-z%]*\]|\(0\))$)/.test(c),
-      );
-    if (!held) found.push(`a row's flexing column with no minimum: [${part.getAttribute("class")}] "${words(part).slice(0, 60)}"`);
+    const classes = (part.getAttribute("class") ?? "").split(/\s+/).map((c) => c.match(/^(?:(.*):)?([^:]*)$/) ?? []);
+    const starved = TIERS.some((tier) => {
+      const at = (re: RegExp) =>
+        tier.flatMap((prefix) => classes.filter(([, p = "", name]) => p === prefix && re.test(name))).pop()?.[2] ?? "";
+      const grow = at(/^(flex-(\d+|auto|none|initial|\[.*\])|(flex-)?grow(-.+)?)$/);
+      if (!/^(flex-([1-9]\d*|auto)|flex-\[(?!0[_\]])[\d.]+(_.*)?\]|(flex-)?grow(-(?!0$).+)?)$/.test(grow)) return false;
+      if (at(/^(hidden|block|inline|inline-block|flex|inline-flex|grid|contents)$/) === "hidden") return false;
+      if (at(/^truncate$/) || !/^(|min-w-(0|auto|\[0[a-z%]*\]|\(0\)))$/.test(at(/^min-w-/))) return false;
+      const basis = at(/^basis-/) || at(/^flex-(\d+|auto|\[.*\])$/);
+      return !/^(basis-(?!\[?0[a-z%]*\]?$)|flex-auto$|flex-\[[\d.]+_[\d.]+_(?!0[a-z%]*\]))/.test(basis);
+    });
+    if (starved)
+      found.push(`a row's flexing column with no minimum: [${part.getAttribute("class")}] "${(part.textContent ?? "").slice(0, 60)}"`);
   }
   return found;
 }

@@ -3,6 +3,8 @@ import { motionInTests } from "@/test-utils/motion";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Home } from "@/components/home/Home";
@@ -158,7 +160,8 @@ describe("Home's two columns", () => {
       "Not confirmed",
       "Pending changes",
     ]);
-    const source = readFileSync("src/components/home/Home.tsx", "utf8");
+    // Limit: only Home.tsx is counted, so a card defined in another file is not.
+    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../Home.tsx"), "utf8");
     expect(screen.getAllByTestId("card-count")).toHaveLength(source.match(/<CardHeader\b/g)!.length);
   });
 
