@@ -168,13 +168,13 @@ func (s *server) availability(operationID string) (bool, string) {
 // unchecked (call). Unread holds nothing here: every call answers busy until
 // the check has answered (NAS.ready).
 func (s *server) unavailable(operationID string) *versionHeld {
-	held := &versionHeld{version: s.nas.Version(), verdict: compat.Missing}
+	held := &versionHeld{version: s.nas.Version(), verdict: compat.Missing, stopped: true}
 	for _, method := range methodsFor(operationID) {
-		switch v := s.nas.verdictOf(method); {
-		case v == compat.Missing:
-			held.functions = append(held.functions, method)
-		case v == compat.Changed && !readOperation(operationID):
-			held.functions, held.verdict = append(held.functions, method), compat.Changed
+		switch v := s.nas.verdict(method); {
+		case v.State == compat.Missing:
+			held.functions, held.stopped = append(held.functions, method), false
+		case v.State == compat.Changed && !readOperation(operationID):
+			held.functions, held.verdict, held.stopped = append(held.functions, method), compat.Changed, held.stopped && v.Observed
 		}
 	}
 	if len(held.functions) == 0 {
@@ -246,6 +246,17 @@ type VersionFunction struct {
 	Verdict string   `json:"verdict"`
 	Detail  string   `json:"detail,omitempty"`
 	Holds   []string `json:"holds,omitempty"`
+	// Observed is every stored record of the function seen misbehaving
+	// (design-version-check §12.5); absent when there is none.
+	Observed []ObservedRecord `json:"observed,omitempty"`
+}
+
+// ObservedRecord is one stored record (Hold) as health says it.
+type ObservedRecord struct {
+	Subject  string    `json:"subject"`
+	Detail   string    `json:"detail"`
+	Narrowed bool      `json:"narrowed"`
+	SeenAt   time.Time `json:"seen_at"`
 }
 
 // versionCheck is health's version_check, from the report (design-version-
@@ -265,14 +276,24 @@ func (s *server) versionCheck() VersionCheck {
 		return v
 	}
 	v.State, v.Note, v.CheckedAt = "unchanged", "", &at
+	// The records of functions seen misbehaving (held.go), listed on their
+	// function. Unreadable: none listed, and the verdict still holds them.
+	holds, err := s.store.Holds()
+	if err != nil {
+		logStoreFailure("stopped functions", "health", err)
+	}
 	var off []string
 	for _, name := range slices.Sorted(maps.Keys(report)) {
-		f := VersionFunction{Name: name, Effect: "write", Verdict: string(report[name].State), Detail: report[name].Detail}
+		f := VersionFunction{Name: name, Effect: "write", Verdict: string(report[name].State), Detail: report[name].Detail,
+			Observed: observedRecords(holds, name)}
 		if readMethods[name] {
 			f.Effect = "read"
 		}
 		if report[name].State != compat.Unchanged {
-			off = append(off, name+" ("+f.Verdict+")")
+			v.State = "changed"
+			if !report[name].Observed {
+				off = append(off, name+" ("+f.Verdict+")")
+			}
 			for _, op := range operationSet(nil) {
 				if slices.Contains(methodsFor(op.ID), name) && s.unavailable(op.ID) != nil {
 					f.Holds = append(f.Holds, op.ID)
@@ -286,10 +307,12 @@ func (s *server) versionCheck() VersionCheck {
 		if len(off) == 1 {
 			fns = "function"
 		}
-		v.State = "changed"
 		v.Note = "TrueNAS " + strings.TrimPrefix(version, "TrueNAS-") + " changed " + strconv.Itoa(len(off)) + " " + fns +
 			" Syndra uses: " + strings.Join(off, ", ") + ". They stay off; everything else works. Update the add-on."
 	}
+	// A record's part, after the changed functions' (design-version-check
+	// §12.2): it ends on Try again, never on updating the add-on.
+	v.Note = strings.TrimSpace(v.Note + " " + stoppedNote(holds))
 	return v
 }
 

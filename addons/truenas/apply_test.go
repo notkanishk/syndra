@@ -118,6 +118,9 @@ func (m *mutatingRPC) remember(params any) {
 		m.nextUID = uid
 	}
 	locked, _ := create["locked"].(bool)
+	if v, ok := m.divergeOn["locked"].(bool); ok {
+		locked = v // a create that keeps something other than it was sent
+	}
 	smb, _ := create["smb"].(bool)
 	// As TrueNAS keeps it: an account made with password_disabled reads back
 	// with it, so it has no usable password until password.set.
@@ -343,6 +346,9 @@ func applyServer(t *testing.T, users string) (*server, *mutatingRPC) {
 	s.nas.version = "25.04.2"
 	checked(s.nas)
 	s.nas.selfName, s.nas.selfUID = "syndra", 3001 // as testServer
+	if err := s.startHolds(); err != nil {
+		t.Fatal(err)
+	}
 	return s, m
 }
 
@@ -1378,9 +1384,11 @@ func TestATruncatedReadStillConvergesASubjectItFound(t *testing.T) {
 // coercion and silent refusal all look like this, and the projection reported
 // every one of them as a clean, confirmed write.
 func TestTheFingerprintComesFromTheReadAndNotFromTheRequest(t *testing.T) {
-	s, m := applyServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":true,"smb":false,"groups":[42]}]`)
-	// The write says unlock; the target keeps it locked.
-	m.divergeOn = map[string]any{"locked": true}
+	s, m := applyServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":true,"smb":false,"groups":[]}]`)
+	// The write says join lab_makers; the target keeps the account in no
+	// group. A closed field read back otherwise is sent again (confirm), so
+	// the field that diverges here is one TrueNAS resolves on write.
+	m.divergeOn = map[string]any{"groups": []any{}}
 	if err := s.store.PutBinding(Binding{SubjectID: "sub-1", Username: "charlotte", UID: 3001, UIDKind: uidKindAccount}); err != nil {
 		t.Fatal(err)
 	}
@@ -1403,7 +1411,7 @@ func TestTheFingerprintComesFromTheReadAndNotFromTheRequest(t *testing.T) {
 		t.Fatalf("the fingerprint must digest what the target holds\n  got  %s\n  want %s",
 			out.Fingerprint, want)
 	}
-	if enabled, ok := out.Observed[FieldEnabled].(bool); !ok || enabled {
+	if groups, ok := out.Observed[FieldGroup].([]any); !ok || len(groups) != 0 {
 		t.Fatalf("observed must report what the target stored, not what was asked: %v", out.Observed)
 	}
 }

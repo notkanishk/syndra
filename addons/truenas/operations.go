@@ -323,6 +323,8 @@ func (s *server) runOperation(ctx context.Context, name string, req OperationReq
 		return s.adoptAccount(ctx, req)
 	case "account.release":
 		return s.releaseAccount(req)
+	case "function.retry":
+		return s.retryFunction(req)
 	case "activity.get":
 		return s.smbActivity(ctx, req)
 	case "storage.status":
@@ -619,7 +621,7 @@ func (s *server) purgeAccount(ctx context.Context, req OperationRequest) (Operat
 		return OperationResult{}, http.StatusServiceUnavailable,
 			fmt.Errorf("%w: the elevated session's methods could not be read: %v", ErrNotSent, err)
 	}
-	if v := compat.Check(baselines, elevatedDeps, listing).Verdict("user.delete"); v.State != compat.Unchanged {
+	if v := compat.Check(baselines, elevatedDeps, listing, nil).Verdict("user.delete"); v.State != compat.Unchanged {
 		return OperationResult{}, http.StatusServiceUnavailable,
 			&versionHeld{version: s.nas.Version(), functions: []string{"user.delete"}, verdict: v.State}
 	}

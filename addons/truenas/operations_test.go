@@ -1020,7 +1020,7 @@ func TestAnUnknownOperationIsNotFoundBeforeAnyGate(t *testing.T) {
 // reason, 503 TARGET_VERSION_UNSUPPORTED naming the function, nothing sent.
 func TestAMissingMethodRefusesWhatTheManifestWithdraws(t *testing.T) {
 	s, _ := opServer(t)
-	s.nas.report = compat.Check(baselines, deps, edited(t, "user.update", true))
+	s.nas.report = compat.Check(baselines, deps, edited(t, "user.update", true), nil)
 	ok, reason := s.availability("password.set")
 	if ok {
 		t.Fatal("password.set is offered on a NAS without user.update")

@@ -410,7 +410,7 @@ func TestAGateOnAnUnreadCheckIsBusy(t *testing.T) {
 	s, _ := homeServer(t, homeUser, nil, nil)
 	connect(t, s.nas)
 	s.nas.report, s.nas.probeDue = nil, s.nas.now().Add(time.Minute)
-	_, err := s.gate(t.Context(), nil, desiredState{})
+	_, err := s.gate(t.Context(), caller{}, nil, desiredState{})
 	if !errors.Is(err, ErrBusy) || !errors.Is(err, ErrNotSent) || errors.As(err, new(*versionHeld)) {
 		t.Fatalf("want busy, nothing sent, never held; got %v", err)
 	}

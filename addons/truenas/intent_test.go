@@ -356,6 +356,7 @@ func TestTheReadPathRefusesAWrite(t *testing.T) {
 func TestEveryNASWriteGoesThroughTheSeam(t *testing.T) {
 	inMutateOnly := map[string]bool{
 		"callOnce": true, "PutBinding": true, "BindIfFree": true, "DeleteBinding": true, "PutSetting": true,
+		"PutHold": true, "DeleteHold": true,
 	}
 	allowed := map[string][]string{
 		"sendWrite": {"send"},

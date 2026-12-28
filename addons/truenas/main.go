@@ -311,18 +311,6 @@ func run() error {
 	recoverInDoubt(mlog)
 
 	nas := newNAS(dialTrueNAS(cfg.nasURL, cfg.nasAPIKey, cfg.nasVerify))
-	// Probed at startup so `/capabilities` can answer with a version straight
-	// away, and non-fatally: an add-on that refused to start because the NAS
-	// was off would be unreachable in exactly the situation an operator is
-	// trying to diagnose. Nothing depends on this succeeding — every call
-	// re-probes a fresh connection — which is what stops an add-on that started
-	// first from refusing mutations for the rest of its life.
-	if err := nas.Probe(context.Background()); err != nil {
-		log.Printf("[STARTUP] could not read the target version yet: %v", err)
-	} else {
-		log.Printf("[STARTUP] target version %s", nas.Version())
-	}
-
 	life := newLifecycle(cfg.lifecycle)
 	if state, note := life.State(); state != LifecycleActive {
 		log.Printf("[STARTUP] lifecycle=%s (%s)", state, note)
@@ -349,6 +337,23 @@ func run() error {
 			return dialTrueNAS(cfg.nasURL, apiKey, cfg.nasVerify)()
 		},
 		stats: statsClock{zone: cfg.statsZone, every: cfg.statsEvery},
+	}
+	// The stopped functions, before the first probe: it judges with them, and
+	// a connect on another TrueNAS version deletes them (held.go). Unreadable,
+	// every write still reads them before it is sent (admit), so not fatal.
+	if err := srv.startHolds(); err != nil {
+		log.Printf("[STARTUP] could not read the stopped functions: %v", err)
+	}
+	// Probed at startup so `/capabilities` can answer with a version straight
+	// away, and non-fatally: an add-on that refused to start because the NAS
+	// was off would be unreachable in exactly the situation an operator is
+	// trying to diagnose. Nothing depends on this succeeding — every call
+	// re-probes a fresh connection — which is what stops an add-on that started
+	// first from refusing mutations for the rest of its life.
+	if err := nas.Probe(context.Background()); err != nil {
+		log.Printf("[STARTUP] could not read the target version yet: %v", err)
+	} else {
+		log.Printf("[STARTUP] target version %s", nas.Version())
 	}
 
 	tlsConf, err := serverTLS(cfg)

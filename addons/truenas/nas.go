@@ -229,6 +229,15 @@ type NAS struct {
 	report compat.Report
 	// checkedAt is when report was swapped in: version_check.checked_at.
 	checkedAt time.Time
+	// methods is the method list report was checked from, nil while unread,
+	// and observed the functions' own records of misbehaviour (held.go):
+	// report is Check of the two, re-run whenever observed changes (observe).
+	methods  map[string]json.RawMessage
+	observed []compat.Observed
+	// onVersion runs once a probe has read the version and before it checks
+	// the methods: a connect on another version deletes the records
+	// (design-version-check §12.4). Nil: nothing to settle.
+	onVersion func(version string)
 }
 
 func newNAS(dial dialer) *NAS {
@@ -357,7 +366,7 @@ func (n *NAS) session(ctx context.Context) (rpc, uint64, error) {
 	// on a live session, not to delay the first read on a fresh one. It starts
 	// unread, so no call on it is judged by the last connection's report: a
 	// reconnect may land on an upgraded NAS (design-version-check §3).
-	n.client, n.report, n.probeDue, n.probeWait = c, nil, time.Time{}, 0
+	n.client, n.report, n.methods, n.probeDue, n.probeWait = c, nil, nil, time.Time{}, 0
 	n.conns++
 	// A login is an interaction. Without this the connection reads as idle from
 	// the moment it opens, and the probe fires in front of the very first call
@@ -515,9 +524,12 @@ func (n *NAS) probe(done chan struct{}, conn uint64, needVersion, needSelf, need
 		n.readSelf(ctx)
 		cancel()
 	}
-	var report compat.Report
+	var methods map[string]json.RawMessage
 	if versionRead && needReport {
-		report = n.checkMethods()
+		methods = n.checkMethods()
+	}
+	if methods != nil && n.onVersion != nil {
+		n.onVersion(n.Version())
 	}
 
 	n.mu.Lock()
@@ -529,8 +541,9 @@ func (n *NAS) probe(done chan struct{}, conn uint64, needVersion, needSelf, need
 		// connection, and the new one starts unread and probes afresh.
 		return
 	}
-	if report != nil {
-		n.report, n.checkedAt = report, n.now()
+	if methods != nil {
+		n.methods = methods
+		n.report, n.checkedAt = compat.Check(baselines, deps, methods, n.observed), n.now()
 	}
 	if !versionRead {
 		n.version = ""
@@ -568,10 +581,10 @@ var checkServices = func() []string {
 	return slices.Compact(out)
 }()
 
-// checkMethods asks the NAS for its methods, per service, and checks them
-// against the shipped captures. Nil when any service could not be read: the
-// whole report stays unread (design §8).
-func (n *NAS) checkMethods() compat.Report {
+// checkMethods asks the NAS for its methods, per service, for checking against
+// the shipped captures. Nil when any service could not be read: the whole
+// report stays unread (design §8).
+func (n *NAS) checkMethods() map[string]json.RawMessage {
 	methods := map[string]json.RawMessage{}
 	for _, service := range checkServices {
 		var listing map[string]json.RawMessage
@@ -584,7 +597,19 @@ func (n *NAS) checkMethods() compat.Report {
 		}
 		maps.Copy(methods, listing)
 	}
-	return compat.Check(baselines, deps, methods)
+	return methods
+}
+
+// observe re-runs the check with the functions' own records as they now stand
+// (design-version-check §12.2), and moves checked_at: the report changed,
+// though no schema was read. While unread, the next probe takes them.
+func (n *NAS) observe(observed []compat.Observed) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.observed = observed
+	if n.methods != nil {
+		n.report, n.checkedAt = compat.Check(baselines, deps, n.methods, observed), n.now()
+	}
 }
 
 // baselines are the captures shipped in the binary. Unreadable is a build
@@ -789,7 +814,7 @@ func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any)
 		return 0, err
 	}
 	n.ensureProbed(ctx)
-	if err := n.ready(method); err != nil {
+	if err := n.ready(ctx, method); err != nil {
 		return 0, fmt.Errorf("%s: %w", method, err)
 	}
 
@@ -869,16 +894,20 @@ func (n *NAS) reconnectedSince(conn uint64) bool {
 
 // verdictOf is a method's verdict in the report: unread while there is none,
 // and unchanged for a method the check does not judge (the check's own reads).
-func (n *NAS) verdictOf(method string) compat.State {
+func (n *NAS) verdictOf(method string) compat.State { return n.verdict(method).State }
+
+// verdict is method's whole verdict: unread while there is no report, and
+// unchanged for a method the check does not judge.
+func (n *NAS) verdict(method string) compat.Verdict {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.report == nil {
-		return compat.Unread
+		return compat.Verdict{State: compat.Unread}
 	}
 	if v, judged := n.report[method]; judged {
-		return v.State
+		return v
 	}
-	return compat.Unchanged
+	return compat.Verdict{State: compat.Unchanged}
 }
 
 // checksOwn are the version check's own calls: the only ones answered while
@@ -892,7 +921,9 @@ var checksOwn = map[string]bool{"system.version": true, "auth.me": true, "core.g
 // (notReady), with the wait until the check's next try. A write's own
 // verdict is read here too, so a session that reconnected onto a changed
 // version since the route's gate sends nothing (versionHeld).
-func (n *NAS) ready(method string) error {
+// A write stopped only for misbehaviour goes out when its ctx carries Try
+// again's admission for it (server.admit).
+func (n *NAS) ready(ctx context.Context, method string) error {
 	if checksOwn[method] {
 		return nil
 	}
@@ -910,8 +941,8 @@ func (n *NAS) ready(method string) error {
 		}
 		return notReady{wait}
 	}
-	if v := n.report[method]; !readMethods[method] && v.State != compat.Unchanged {
-		return &versionHeld{version: n.version, functions: []string{method}, verdict: v.State}
+	if v := n.report[method]; !readMethods[method] && v.State != compat.Unchanged && !(v.Observed && admitted(ctx, method)) {
+		return &versionHeld{version: n.version, functions: []string{method}, verdict: v.State, stopped: v.Observed}
 	}
 	return nil
 }

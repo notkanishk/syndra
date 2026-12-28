@@ -638,7 +638,16 @@ func (s *server) handleApply(w http.ResponseWriter, r *http.Request, body []byte
 // applyNow is one apply that was not a replay, admitted by the lifecycle gate
 // and alone for its subject (once).
 func (s *server) applyNow(ctx context.Context, w http.ResponseWriter, req ApplyRequest) {
+	// Try again's arm is spent here, the one place (design-version-check
+	// §12.4): by any apply for the trial's subject under another call_id,
+	// before it runs, so it answers as at rest; and by the trial's own, once it
+	// answers anything but "nothing was sent", which leaves its row queued.
+	who := applyCaller(req)
+	s.spendTrials(who, func(t Trial) bool { return t.Subject == req.Subject && t.CallID != req.CallID })
 	outcome, status, err := s.applyOne(ctx, req)
+	if !errors.Is(err, ErrNotSent) && !errors.Is(err, errTornRead) {
+		s.spendTrials(who, func(t Trial) bool { return t.CallID == req.CallID })
+	}
 	switch {
 	case writeUnsupported(w, err, true):
 		// A function this change needs is not unchanged (gate, sendWrite's
@@ -703,7 +712,7 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 	if undecodable(err) {
 		// A reply this add-on could not read: the version check says whether
 		// a changed function is why (gate), before the read's own failure.
-		if _, err := s.gate(ctx, current, desired); err != nil {
+		if _, err := s.gate(ctx, applyCaller(req), current, desired); err != nil {
 			return ApplyOutcome{}, http.StatusServiceUnavailable, err
 		}
 	}
@@ -763,10 +772,18 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 		}, http.StatusConflict, nil
 	}
 
+	// A subject a record names applies as blocked, unless this apply is its
+	// armed trial (design-version-check §12.2, §12.4).
+	if out, stop, err := s.stopped(req.Subject, func(h Hold) bool { return admits(h, applyCaller(req)) }, current); err != nil {
+		return ApplyOutcome{}, http.StatusInternalServerError, err
+	} else if stop {
+		return out, http.StatusUnprocessableEntity, nil
+	}
+
 	// What the read settles is answered above, as itself. Judged now, before
 	// the first write: what this apply will call, against the version check
 	// (gate), with current as just read.
-	ctx, err = s.gate(ctx, current, desired)
+	ctx, err = s.gate(ctx, applyCaller(req), current, desired)
 	if err != nil {
 		return ApplyOutcome{}, http.StatusServiceUnavailable, err
 	}
@@ -1184,7 +1201,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 	//
 	// The same call the plan path already makes, so this is a second read per
 	// applied subject rather than a new class of work.
-	applied, err := s.readBack(ctx, current.Username)
+	read, err := s.readBack(ctx, current.Username)
 	if err != nil {
 		// The write happened and its result is unknown. Reported as both of
 		// those things: the effect is `applied`, because it was, and nothing
@@ -1212,6 +1229,18 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		}, http.StatusOK, nil
 	}
 
+	// A closed field read back as other than asked is sent once more, and read
+	// back once more (design-version-check §12.1).
+	sure := s.confirm(ctx, who, "user.update", closed(update), read)
+	switch {
+	case sure.account == nil:
+		return notConfirmed(req.Subject, describeChange(update, desired.groups), current.Username,
+			accountID(current.UID), desired.standingOf(current)), http.StatusOK, nil
+	case sure.left != "":
+		return heldOutcome(req.Subject, "user.update", sure.left, false, sure.account), http.StatusUnprocessableEntity, nil
+	}
+	applied := sure.account
+
 	quota, err := s.convergeQuota(ctx, who, desired, homeAfter, current.UID)
 	if err != nil {
 		// The account update landed; the limit did not. Said, not swallowed:
@@ -1228,6 +1257,9 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		// The rest landed; SMB did not, and saying only what landed would read
 		// as fully converged.
 		detail += " " + smbWait
+	}
+	if sure.second {
+		detail += " " + tookSecond
 	}
 	return ApplyOutcome{
 		Subject: req.Subject, Effect: EffectApplied,
@@ -1394,6 +1426,17 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 	if readErr != nil {
 		return acted(fmt.Errorf("account %s was created and could not be read back: %w", binding.Username, readErr))
 	}
+	// Once the binding is recorded, so a resend that fails leaves the account
+	// bound (design-version-check §12.1).
+	sure := s.confirm(ctx, who, "user.create", closed(create), created)
+	switch {
+	case sure.account == nil:
+		return notConfirmed(req.Subject, fmt.Sprintf("Created %s.", binding.Username), binding.Username,
+			accountID(created.UID), desired.standingOf(created)), http.StatusOK, nil
+	case sure.left != "":
+		return heldOutcome(req.Subject, "user.update", sure.left, true, sure.account), http.StatusUnprocessableEntity, nil
+	}
+	created = sure.account
 
 	detail := fmt.Sprintf("Created %s.", binding.Username)
 	if home.path != "" {
@@ -1406,6 +1449,9 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 	}
 	if home.note != "" {
 		detail += " " + home.note
+	}
+	if sure.second {
+		detail += " " + tookSecond
 	}
 
 	return ApplyOutcome{
@@ -1555,7 +1601,14 @@ func (s *server) send(ctx context.Context, c caller, method string, params, out 
 	if err := unjudged(ctx, method); err != nil {
 		return err // before its intent: nothing was sent
 	}
-	return s.mutate(c, method, func() error { return s.nas.sendWrite(ctx, method, params, out) })
+	return s.mutate(c, method, func() error {
+		// A function a record stops lets only the armed trial through (held.go).
+		ctx, err := s.admit(ctx, c, method)
+		if err != nil {
+			return err
+		}
+		return s.nas.sendWrite(ctx, method, params, out)
+	})
 }
 
 // resultOf is what a result record says became of a write.

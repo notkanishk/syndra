@@ -51,7 +51,8 @@ func (s *server) applyFunctions(ctx context.Context, current *Subject, desired d
 	}
 	switch {
 	case current == nil && !noAccountToSwitchOff(current, desired):
-		needs = append(needs, "group.create", "group.delete", "user.create") // createAndConverge, undoGroup
+		// createAndConverge, undoGroup, and confirm's second try
+		needs = append(needs, "group.create", "group.delete", "user.create", "user.update")
 	case current != nil && decide(current, desired, home).writes():
 		needs = append(needs, "user.update")
 	}
@@ -76,21 +77,22 @@ func (s *server) applyFunctions(ctx context.Context, current *Subject, desired d
 // nothing sent; busy (notReady) while the check has not answered, which only a
 // reconnect since locate's reads can leave. Else ctx carries the functions
 // judged unchanged, and NAS.call and sendWrite refuse any other (unjudged), so
-// no apply calls a function the check did not judge.
-func (s *server) gate(ctx context.Context, current *Subject, desired desiredState) (context.Context, error) {
+// no apply calls a function the check did not judge. A function stopped only
+// for misbehaviour is judged for the one apply Try again armed (trialAdmits).
+func (s *server) gate(ctx context.Context, who caller, current *Subject, desired desiredState) (context.Context, error) {
 	needs, optional := s.applyFunctions(ctx, current, desired)
-	held := &versionHeld{version: s.nas.Version(), verdict: compat.Missing}
+	held := &versionHeld{version: s.nas.Version(), verdict: compat.Missing, stopped: true}
 	judged := make(map[string]bool, len(needs)+len(optional))
 	for _, f := range needs {
-		switch s.nas.verdictOf(f) {
-		case compat.Unchanged:
+		switch v := s.nas.verdict(f); {
+		case v.State == compat.Unchanged, v.Observed && s.trialAdmits(who, f):
 			judged[f] = true
-		case compat.Unread:
-			return ctx, s.nas.ready(f)
-		case compat.Missing:
-			held.functions = append(held.functions, f)
+		case v.State == compat.Unread:
+			return ctx, s.nas.ready(ctx, f)
+		case v.State == compat.Missing:
+			held.functions, held.stopped = append(held.functions, f), false
 		default:
-			held.functions, held.verdict = append(held.functions, f), compat.Changed
+			held.functions, held.verdict, held.stopped = append(held.functions, f), compat.Changed, held.stopped && v.Observed
 		}
 	}
 	if len(held.functions) > 0 {
@@ -122,13 +124,23 @@ func judgedAll(ctx context.Context, fns ...string) bool {
 // it needs that are not unchanged, and their verdict: missing when every one
 // is. An apply's (gate), an operation's (unavailable), a write's own
 // (NAS.ready) and the purge's user.delete (purgeAccount).
+// stopped is every one of them stopped for misbehaving in use (design-version-
+// check §12.2), which an update of the add-on does not mend.
 type versionHeld struct {
 	version   string
 	functions []string
 	verdict   compat.State
+	stopped   bool
 }
 
-func (h *versionHeld) Error() string { return h.notSent("nothing was sent") + " Update the add-on." }
+func (h *versionHeld) Error() string {
+	if h.stopped {
+		return "Syndra's add-on stopped " + strings.Join(h.functions, ", ") + " after " + productName +
+			" accepted a change twice and didn't make it, so nothing was sent. Check the account in " + productName +
+			", then press Try again on the system's page."
+	}
+	return h.notSent("nothing was sent") + " Update the add-on."
+}
 
 // notSent is the hold in words, with what it kept from being sent:
 // "TrueNAS 25.10.7 changed user.create, which this add-on needs, so " + what + ".",
