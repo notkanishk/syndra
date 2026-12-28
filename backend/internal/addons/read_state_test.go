@@ -51,6 +51,10 @@ func TestReadOfDatesOnlyAReading(t *testing.T) {
 	}{
 		{"nothing", nil, ReadNone, ReasonAddonUnreachable, 0, false},
 		{"zero date", &Observation{Current: true}, ReadNone, ReasonAddonUnreachable, 0, false},
+		// An undated copy is no reading, but a body that says cooldown is
+		// still a cooldown, with its wait: the read and the skip agree.
+		{"undated cooldown", &Observation{Stale: &Stale{Reason: StaleCooldown, RetryAfter: &retry}}, ReadNone, ReasonCooldown, 9, false},
+		{"undated busy", &Observation{Stale: &Stale{Reason: "busy", RetryAfter: &retry}}, ReadNone, ReasonAddonUnreachable, 0, false},
 		{"now", &Observation{TakenAt: at, Current: true}, ReadNow, "", 0, true},
 		{"app down", &Observation{TakenAt: at, Stale: &Stale{Reason: "unreachable"}}, ReadKept, ReasonAppUnreachable, 0, true},
 		{"cooldown", &Observation{TakenAt: at, Stale: &Stale{Reason: StaleCooldown, RetryAfter: &retry}}, ReadKept, ReasonCooldown, 9, true},
