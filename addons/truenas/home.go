@@ -148,7 +148,8 @@ func (s *server) convergeQuota(ctx context.Context, who caller, desired desiredS
 	}
 	dataset, want, owed, err := s.quotaOwed(ctx, desired, home, uid)
 	if err != nil || !owed {
-		return "", err
+		// Only the limit's reads so far: the limit itself was not sent.
+		return "", readBeforeWrite(err)
 	}
 	return s.setQuota(ctx, who, dataset, want, uid)
 }
