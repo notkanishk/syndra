@@ -70,4 +70,8 @@ var (
 	dbSaveStatsDescriptors       = db.SaveStatsDescriptors
 	// What an operator named a system (SystemNameOf).
 	dbTargetName = db.TargetName
+
+	// releaseVersionHolds makes a target's held changes due now, when its
+	// version report changed (probe).
+	releaseVersionHolds = db.ReleaseVersionHolds
 )

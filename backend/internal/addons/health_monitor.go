@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"math"
+	"reflect"
 	"sync"
 	"time"
 )
@@ -113,7 +114,11 @@ var monitor = newHealthMonitor()
 // reachable true is a success; answered with false is app_unreachable; any
 // other is addon_unreachable with Unread's cause (an open breaker's is the
 // cause that opened it).
-func (m *healthMonitor) observe(target string, h TargetHealth, at time.Time) {
+//
+// It reports whether a success's version report differs from the last one
+// kept, the one place a change of report is seen (design-version-check §14).
+// checked_at is left out: it is re-dated to this clock on every probe (dated).
+func (m *healthMonitor) observe(target string, h TargetHealth, at time.Time) (reportChanged bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r := m.records[target]
@@ -135,6 +140,9 @@ func (m *healthMonitor) observe(target string, h TargetHealth, at time.Time) {
 	next, cause := StateAnswering, ""
 	if ok {
 		r.misses, r.firstMissAt, r.answeredAt, r.lifecycle = 0, time.Time{}, at, h.Lifecycle
+		was, now := r.checked, h.VersionCheck
+		was.CheckedAt, now.CheckedAt = "", ""
+		reportChanged = !reflect.DeepEqual(was, now)
 		r.checked = h.VersionCheck
 	} else {
 		if r.misses == 0 {
@@ -148,7 +156,7 @@ func (m *healthMonitor) observe(target string, h TargetHealth, at time.Time) {
 		}
 	}
 	if next == r.state && cause == r.cause {
-		return
+		return reportChanged
 	}
 	switch {
 	case r.state == StateChecking:
@@ -165,6 +173,7 @@ func (m *healthMonitor) observe(target string, h TargetHealth, at time.Time) {
 	// One line per change, OpenTelemetry's error.type the cause.
 	log.Printf("[ADDON-HEALTH] %s: %s -> %s error.type=%s", target, r.state, next, errorType)
 	r.state, r.cause = next, cause
+	return reportChanged
 }
 
 // setLifecycle records a lifecycle the add-on has just accepted. Without it a

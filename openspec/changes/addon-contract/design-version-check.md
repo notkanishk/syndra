@@ -1288,4 +1288,14 @@ only after it has been asked once.
   read (`?fresh=true`) reads the add-on live, so the counts follow it at
   once. A held row is asked again at its `not_before`, the later of
   `Retry-After` and the monitor's probe interval (30 s): no second path.
+- *Released when the report changes (28 Dec 2026, the owner's yes).* A
+  held row's wait guards nothing once the add-on is updated, so the monitor
+  releases it: where it keeps an answered probe's report (`observe`), a
+  report that differs from the last one kept, `checked_at` aside (re-dated
+  each probe), makes every pending row of that target with a non-empty
+  `held_by` due now, in one UPDATE (`db.ReleaseVersionHolds`). It goes at
+  the next drain tick. Every other re-plan where nothing went out (a failed
+  or broken plan, the mirror, a capped read) is deferred by `deferUnsent`
+  too, with no `held_by`, so it waits the monitor's probe and clears an
+  earlier hold's line.
 - *9j's pick* of one waiting change (§12.4) is not designed here.

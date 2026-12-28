@@ -632,47 +632,38 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 		Email:   subjectEmail(ctx, intent.SubjectID),
 		Desired: intent.Desired(),
 	}})
-	if answer.Outcome != addons.OutcomeSucceeded || len(answer.Outcomes) != 1 {
-		// No fresh fingerprint and no licence to send the stale one: the apply
-		// would be verified against a moment nobody chose. Left claimable and
-		// counted as errored, which is what "we could not establish the state"
-		// means — the row is still queued and the next pass tries again.
-		res.persistErr(intent.OutboxID, "re-read state", fmt.Errorf("the target could not be re-read before dispatch"))
-		return "", true
-	}
-	// A 200 is not the same as a usable answer, and reading only the outcome is
-	// how the two got conflated. The add-on answers from its mirror when the
+	// No fresh fingerprint, and no licence to send the stale one: the apply
+	// would be verified against a moment nobody chose. A 200 is not the same
+	// as a usable answer, either. The add-on answers from its mirror when the
 	// target is unreachable and says so in `current`; it caps a large read and
 	// says so in `truncated`. A fingerprint from either describes something
 	// other than the target's live state, and dispatching against it converges
 	// a subject onto a set computed from a read that could not see them.
-	// A plan Read refuses is read through a function the add-on's app
-	// changed: not the mirror, and named apart from it, whatever `current`
-	// says (9g). Read is the one judge of a plan, as the drift sweep asks it.
-	// Unchecked is the only refusal reachable past a succeeded outcome:
-	// planChunk turns a plan with no read time into a failed one. It is a
-	// version hold, as an apply's: nothing sent, no attempt spent, held by the
-	// functions the plan named (stale.functions, design-version-check §14).
+	// A plan Read refuses as unchecked is read through a function the add-on's
+	// app changed: not the mirror, and named apart from it, whatever `current`
+	// says (9g); Read is the one judge of a plan, as the drift sweep asks it.
+	// It is a version hold, as an apply's: held by the functions the plan
+	// named (stale.functions), waiting the add-on's retry_after
+	// (stale.retry_after), as an apply hold its Retry-After, since each ask
+	// sooner is a full read of the target for the same answer.
+	//
+	// Each is a send where nothing went out, so each goes through
+	// deferUnsent: pending, no attempt spent, the hold's line set or cleared
+	// (design-version-check §14).
 	read, unread := answer.Read()
+	system := systemName(ctx, row.Target)
+	var why string
+	var held []string
 	switch {
-	case unread != nil:
-		var held []string
+	case read.Reason == addons.ReasonUnchecked:
+		why = versionHeldWhy(system, row)
 		if answer.Stale != nil {
 			held = answer.Stale.Functions
 		}
-		// It waits the add-on's retry_after (stale.retry_after), as an apply
-		// hold its Retry-After: each ask sooner is a full read of the target
-		// for the same answer.
-		res.deferUnsent(ctx, row, versionHeldWhy(systemName(ctx, row.Target), row), read.RetryAfter, held)
-		return "", true
-	case !answer.Current:
-		res.persistErr(intent.OutboxID, "re-read state",
-			fmt.Errorf("the add-on answered from its mirror; a provisional fingerprint cannot gate an apply"))
-		return "", true
-	case answer.Truncated:
-		res.persistErr(intent.OutboxID, "re-read state",
-			fmt.Errorf("the re-read hit the target's cap; an absence it reports may be the cap rather than the target"))
-		return "", true
+	case unread != nil, !answer.Current:
+		why = system + " could not be reached"
+	case answer.Truncated, len(answer.Outcomes) != 1:
+		why = system + " could not be read in full"
 	case answer.Outcomes[0].Effect == db.PlanEffectBlocked:
 		// The plan itself says this subject cannot be applied — a name held by
 		// an account nobody has bound, most often. Dispatching it anyway is the
@@ -689,6 +680,10 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 		} else {
 			res.Failed++
 		}
+		return "", true
+	}
+	if why != "" {
+		res.deferUnsent(ctx, row, why, read.RetryAfter, held)
 		return "", true
 	}
 	return answer.Outcomes[0].Fingerprint, false

@@ -285,3 +285,35 @@ func TestDeferPropagation_TheLongestRetryAfterSettles(t *testing.T) {
 		t.Fatalf("status %q due in %.0f s, want pending in about an hour", status, wait)
 	}
 }
+
+// A changed version report releases only the target's held rows (design-
+// version-check §14): due now, while a row waiting for another reason, or
+// held on another target, keeps its wait.
+func TestReleaseVersionHolds_MakesOnlyTheTargetsHeldRowsDue(t *testing.T) {
+	ctx := liveDB(t)
+	if _, err := PG.Exec(ctx, `INSERT INTO targets (target) VALUES ('truenas') ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatalf("seed target: %v", err)
+	}
+	row := func(user, target string, heldBy []string) string {
+		id := outboxRow(t, ctx, user, "community", "", 0, "10 minutes")
+		if _, err := PG.Exec(ctx, `UPDATE propagation_outbox SET target=$2, held_by=$3 WHERE id=$1`, id, target, heldBy); err != nil {
+			t.Fatalf("hold it: %v", err)
+		}
+		return id
+	}
+	held := row("u-held", "truenas", []string{"user.update"})
+	waiting := row("u-waiting", "truenas", []string{})
+	elsewhere := row("u-elsewhere", TargetZitadel, []string{"user.update"})
+	if err := ReleaseVersionHolds(ctx, "truenas"); err != nil {
+		t.Fatalf("ReleaseVersionHolds: %v", err)
+	}
+	for id, wantDue := range map[string]bool{held: true, waiting: false, elsewhere: false} {
+		var due bool
+		if err := PG.QueryRow(ctx, `SELECT not_before <= NOW() FROM propagation_outbox WHERE id=$1`, id).Scan(&due); err != nil {
+			t.Fatal(err)
+		}
+		if due != wantDue {
+			t.Errorf("row %s due %v, want %v", id, due, wantDue)
+		}
+	}
+}

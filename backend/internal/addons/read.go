@@ -814,7 +814,12 @@ func probe(ctx context.Context, target string) {
 	if _, err := Get(target); err != nil {
 		return
 	}
-	monitor.observe(target, readHealth(ctx, target), timeNow().UTC())
+	if !monitor.observe(target, readHealth(ctx, target), timeNow().UTC()) {
+		return
+	}
+	if err := releaseVersionHolds(ctx, target); err != nil {
+		log.Printf("[ADDON-HEALTH] %s's version report changed but its held changes could not be released: %v (each goes at its own wait)", target, err)
+	}
 }
 
 // LastHealth is the monitor's last probe of a target: what a page shows

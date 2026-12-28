@@ -1033,6 +1033,18 @@ func DeferPropagation(ctx context.Context, id, reason string, after time.Duratio
 		 WHERE id=$1 AND status='in_flight'`, reason, after.Seconds(), heldBy)
 }
 
+// ReleaseVersionHolds makes every change the target's version check held due
+// now, in one statement: the add-on's report changed, so the wait a hold set
+// (its Retry-After, design-version-check §14) no longer guards anything, and
+// the background drain asks each again at its next tick.
+func ReleaseVersionHolds(ctx context.Context, target string) error {
+	if _, err := querier(ctx).Exec(ctx, `UPDATE propagation_outbox SET not_before = NOW()
+		WHERE target=$1 AND status='pending' AND cardinality(held_by) > 0 AND not_before > NOW()`, target); err != nil {
+		return fmt.Errorf("release version holds: %w", err)
+	}
+	return nil
+}
+
 // GetPendingPropagations returns rows still in flight (pending or in_flight),
 // oldest first — the operator's "awaiting Zitadel" worklist. Each row carries
 // attempts and not_before, so a row Zitadel didn't take can say when it is
