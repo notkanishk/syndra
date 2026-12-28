@@ -9,6 +9,7 @@
 -- ON CONFLICT DO NOTHING (db/function_holds.go). Partial: no other action is
 -- touched. Expand-only: a backend rolled back across it starts on the newer
 -- schema unchanged, and audit_logs held no such events before this.
+-- Not CONCURRENTLY: it blocks audit_logs writes for one scan at deploy, acceptable at this size.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_logs_function_hold_once
     ON audit_logs (action, resource_id, target_zitadel_user_id, (details->>'function'), (details->>'narrowed'), (details->>'seen_at'))
     WHERE action IN ('addon.function_held', 'addon.function_cleared');

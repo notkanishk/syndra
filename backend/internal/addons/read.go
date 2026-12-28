@@ -934,7 +934,7 @@ func recordStopped(ctx context.Context, target string, report VersionCheck) {
 	if !report.Read() {
 		return
 	}
-	if err := recordFunctionHolds(ctx, target, report.Version, report.holds()); err != nil {
+	if err := recordFunctionHolds(ctx, target, report.Version, report.records()); err != nil {
 		monitor.markUnreleased(target)
 		log.Printf("[ADDON-HEALTH] %s's stopped functions could not be recorded: %v (tried again at the next probe)", target, err)
 	}
@@ -1097,13 +1097,20 @@ func (w healthWire) view(target string, status int, c Clock) TargetHealth {
 // after it misbehaved in use (design-version-check §12.2): any observed
 // record. The one test of the fact; a narrowed record alone leaves State
 // unchanged, so State never says it.
-func (c VersionCheck) Stopped() bool { return len(c.holds()) > 0 }
+func (c VersionCheck) Stopped() bool {
+	return slices.ContainsFunc(c.Functions, func(f VersionFunction) bool { return len(f.Observed) > 0 })
+}
 
-// holds is every observed record of the report, as the emitter keys them.
-func (c VersionCheck) holds() []db.FunctionHold {
+// records is every observed record of the report, as the emitter keys them.
+// A record with no subject or no seen_at breaks the contract and is never a
+// real stop, so it is skipped.
+func (c VersionCheck) records() []db.FunctionHold {
 	var out []db.FunctionHold
 	for _, f := range c.Functions {
 		for _, r := range f.Observed {
+			if r.Subject == "" || r.SeenAt == "" {
+				continue
+			}
 			out = append(out, db.FunctionHold{Function: f.Name, Subject: r.Subject, SeenAt: r.SeenAt, Detail: r.Detail, Narrowed: r.Narrowed})
 		}
 	}

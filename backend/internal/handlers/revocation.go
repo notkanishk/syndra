@@ -199,12 +199,14 @@ func handleRevokeTargetAccess(w http.ResponseWriter, r *http.Request) {
 // not yet applied, why when the monitor holds the system down, that the
 // account still works until it lands, and who applies it: Syndra by itself or,
 // with the background drain off, the operator's Send. While the add-on's
-// version report halts (VersionCheck.Halts), or a narrowed record names
-// subject, the add-on may hold this removal for an update or for Try again
-// rather than for an answer (design-version-check §12.2, §12.4, §14); the row
-// is not sent before this reply, so the report and subject are the facts there
-// are, read once (propagation.RemovalNeeds, the held row's own reading), and
-// the reply names no function (copy guide §19).
+// version report halts (VersionCheck.Halts), the add-on may hold this removal
+// for an update or for Try again rather than for an answer; Syndra cannot know
+// before sending which functions it uses (§14), so a function stopped for
+// everyone only may hold it. A narrowed record naming subject holds it for
+// certain (design-version-check §12.2, §12.4). The row is not sent before this
+// reply, so the report and subject are the facts there are, read once
+// (propagation.RemovalNeeds, the held row's own reading), and the reply names
+// no function (copy guide §19).
 func notYetLanded(ctx context.Context, target, subject, system string, rotated bool) string {
 	out := "Recorded. Not yet applied on " + system + "."
 	until := " Until it is, the account there still works."
@@ -213,14 +215,19 @@ func notYetLanded(ctx context.Context, target, subject, system string, rotated b
 		_, product := systemAndProduct(ctx, target)
 		out = "Recorded. Not yet applied on " + system + ": " + whySentence(system, product, why, false)
 		until = " Until it is applied, the account there still works."
-	} else if stopped, update := propagation.RemovalNeeds(addonsHealthOf(target).VersionCheck, subject); stopped || update {
+	} else if certain, stopped, update := propagation.RemovalNeeds(addonsHealthOf(target).VersionCheck, subject); stopped || update {
 		until, sends = " Until it is applied, the account there still works.", ""
+		tryAgain := "press Try again on " + system + "'s page."
 		switch {
-		case stopped && update:
-			out = "Recorded. Not yet applied on " + system + ": its add-on stopped a function this needs. Update the add-on, then press Try again on " + system + "'s page."
+		case certain && update:
+			out = "Recorded. Not yet applied on " + system + ": its add-on stopped a function this needs. Update the add-on, then " + tryAgain
 			until = " Until then, the account there still works."
-		case stopped:
+		case certain:
 			out = "Recorded. Not yet applied on " + system + ": its add-on stopped a function this needs, so this waits until Try again on " + system + "'s page works."
+		case stopped && update:
+			out = "Recorded. Not yet applied on " + system + "; it may wait on its add-on. If it does, update the add-on, then " + tryAgain
+		case stopped:
+			out = "Recorded. Not yet applied on " + system + "; it may wait on its add-on. If it does, " + tryAgain
 		default:
 			out = "Recorded. Not yet applied on " + system + ". " + system + " changed functions Syndra uses, so this may wait until its add-on is updated."
 			sends = " Syndra applies it by itself as soon as it can; if it waits, update the add-on."

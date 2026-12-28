@@ -1135,12 +1135,13 @@ trial does neither: the report is the same.
 - **Its removal's reply says so.** A revocation's reply (`notYetLanded`)
   reads the report and the person removed once (`propagation.RemovalNeeds`,
   with `holdNeeds`, the held row's own reading): a narrowed record for that
-  person gives the stopped words, since their row ends `blocked` until Try
-  again; one for anyone else holds nothing of theirs. A function stopped
-  for everyone counts for every removal: the row is not sent before the
-  reply, so it has no `held_by`, and Syndra forecasts no change's functions
-  (§14), so a stopped function the removal would not call is not told apart
-  yet (PR 307 fix round 3; owner's to decide).
+  person is certain (`certain`), since their row ends `blocked` until Try
+  again, so the reply says it waits; one for anyone else holds nothing of
+  theirs. A function stopped for everyone only may hold the removal: the
+  row is not sent before the reply, so it has no `held_by`, and Syndra
+  cannot know before sending which functions a removal uses (§14), so the
+  reply says it "may wait on its add-on" and what to do if it does (owner,
+  28 Dec 2026; PR 307 fix round 4).
 
 Only an observed record can be tried again. A schema change has no button:
 the add-on does not know the new shape, and one more try would be sending

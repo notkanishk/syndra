@@ -407,7 +407,8 @@ func TestAStoppedFunctionIsHandedToTheEmitterOncePerChangedReport(t *testing.T) 
 	t.Cleanup(func() { monitor, releaseVersionHolds, recordFunctionHolds = m, r, rec })
 	// One field, one fact: a stopped function's schema is unchanged; observed alone says stopped.
 	held := `{"state":"unchanged","version":"25.10.7","checked_at":"2026-12-28T09:00:00Z","functions":[{"name":"user.update","effect":"write","verdict":"unchanged",` +
-		`"observed":[{"subject":"undertaker","detail":"user.update: asked locked: true, read locked: false","narrowed":false,"seen_at":"2026-12-28T08:35:12Z"}]}]}`
+		`"observed":[{"subject":"undertaker","detail":"user.update: asked locked: true, read locked: false","narrowed":false,"seen_at":"2026-12-28T08:35:12Z"},` +
+		`{"subject":"kane","detail":"user.update: asked locked: true, read locked: false","narrowed":true,"seen_at":"2026-12-28T08:40:00Z"}]}]}`
 	var report, answer atomic.Value
 	report.Store(held)
 	answer.Store(true)
@@ -423,7 +424,9 @@ func TestAStoppedFunctionIsHandedToTheEmitterOncePerChangedReport(t *testing.T) 
 	signedAddon(t, srv.URL, "a-held-secret")
 
 	want := []db.FunctionHold{{Function: "user.update", Subject: "undertaker", SeenAt: "2026-12-28T08:35:12Z",
-		Detail: "user.update: asked locked: true, read locked: false"}}
+		Detail: "user.update: asked locked: true, read locked: false"},
+		{Function: "user.update", Subject: "kane", SeenAt: "2026-12-28T08:40:00Z",
+			Detail: "user.update: asked locked: true, read locked: false", Narrowed: true}}
 	_ = ProbeAll(context.Background())
 	if len(told) != 1 || !reflect.DeepEqual(told[0], want) || versions[0] != "25.10.7" {
 		t.Fatalf("the first answered report hands its records: %+v %v", told, versions)
@@ -508,5 +511,19 @@ func TestAReportWithAnyRecordIsStopped(t *testing.T) {
 	schema := VersionCheck{State: CheckChanged, Functions: []VersionFunction{{Name: "user.update", Verdict: "changed"}}}
 	if schema.Stopped() {
 		t.Fatal("a schema change with no record is not one: it has no Try again")
+	}
+}
+
+// A record with no subject or no seen_at breaks the contract: never a real
+// stop, so the emitter is handed only the well-formed one.
+func TestARecordWithNoSubjectOrSeenAtIsNoStop(t *testing.T) {
+	report := VersionCheck{Functions: []VersionFunction{{Name: "user.update", Observed: []ObservedRecord{
+		{Subject: "", SeenAt: "2026-12-28T08:35:12Z"},
+		{Subject: "undertaker", SeenAt: ""},
+		{Subject: "kane", SeenAt: "2026-12-28T08:40:00Z"},
+	}}}}
+	want := []db.FunctionHold{{Function: "user.update", Subject: "kane", SeenAt: "2026-12-28T08:40:00Z"}}
+	if got := report.records(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("records: %+v", got)
 	}
 }

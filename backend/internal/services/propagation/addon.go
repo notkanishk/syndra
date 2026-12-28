@@ -503,8 +503,12 @@ func Waiting(ctx context.Context, target string, report addons.VersionCheck) (re
 	if !halts && narrowed == nil {
 		return 0, nil, nil
 	}
-	held := heldFunctions(report)
-	if removals, err = countRemovals(ctx, target, held, narrowed); err != nil {
+	held, all := heldFunctions(report, halts)
+	functions := append([]string{}, held...) // none held counts none
+	if all {
+		functions = nil // CountWaitingRemovals: nil counts every held row
+	}
+	if removals, err = countRemovals(ctx, target, functions, narrowed); err != nil {
 		return 0, nil, err
 	}
 	if !halts {
@@ -602,37 +606,44 @@ func holdNeeds(report addons.VersionCheck, held []string) (stopped, update bool)
 
 // RemovalNeeds is what subject's removal, not yet sent, waits on, read
 // against report: holdNeeds for every function the report holds
-// (heldFunctions), and stopped too when a narrowed record names subject,
-// whose row ends at the plan's blocked until Try again (§12.4). A narrowed
-// record for anyone else holds nothing of subject's. Neither when the
+// (heldFunctions), and stopped too when a narrowed record names subject.
+// certain is that narrowed record: the add-on stopped a function for this
+// very account, so its row ends at the plan's blocked until Try again
+// (§12.4). Otherwise a stop is function-wide and only may hold this removal:
+// Syndra cannot know before sending which functions it uses (§14). A
+// narrowed record for anyone else holds nothing of subject's. None when the
 // report does not halt (VersionCheck.Halts) and names no narrowed subject.
 //
 // ponytail: every held function counts, since a removal not yet sent has no
 // held_by and Syndra forecasts no change's functions (§14, "nothing
 // forecast"); exact per removal only once the add-on names them.
-func RemovalNeeds(report addons.VersionCheck, subject string) (stopped, update bool) {
-	if report.Halts() {
-		stopped, update = holdNeeds(report, heldFunctions(report))
+func RemovalNeeds(report addons.VersionCheck, subject string) (certain, stopped, update bool) {
+	if halts := report.Halts(); halts {
+		held, _ := heldFunctions(report, halts)
+		stopped, update = holdNeeds(report, held)
 	}
-	return stopped || slices.Contains(narrowedSubjects(report), subject), update
+	certain = slices.Contains(narrowedSubjects(report), subject)
+	return certain, stopped || certain, update
 }
 
-// heldFunctions is the names of the functions report holds
-// (VersionFunction.Held) while it halts: nil when it halts naming none, the
-// whole-version gate's report, under which every function is held; empty
-// when it does not halt. The one reading for Waiting and RemovalNeeds.
-func heldFunctions(report addons.VersionCheck) []string {
-	halts := report.Halts()
-	var held []string
-	if len(report.Functions) > 0 || !halts {
-		held = []string{}
+// heldFunctions is what report holds, given halts (VersionCheck.Halts, read
+// once by the caller): all, under the whole-version gate's report, which
+// halts naming no function; otherwise held, the functions it names held
+// (VersionFunction.Held). Neither when it does not halt. The one reading for
+// Waiting and RemovalNeeds.
+func heldFunctions(report addons.VersionCheck, halts bool) (held []string, all bool) {
+	if !halts {
+		return nil, false
+	}
+	if len(report.Functions) == 0 {
+		return nil, true
 	}
 	for _, f := range report.Functions {
-		if halts && f.Held() {
+		if f.Held() {
 			held = append(held, f.Name)
 		}
 	}
-	return held
+	return held, false
 }
 
 // narrowedSubjects is every account a narrowed record of report stands for:

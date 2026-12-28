@@ -141,6 +141,11 @@ var (
 		}
 		return out, nil
 	}
+	// The monitor's last answered version report of a target, and what its
+	// stop keeps waiting: seams, so svcStoppedSystems is tested without a
+	// probe or a database.
+	svcVersionReport = func(target string) addons.VersionCheck { return addons.HealthOf(target).VersionCheck }
+	svcWaiting       = propagation.Waiting
 	// The systems whose add-on stopped a function (VersionCheck.Stopped, the
 	// one test), from the monitor's last answered report, with the removals
 	// it keeps waiting as the system page counts them (propagation.Waiting).
@@ -148,7 +153,7 @@ var (
 	svcStoppedSystems = func(ctx context.Context) []models.StoppedSystem {
 		out := []models.StoppedSystem{}
 		for _, reg := range addons.Registered() {
-			report := addons.HealthOf(reg.Target).VersionCheck
+			report := svcVersionReport(reg.Target)
 			if !report.Stopped() {
 				continue
 			}
@@ -158,7 +163,7 @@ var (
 					s.Product = m.Product
 				}
 			}
-			removals, _, err := propagation.Waiting(ctx, reg.Target, report)
+			removals, _, err := svcWaiting(ctx, reg.Target, report)
 			if err != nil {
 				log.Printf("[GOVERNANCE] could not count what %s's stopped function keeps waiting: %v (said as none)", reg.Target, err)
 			}
