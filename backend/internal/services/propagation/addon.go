@@ -645,9 +645,16 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 	// It is a version hold, as an apply's: held by the functions the plan
 	// named (stale.functions), waiting the add-on's retry_after
 	// (stale.retry_after), as an apply hold its Retry-After, since each ask
-	// sooner is a full read of the target for the same answer.
+	// sooner is a full read of the target for the same answer. A /plan the
+	// add-on refused for the same cause (503 TARGET_VERSION_UNSUPPORTED) is
+	// the same hold, by the functions the refusal names (HeldBy).
 	//
-	// Each is a send where nothing went out, so each goes through
+	// Any other plan that was not answered says why as an apply's outage or
+	// busy app does (unreachedWhy, one rule). A refusal or a broken reply,
+	// a wrong outcome count among them, has no sentence of Syndra's: left in
+	// flight and errored, and the next pass asks again.
+	//
+	// Each deferral is a send where nothing went out, so it goes through
 	// deferUnsent: pending, no attempt spent, the hold's line set or cleared
 	// (design-version-check §14).
 	read, unread := answer.Read()
@@ -660,10 +667,25 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 		if answer.Stale != nil {
 			held = answer.Stale.Functions
 		}
-	case unread != nil, !answer.Current:
+	case len(answer.HeldBy) > 0:
+		why, held = versionHeldWhy(system, row), answer.HeldBy
+	case unread != nil:
+		w := read.Why()
+		if answer.Outcome == addons.OutcomeIndeterminate || !(w.Unreachable() || w.Reason == addons.ReasonBusy) {
+			res.persistErr(intent.OutboxID, "re-read state", unread)
+			return "", true
+		}
+		// The plan's reply carries no code an apply's sentence turns on: only
+		// its why.
+		why = unreachedWhy(system, row, addons.ApplyResponse{Why: w})
+	case !answer.Current:
 		why = system + " could not be reached"
-	case answer.Truncated, len(answer.Outcomes) != 1:
-		why = system + " could not be read in full"
+	case len(answer.Outcomes) != 1:
+		res.persistErr(intent.OutboxID, "re-read state",
+			fmt.Errorf("the re-read answered %d outcomes for one subject", len(answer.Outcomes)))
+		return "", true
+	case answer.Truncated:
+		why = system + " could not be read in full, so nothing was sent."
 	case answer.Outcomes[0].Effect == db.PlanEffectBlocked:
 		// The plan itself says this subject cannot be applied — a name held by
 		// an account nobody has bound, most often. Dispatching it anyway is the

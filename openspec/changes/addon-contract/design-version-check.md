@@ -1294,8 +1294,18 @@ only after it has been asked once.
   report that differs from the last one kept, `checked_at` aside (re-dated
   each probe), makes every pending row of that target with a non-empty
   `held_by` due now, in one UPDATE (`db.ReleaseVersionHolds`). It goes at
-  the next drain tick. Every other re-plan where nothing went out (a failed
-  or broken plan, the mirror, a capped read) is deferred by `deferUnsent`
-  too, with no `held_by`, so it waits the monitor's probe and clears an
-  earlier hold's line.
+  the next drain tick. The release has its own 10 s budget, not what the
+  probe's read left; when it fails the monitor keeps the report it had, so
+  the next probe sees the change again and releases them then.
+- *A re-plan that gives no fingerprint (`fingerprintFor`).* A `/plan`
+  refused with 503 `TARGET_VERSION_UNSUPPORTED` is held as an unchecked
+  plan is, by the refusal's `details.functions` (`PlanResult.HeldBy`,
+  filled where the refusal is decoded, as `ApplyResponse.HeldBy`), so the
+  release frees it. A plan not answered because a side was down, or busy,
+  takes an apply's sentence (`unreachedWhy`); a mirror answer is "could not
+  be reached"; a capped read is "could not be read in full, so nothing was
+  sent." Each is deferred by `deferUnsent` with no `held_by`: it waits the
+  monitor's probe and clears an earlier hold's line. A refusal, a broken
+  reply or a wrong outcome count has no sentence of Syndra's: left in
+  flight and errored, as before, and asked again next pass.
 - *9j's pick* of one waiting change (§12.4) is not designed here.

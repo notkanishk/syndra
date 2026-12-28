@@ -337,3 +337,44 @@ func TestAChangedVersionReportReleasesTheTargetsHolds(t *testing.T) {
 		t.Fatalf("a changed report releases the target's holds: released %v", released)
 	}
 }
+
+// A release that fails is tried again at the next probe: the monitor keeps
+// the report it had, so the next answer is still a change. The release runs
+// on its own budget, never what is left of the probe's.
+func TestAFailedReleaseIsRetriedAtTheNextProbe(t *testing.T) {
+	m, r := monitor, releaseVersionHolds
+	monitor = newHealthMonitor()
+	calls, fail := 0, true
+	var budget time.Duration
+	releaseVersionHolds = func(ctx context.Context, _ string) error {
+		calls++
+		if dl, ok := ctx.Deadline(); ok {
+			budget = time.Until(dl)
+		}
+		if fail {
+			return errors.New("the database is away")
+		}
+		return nil
+	}
+	t.Cleanup(func() { monitor, releaseVersionHolds = m, r })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"reachable":true,"product":"TrueNAS","lifecycle":"active","log_head":"h","credential_expiry":"none","version_check":{"state":"changed","checked_at":"2026-12-28T09:00:00Z","functions":[{"name":"user.update","effect":"write","verdict":"changed"}]}}`))
+	}))
+	t.Cleanup(srv.Close)
+	signedAddon(t, srv.URL, "a-retry-secret")
+
+	_ = ProbeAll(context.Background())
+	if calls != 1 || budget <= probeTimeout {
+		t.Fatalf("a changed report releases on its own budget: %d calls, %s left (probe %s)", calls, budget, probeTimeout)
+	}
+	fail = false
+	_ = ProbeAll(context.Background())
+	if calls != 2 {
+		t.Fatalf("the same report after a failed release is still a change: %d calls", calls)
+	}
+	_ = ProbeAll(context.Background())
+	if calls != 2 {
+		t.Fatalf("released, the same report again releases nothing: %d calls", calls)
+	}
+}

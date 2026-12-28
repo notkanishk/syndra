@@ -304,10 +304,16 @@ func TestReleaseVersionHolds_MakesOnlyTheTargetsHeldRowsDue(t *testing.T) {
 	held := row("u-held", "truenas", []string{"user.update"})
 	waiting := row("u-waiting", "truenas", []string{})
 	elsewhere := row("u-elsewhere", TargetZitadel, []string{"user.update"})
+	// A held row already claimed is the drain's, mid-send: its wait is not
+	// the release's to move.
+	inFlight := row("u-in-flight", "truenas", []string{"user.update"})
+	if _, err := PG.Exec(ctx, `UPDATE propagation_outbox SET status='in_flight' WHERE id=$1`, inFlight); err != nil {
+		t.Fatalf("claim it: %v", err)
+	}
 	if err := ReleaseVersionHolds(ctx, "truenas"); err != nil {
 		t.Fatalf("ReleaseVersionHolds: %v", err)
 	}
-	for id, wantDue := range map[string]bool{held: true, waiting: false, elsewhere: false} {
+	for id, wantDue := range map[string]bool{held: true, waiting: false, elsewhere: false, inFlight: false} {
 		var due bool
 		if err := PG.QueryRow(ctx, `SELECT not_before <= NOW() FROM propagation_outbox WHERE id=$1`, id).Scan(&due); err != nil {
 			t.Fatal(err)
