@@ -2,7 +2,7 @@
 
 import { useSystemNames } from "@/lib/queries/useFieldSchema";
 
-import { describeFailure, NOTHING_TO_DO, SEND_IT, sentence, UNCONFIRMED, UNCONFIRMED_NEXT } from "@/lib/outcome";
+import { describeFailure, DRAIN_UNKNOWN_NEXT, NOTHING_TO_DO, SEND_IT, sentence, UNCONFIRMED, UNCONFIRMED_NEXT, UPDATE_THEN_SEND } from "@/lib/outcome";
 import { useState } from "react";
 
 import { ConfirmByTyping, useTypedConfirmation } from "@/components/ui/Acknowledge";
@@ -15,6 +15,8 @@ import { useRevokeTargetAccess, type RevocationResult } from "@/lib/queries/useH
 import { dataOf } from "@/lib/queries/read";
 import { useTargetHealth } from "@/lib/queries/useTargets";
 import { useIsTouch } from "@/lib/useViewport";
+import { checkOf } from "@/components/targets/VersionCheck";
+import { UPDATE } from "@/components/targets/versionCopy";
 
 /**
  * Revoking somebody's access on a target (6.17; design §27).
@@ -54,8 +56,10 @@ function rotationNext(rotation: RevocationResult["rotation"]): string {
 
 /** The step once the credential is replaced: the revocation itself may still wait for the reader. */
 function appliedNext(changed: boolean, auto: boolean | null): string {
-  if (changed) return auto === false ? "Update the add-on, then press Send on Pending changes." : "Update the add-on; Syndra then applies it by itself.";
-  return auto === false ? SEND_IT : NOTHING_TO_DO;
+  // Not known yet whether the background drain is on: no promise.
+  if (auto === null) return changed ? UPDATE : DRAIN_UNKNOWN_NEXT;
+  if (changed) return auto ? "Update the add-on; Syndra then applies it by itself." : UPDATE_THEN_SEND;
+  return auto ? NOTHING_TO_DO : SEND_IT;
 }
 
 /** Held here, not composed, because it is a statement about what the system does. */
@@ -79,7 +83,7 @@ export function RevokeDialog({
   const revoke = useRevokeTargetAccess(target, subjectId);
   const auto = useAutoRetry();
   const health = useTargetHealth(target);
-  const changed = (health.data && dataOf(health.data.addon))?.version_check?.state === "changed";
+  const changed = checkOf((health.data && dataOf(health.data.addon))?.version_check).held;
   const touch = useIsTouch();
   const [reason, setReason] = useState("");
   const [reviewDate, setReviewDate] = useState("");

@@ -52,7 +52,7 @@ vi.mock("@/lib/queries/useHolds", async () => {
   };
 });
 
-function renderRevoke(auto = true) {
+function renderRevoke(auto: boolean | null = true) {
   const client = seedAutoRetry(new QueryClient({ defaultOptions: { queries: { retry: false } } }), auto);
   return render(
     <QueryClientProvider client={client}>
@@ -172,6 +172,8 @@ describe("revoking access on a target", () => {
     ["changed", true, "Update the add-on; Syndra then applies it by itself."],
     ["unchanged", false, "Waiting for you to send"],
     ["changed", false, "Update the add-on, then press Send on Pending changes."],
+    ["changed", null, "Update the add-on."],
+    ["unchanged", null, "Open Pending changes to see what has not reached Zitadel yet."],
   ])("ends on the step left, the version check %s and the drain %s", (versionCheck, auto, step) => {
     state.versionCheck = versionCheck;
     state.result = recorded({});

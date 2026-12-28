@@ -1,5 +1,5 @@
 import { sortByName } from "@/lib/sort";
-import { NOTHING_TO_DO, UPDATE_THEN_WAITED, type AutoRetry } from "@/lib/outcome";
+import { NOTHING_TO_DO, UPDATE_THEN_SEND, UPDATE_THEN_WAITED, type AutoRetry } from "@/lib/outcome";
 
 /**
  * Every sentence a version hold says on the system page (addon-contract slice 9h, design-version-check
@@ -63,7 +63,7 @@ export function versionNotice({ system, product, version, changed = 0, people, a
         : `${changedSentence(product, version, changed).slice(0, -1)}, so ${
             one ? "that revocation waits unsent. It is listed" : "their revocations wait unsent. They are listed"
           } under Unfinished revocations.${changed > 0 ? ` ${ELSE_WORKS}` : ""}`;
-    const next = auto === null ? UPDATE : auto ? `${UPDATE} Syndra then sends their revocations by itself.` : "Update the add-on, then press Send on Pending changes.";
+    const next = auto === null ? UPDATE : auto ? `${UPDATE} Syndra then sends their revocations by itself.` : UPDATE_THEN_SEND;
     return { tone: "danger", title: peopleSentence(people, system), body, next };
   }
   return {

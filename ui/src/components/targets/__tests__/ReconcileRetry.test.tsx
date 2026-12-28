@@ -164,7 +164,7 @@ describe("Check now inside the add-on's cooldown", () => {
     passes.answers = [{ target: "truenas", bound: 0, queued: 0, halted: true, reason, read: { state: "kept", taken_at: new Date().toISOString() } }];
     renderTarget();
     fireEvent.click(screen.getByRole("button", { name: "Check now" }));
-    expect(screen.getByText(/The check stopped before it concluded anything\..*Update the add-on, then check again\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/The check stopped before it concluded anything\..*Then check again\.$/).textContent?.match(/Update the add-on/g)).toHaveLength(1);
     if (reason === "addon_held") {
       expect(screen.getByText(/TrueNAS changed functions Syndra uses, so Syndra can't check it\. Update the add-on\./i)).toBeInTheDocument();
     }

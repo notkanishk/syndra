@@ -275,6 +275,11 @@ describe("a send that put an add-on system's changes back", () => {
     expect(nextStepOf(outcomeFromDrain({ ...r, errored: 1 }, truenasName, true))).toBe(step);
   });
 
+  it("leaves a held send with the drain off as the Send link", () => {
+    const r = result({ requeued: 1, held: 1, passes: [{ target: "truenas", ...pass, requeued: 1, held: 1 }] });
+    expect(waitsForSend(outcomeFromDrain(r, truenasName, false))).toBe(true);
+  });
+
   it("says held and unanswered changes apart, each with its own step", () => {
     const r = result({ requeued: 3, held: 2, passes: [{ target: "truenas", ...pass, requeued: 3, held: 2 }] });
     expect(named(r).detail).toBe(

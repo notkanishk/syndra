@@ -482,7 +482,11 @@ func TestARevocationDuringAChangedReportMayWaitForTheAddOn(t *testing.T) {
 			return addons.HealthState{VersionCheck: addons.VersionCheck{State: state}}
 		}
 		body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
-		if strings.Contains(body, "by itself") || !strings.Contains(body, "the account there still works. It waits in Pending changes until you press Send.") {
+		until := " Until it is, the account there still works."
+		if state == addons.CheckChanged {
+			until = " Until it is applied, the account there still works."
+		}
+		if strings.Contains(body, "by itself") || !strings.Contains(body, until+" It waits in Pending changes until you press Send.") {
 			t.Errorf("drain off, report %q: want the Send step: %s", state, body)
 		}
 	}
