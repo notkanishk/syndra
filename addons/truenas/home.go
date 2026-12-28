@@ -212,7 +212,7 @@ func (s *server) quotaOwed(ctx context.Context, desired desiredState, home strin
 		}
 		return "", 0, false, errHomeOwnDataset
 	}
-	dataset = datasetOf(path.Dir(home))
+	dataset = datasetAt(read.mounts, path.Dir(home))
 	if dataset == "" {
 		return "", 0, false, nil
 	}
@@ -258,7 +258,7 @@ func (s *server) homeLimits(ctx context.Context, subjects []Subject) map[int64]s
 			out[sub.UID] = "0"
 			continue
 		}
-		dataset := datasetOf(path.Dir(sub.Home))
+		dataset := datasetAt(read.mounts, path.Dir(sub.Home))
 		if dataset == "" {
 			continue
 		}

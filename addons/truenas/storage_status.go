@@ -326,19 +326,6 @@ func ownDataset(m datasetMap, home string) bool {
 // limit on the dataset holding its parent, where convergeQuota writes it; and
 // locked when either is, since then its files cannot be read.
 func homeDatasets(m datasetMap, home string) (own, parent string, locked bool) {
-	own, parent = datasetAt(m, home), datasetOf(path.Dir(home))
+	own, parent = datasetAt(m, home), datasetAt(m, path.Dir(home))
 	return own, parent, m.locked[own] || m.locked[parent]
-}
-
-// datasetOf turns a share's mountpoint into the dataset name the quota call
-// wants: `/mnt/pool0/main` -> `pool0/main`.
-//
-// Anything not under /mnt is not a dataset path, and returning "" for it is how
-// a share on something else is skipped rather than guessed at.
-func datasetOf(path string) string {
-	const prefix = "/mnt/"
-	if !strings.HasPrefix(path, prefix) {
-		return ""
-	}
-	return strings.Trim(strings.TrimPrefix(path, prefix), "/")
 }

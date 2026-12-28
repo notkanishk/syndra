@@ -20,6 +20,10 @@ func homeServer(t *testing.T, users string, answers map[string]string, refuse ma
 	t.Helper()
 	s, m := applyServer(t, users)
 	m.folders = []string{homePlace}
+	if _, set := answers["pool.dataset.query"]; !set && answers != nil {
+		// The NAS agrees with the copy below: a fresh read finds the same mount.
+		answers["pool.dataset.query"] = `[{"name":"pool/main/home_dir","mountpoint":"` + homePlace + `"}]`
+	}
 	m.fakeRPC.answers = answers
 	m.fakeRPC.refuse = refuse
 	if err := s.store.PutBinding(Binding{SubjectID: "sub-1", Username: "charlotte", UID: 3001, UIDKind: uidKindAccount}); err != nil {
@@ -331,13 +335,44 @@ func TestNoLimitOnAHomeThatIsItsOwnDatasetIsAlreadySo(t *testing.T) {
 }
 
 // A home place mounted somewhere other than /mnt/<its name> is still a home
-// place: a plain-folder home in it keeps its limit.
+// place: a plain-folder home in it keeps its limit, written on and read from
+// the dataset mounted there (datasetAt), never one named after the path.
 func TestAHomePlaceAtAnotherMountpointKeepsItsLimits(t *testing.T) {
-	s, _ := datasetHome(t, `[42]`, `[{"name":"pool/main","mountpoint":"/mnt/pool/main"},
+	s, m := datasetHome(t, `[42]`, `[{"name":"pool/main","mountpoint":"/mnt/pool/main"},
 		{"name":"pool/homes","mountpoint":"`+homePlace+`"}]`)
-	out := planHome(t, s, `{"group":["lab_makers"],"home":["true"],"home_quota":["53687091200"]}`)
+	desired := `{"group":["lab_makers"],"home":["true"],"home_quota":["53687091200"]}`
+	out := planHome(t, s, desired)
 	if out.Effect != EffectApply || out.Detail != "Home folder limit set to 50 GiB." {
 		t.Fatalf("want its limit planned, got %s %q", out.Effect, out.Detail)
+	}
+	if out := applyHome(t, s, desired); out.Effect != EffectApplied {
+		t.Fatalf("want its limit set, got %s %q", out.Effect, out.Detail)
+	}
+	if args, _ := lastCallParams(m, "pool.dataset.set_quota").([]any); len(args) != 2 || args[0] != "pool/homes" {
+		t.Fatalf("the limit goes on the dataset mounted at the home place, got %v", args)
+	}
+	s.homeLimits(t.Context(), []Subject{{UID: 3001, Home: homePlace + "/charlotte"}})
+	if args, _ := lastCallParams(m, "pool.dataset.get_quota").([]any); len(args) == 0 || args[0] != "pool/homes" {
+		t.Fatalf("the limit is read from the dataset mounted at the home place, got %v", args)
+	}
+}
+
+// The card and /homes read a plain-folder home's limit from the dataset
+// mounted at its parent, wherever that is mounted; under no known dataset it
+// is not read at all, never guessed from the path.
+func TestAHomeAtAnotherMountpointReadsItsLimitThere(t *testing.T) {
+	m := datasetMap{at: map[string]string{"/srv/homes": "pool/homes"}}
+	table := func(ds string) map[int64]PlaceUsage {
+		if ds != "pool/homes" {
+			return nil
+		}
+		return map[int64]PlaceUsage{3001: {UsedBytes: 10, QuotaBytes: 10737418240}}
+	}
+	if u, _ := homeUsage(m, "/srv/homes/rey", 3001, table); u == nil || u.UsedBytes != 10 || u.QuotaBytes != 10737418240 {
+		t.Fatalf("want its use and limit from pool/homes, got %+v", u)
+	}
+	if u, locked := homeUsage(m, "/mnt/pool/elsewhere/rey", 3001, table); u != nil || locked {
+		t.Fatalf("a home under no known dataset is unread, got %+v %v", u, locked)
 	}
 }
 
