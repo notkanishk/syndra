@@ -288,7 +288,7 @@ type homeMap struct {
 // of it.
 type homeRead func() (homeMap, error)
 
-func (s *server) readHomeMap(ctx context.Context) homeRead {
+func (s *server) homeMapOnce(ctx context.Context) homeRead {
 	return sync.OnceValues(func() (homeMap, error) { return s.homeMap(ctx) })
 }
 

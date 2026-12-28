@@ -36,7 +36,7 @@ func getQuota27(t *testing.T, result string) (table map[int64]PlaceUsage, owed b
 	table = s.userQuotas(t.Context(), homePlaceDataset)
 	sent(2)
 	desired := desiredState{managed: map[string]bool{FieldHomeQuota: true}, homeQuota: 53687091200}
-	_, _, owed, owedErr = s.quotaOwed(t.Context(), s.readHomeMap(t.Context()), desired, homePlace+"/charlotte", 3001)
+	_, _, owed, owedErr = s.quotaOwed(t.Context(), s.homeMapOnce(t.Context()), desired, homePlace+"/charlotte", 3001)
 	sent(3)
 	return table, owed, owedErr
 }

@@ -125,17 +125,18 @@ func TestALooseHomeIsTheSameHomeToEveryReader(t *testing.T) {
 			t.Fatal(err)
 		}
 		inHomes := slices.ContainsFunc(homes.Homes, func(h HomeUsage) bool { return h.Username == "charlotte" })
-		_, inLimits := s.homeLimits(t.Context(), s.readHomeMap(t.Context()), []Subject{{UID: 3001, Home: home}})[3001]
+		_, inLimits := s.homeLimits(t.Context(), s.homeMapOnce(t.Context()), []Subject{{UID: 3001, Home: home}})[3001]
 		places, _, err := s.memberPlaces(t.Context(), false, nil, home, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		onCard := slices.ContainsFunc(places, func(p Place) bool { return p.Home })
-		s.stats = statsClock{zone: time.UTC, now: time.Now, every: time.Hour}
+		at := time.Now() // one instant: a sample and its query never straddle midnight
+		s.stats = statsClock{zone: time.UTC, now: func() time.Time { return at }, every: time.Hour}
 		s.collectStatsOnce(t.Context())
 		var sampled bool
-		if err := s.store.StatsDays(metricHomeBytes, s.stats.day(time.Now()), func(_ string, rec statDay) bool {
-			sampled = slices.ContainsFunc(rec.Points, func(p StatPoint) bool { return p.Subject == "sub-1" })
+		if err := s.store.StatsDays(metricHomeBytes, s.stats.day(at), func(_ string, rec statDay) bool {
+			sampled = sampled || slices.ContainsFunc(rec.Points, func(p StatPoint) bool { return p.Subject == "sub-1" })
 			return true
 		}); err != nil {
 			t.Fatal(err)

@@ -143,7 +143,7 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request, body []byte)
 	if !current {
 		out.Stale = staleSince(snap.TakenAt, readErr)
 	}
-	where := s.readHomeMap(ctx) // where homes are, read once for every limit planned (quotaOwed)
+	where := s.homeMapOnce(ctx) // where homes are, read once for every limit planned (quotaOwed)
 	for _, subject := range req.Subjects {
 		outcome, err := s.planOne(ctx, where, subject, ix, at, claimed, snap, current)
 		switch {

@@ -392,7 +392,7 @@ func TestAHomeWithATrailingSlashIsTheSameHome(t *testing.T) {
 	if out := planHome(t, s, wants50GiB); !strings.HasSuffix(out.Detail, limitOwnDataset(0)) {
 		t.Fatalf("want the sentence for the home's own dataset, got %s %q", out.Effect, out.Detail)
 	}
-	if got := s.homeLimits(t.Context(), s.readHomeMap(t.Context()), []Subject{{UID: 3001, Home: homePlace + "/charlotte/"}}); got[3001] != "0" {
+	if got := s.homeLimits(t.Context(), s.homeMapOnce(t.Context()), []Subject{{UID: 3001, Home: homePlace + "/charlotte/"}}); got[3001] != "0" {
 		t.Fatalf("want its own dataset's limit (none), got %v", got)
 	}
 }
@@ -413,7 +413,7 @@ func TestAHomePlaceAtAnotherMountpointKeepsItsLimits(t *testing.T) {
 	if args, _ := lastCallParams(m, "pool.dataset.set_quota").([]any); len(args) != 2 || args[0] != "pool/homes" {
 		t.Fatalf("the limit goes on the dataset mounted at the home place, got %v", args)
 	}
-	s.homeLimits(t.Context(), s.readHomeMap(t.Context()), []Subject{{UID: 3001, Home: homePlace + "/charlotte"}})
+	s.homeLimits(t.Context(), s.homeMapOnce(t.Context()), []Subject{{UID: 3001, Home: homePlace + "/charlotte"}})
 	if args, _ := lastCallParams(m, "pool.dataset.get_quota").([]any); len(args) == 0 || args[0] != "pool/homes" {
 		t.Fatalf("the limit is read from the dataset mounted at the home place, got %v", args)
 	}
@@ -452,10 +452,10 @@ func TestAHomesLimitIsReadFromTheDatasetHoldingIt(t *testing.T) {
 func TestHomeLimitsReadAnOwnDatasetHomesOwnLimit(t *testing.T) {
 	for held, want := range map[string]string{`[]`: "0", `[{"id":3001,"quota":5368709120}]`: "5368709120"} {
 		s, _ := ownDatasetHome(t, `[42]`, held)
-		if got := s.homeLimits(t.Context(), s.readHomeMap(t.Context()), []Subject{{UID: 3001, Home: homePlace + "/charlotte"}}); got[3001] != want {
+		if got := s.homeLimits(t.Context(), s.homeMapOnce(t.Context()), []Subject{{UID: 3001, Home: homePlace + "/charlotte"}}); got[3001] != want {
 			t.Errorf("held %s: want %s, got %v", held, want, got)
 		}
-		if got := s.homeLimits(t.Context(), s.readHomeMap(t.Context()), []Subject{{UID: 3001, Home: homePlace + "/charlotte-folder"}}); got[3001] != "10737418240" {
+		if got := s.homeLimits(t.Context(), s.homeMapOnce(t.Context()), []Subject{{UID: 3001, Home: homePlace + "/charlotte-folder"}}); got[3001] != "10737418240" {
 			t.Errorf("a plain-folder home keeps its parent's limit, got %v", got)
 		}
 	}
@@ -470,7 +470,7 @@ func TestHomeLimitsMakeOnlyTheirReads(t *testing.T) {
 	s, m := ownDatasetHome(t, `[42]`, `[]`)
 	ageCopies(s, freshMaxAge+time.Minute) // a reach read now would go to the NAS
 	m.fakeRPC.calls = nil
-	if got := s.homeLimits(t.Context(), s.readHomeMap(t.Context()), []Subject{{UID: 3001, Home: homePlace + "/charlotte"}}); got[3001] != "0" {
+	if got := s.homeLimits(t.Context(), s.homeMapOnce(t.Context()), []Subject{{UID: 3001, Home: homePlace + "/charlotte"}}); got[3001] != "0" {
 		t.Fatalf("want its limit read, got %v", got)
 	}
 	for _, c := range m.fakeRPC.calls {
@@ -486,13 +486,13 @@ func TestHomeLimitsMakeOnlyTheirReads(t *testing.T) {
 // its limit is read and never set.
 func TestHomeLimitsReportEveryHomeInAShare(t *testing.T) {
 	s, m := ownDatasetHome(t, `[42]`, `[]`)
-	if got := s.homeLimits(t.Context(), s.readHomeMap(t.Context()), []Subject{{UID: 3001, Home: "/mnt/pool/main/charlotte"}}); got[3001] != "10737418240" {
+	if got := s.homeLimits(t.Context(), s.homeMapOnce(t.Context()), []Subject{{UID: 3001, Home: "/mnt/pool/main/charlotte"}}); got[3001] != "10737418240" {
 		t.Fatalf("want a home at a share's root reported with its share's limit, got %v", got)
 	}
-	if got := s.homeLimits(t.Context(), s.readHomeMap(t.Context()), []Subject{{UID: 3001, Home: "/mnt/pool/elsewhere/charlotte"}}); len(got) != 0 {
+	if got := s.homeLimits(t.Context(), s.homeMapOnce(t.Context()), []Subject{{UID: 3001, Home: "/mnt/pool/elsewhere/charlotte"}}); len(got) != 0 {
 		t.Fatalf("want a home in no share left out, got %v", got)
 	}
-	_, _, owed, err := s.quotaOwed(t.Context(), s.readHomeMap(t.Context()), mustDesired(t, wants50GiB), "/mnt/pool/main/charlotte", 3001)
+	_, _, owed, err := s.quotaOwed(t.Context(), s.homeMapOnce(t.Context()), mustDesired(t, wants50GiB), "/mnt/pool/main/charlotte", 3001)
 	if owed || err != nil || sentLimit(m) {
 		t.Fatalf("a home outside a home place is never written: owed %v, err %v", owed, err)
 	}
@@ -507,7 +507,7 @@ func TestALimitIsSetFromTheReadsThatReadIt(t *testing.T) {
 	s, m := datasetHome(t, `[42]`, `[{"name":"pool/main","mountpoint":"/mnt/pool/main"},
 		{"name":"pool/main/home_dir","mountpoint":"`+homePlace+`"}]`, homePlace+"/charlotte")
 	m.fakeRPC.calls = nil
-	if _, _, owed, err := s.quotaOwed(t.Context(), s.readHomeMap(t.Context()), mustDesired(t, wants50GiB), homePlace+"/charlotte", 3001); !owed || err != nil {
+	if _, _, owed, err := s.quotaOwed(t.Context(), s.homeMapOnce(t.Context()), mustDesired(t, wants50GiB), homePlace+"/charlotte", 3001); !owed || err != nil {
 		t.Fatalf("want the limit owed, got %v %v", owed, err)
 	}
 	for _, c := range m.fakeRPC.calls {

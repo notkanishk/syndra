@@ -416,10 +416,10 @@ func TestAGateOnAnUnreadCheckIsBusy(t *testing.T) {
 	}
 }
 
-// A gate on a read check judges from the snapshot alone: a function its own
-// record stops is held by the records the check was run with, and the store
-// is not read again (admit reads it before each write), so a store that fails
-// under the gate changes nothing it answers.
+// A store that fails under the gate changes nothing it answers: a function its
+// own record stops is still held, never answered as the store's failure
+// (errStoreUnreadable). That the records come from the snapshot is
+// TestAGateTakesTheArmedTrialFromTheSnapshot's.
 func TestAGateHoldsAStoppedFunctionFromTheSnapshot(t *testing.T) {
 	s, _ := boundServer(t, unlockedCharlotte)
 	putHold(t, s, Hold{Function: "user.update", Subject: "sub-1"})
@@ -428,6 +428,35 @@ func TestAGateHoldsAStoppedFunctionFromTheSnapshot(t *testing.T) {
 	held := new(*versionHeld)
 	if !errors.As(err, held) || !slices.Equal((*held).stopped, []string{"user.update"}) || errors.Is(err, errStoreUnreadable) {
 		t.Fatalf("want user.update held from the snapshot, the store unread; got %v", err)
+	}
+}
+
+// The gate takes its records from the snapshot the check was run with, never
+// the store (admit reads that before each write): where the two disagree on
+// Try again's armed trial, the gate follows the snapshot both ways.
+func TestAGateTakesTheArmedTrialFromTheSnapshot(t *testing.T) {
+	who := caller{operation: "apply", subject: "sub-1", callID: "c1"}
+	for _, c := range []struct {
+		name            string
+		store, snapshot *Trial
+		wantHeld        bool
+	}{
+		{"armed in the snapshot only", nil, &Trial{CallID: "c1", Subject: "sub-1"}, false},
+		{"armed in the store only", &Trial{CallID: "c1", Subject: "sub-1"}, nil, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, _ := boundServer(t, unlockedCharlotte)
+			putHold(t, s, Hold{Function: "user.update", Subject: "sub-1", Trial: c.store})
+			s.nas.mu.Lock()
+			snapshot := slices.Clone(s.nas.holds)
+			snapshot[0].Trial = c.snapshot
+			s.nas.holds = snapshot
+			s.nas.mu.Unlock()
+			_, err := s.gate(t.Context(), who, nil, desiredState{})
+			if held := errors.As(err, new(*versionHeld)); held != c.wantHeld || (!held && err != nil) {
+				t.Fatalf("held %v, want %v: %v", held, c.wantHeld, err)
+			}
+		})
 	}
 }
 

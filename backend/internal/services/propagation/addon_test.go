@@ -1276,16 +1276,18 @@ func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
 		}
 	}
 
-	// The pass words a held row from the monitor's report.
+	// The pass words a held row from the add-on's refusal, which decides
+	// alone (holdNeeds): with no stop flag it asks for an update, though the
+	// monitor's report holds a record for the function.
 	h := stubAddonDrain(t, addonRow("o1"))
 	var why string
 	t.Cleanup(swap(&deferRow, func(_ context.Context, _, w string, _ time.Duration, _ []string) error { why = w; return nil }))
 	t.Cleanup(swap(&addonState, func(string) addons.HealthState {
 		return addons.HealthState{State: addons.StateAnswering, VersionCheck: report}
 	}))
-	h.resp = addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported, Held: addons.VersionHold{Functions: []string{"user.update"}}}
-	if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != stopped {
-		t.Fatalf("the pass: %q %v, want %q", why, err, stopped)
+	h.resp = addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported, Held: addons.VersionHold{Functions: []string{"user.update"}, Refused: true}}
+	if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != update {
+		t.Fatalf("the pass: %q %v, want %q", why, err, update)
 	}
 
 	// A refusal decides alone (design-version-check §12, "absent is no stop,

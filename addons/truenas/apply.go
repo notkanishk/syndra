@@ -1123,7 +1123,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		return strings.TrimSpace(base)
 	}
 
-	where := s.readHomeMap(ctx) // one read of where the home is, for the limit set and the limit read back
+	where := s.homeMapOnce(ctx) // one read of where the home is, for the limit set and the limit read back
 	limitNote := ""             // as the plan says it (planOne)
 	if !c.writes() {
 		// Nothing for user.update. The limit is its own call, and may still be
@@ -1453,7 +1453,7 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 	if home.path != "" {
 		detail += " Home folder created at " + home.path + "."
 	}
-	where := s.readHomeMap(ctx) // one read of where the home is, for the limit set and the limit read back
+	where := s.homeMapOnce(ctx) // one read of where the home is, for the limit set and the limit read back
 	if quota, err := s.convergeQuota(ctx, who, where, desired, home.path, created.UID); err != nil {
 		detail += " " + limitNotSet(err)
 	} else if quota != "" {

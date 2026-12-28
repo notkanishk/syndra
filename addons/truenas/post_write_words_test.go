@@ -244,3 +244,24 @@ func TestWholeMinutes(t *testing.T) {
 		}
 	}
 }
+
+// A hold naming several functions names them as an English list, in the
+// schema's sentence (changed) and the stopped one's alike: "a and b",
+// "a, b and c", never a bare comma list.
+func TestAHoldNamesSeveralFunctionsAsAList(t *testing.T) {
+	for _, tc := range []struct {
+		held *versionHeld
+		want string
+	}{
+		{&versionHeld{version: "TrueNAS-25.10.7", functions: []string{"user.create", "user.update"}, verdict: compat.Changed},
+			"TrueNAS 25.10.7 changed user.create and user.update, which this add-on needs, so nothing was sent. Update the add-on."},
+		{&versionHeld{version: "TrueNAS-25.10.7", verdict: compat.Unchanged, stopped: []string{"user.create", "user.delete", "user.update"}},
+			"Syndra's add-on stopped user.create, user.delete and user.update after TrueNAS accepted a change twice and didn't make it. Nothing was sent. Check the account in TrueNAS, then press Try again on the system's page."},
+		{&versionHeld{version: "TrueNAS-25.10.7", functions: []string{"group.update"}, verdict: compat.Changed, stopped: []string{"user.create", "user.update"}},
+			"TrueNAS 25.10.7 changed group.update, and the add-on stopped user.create and user.update after a change didn't take. Nothing was sent. Check the account in TrueNAS, update the add-on, then press Try again on the system's page."},
+	} {
+		if got := tc.held.Error(); got != tc.want {
+			t.Errorf("got  %q\nwant %q", got, tc.want)
+		}
+	}
+}
