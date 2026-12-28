@@ -33,6 +33,7 @@ const quiet = () => ({
   pending_propagation: { count: 0, zitadel_reachable: true },
   drift: { count: 0, top: [] },
   unreconciled_targets: [] as unknown[],
+  stopped_systems: [] as unknown[],
   merge_findings: 0,
   unconfirmed_writes: { count: 0, top: [] },
 });
@@ -116,6 +117,7 @@ function everyBlock() {
     pending_propagation: { count: 12, zitadel_reachable: true },
     drift: { count: 4, top: [] },
     unreconciled_targets: [{ target: "truenas", since: "2026-10-01T22:10:00Z", reason: "refused" }],
+    stopped_systems: [{ target: "truenas", product: "TrueNAS", removals: 1 }],
     merge_findings: 3,
     unconfirmed_writes: { count: 1, top: [{ id: "w1", op_type: "grant", user_id: "u3", sent_at: "2026-10-02T09:12:00Z" }] },
   };
@@ -150,6 +152,7 @@ describe("Home's two columns", () => {
       "Sent again on its own",
       "Direct access ending soon",
       "Systems Syndra could not check",
+      "Systems that didn't do what Syndra asked",
       "Sent, and not seen back yet",
     ]);
     expect(titles(right)).toEqual([

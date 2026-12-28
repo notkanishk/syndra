@@ -77,4 +77,7 @@ var (
 	// releaseVersionHolds makes a target's held changes due now, when its
 	// version report changed (probe).
 	releaseVersionHolds = db.ReleaseVersionHolds
+	// recordFunctionHolds tells a target's stopped functions once per hold,
+	// when its version report changed (probe).
+	recordFunctionHolds = db.RecordFunctionHolds
 )

@@ -11,6 +11,7 @@ import (
 	"syndra/internal/db"
 	"syndra/internal/directory"
 	"syndra/internal/models"
+	"syndra/internal/services/propagation"
 	"syndra/internal/zitadel"
 )
 
@@ -139,6 +140,32 @@ var (
 			})
 		}
 		return out, nil
+	}
+	// The systems whose add-on stopped a function (VersionCheck.Stopped, the
+	// one test), from the monitor's last answered report, with the removals
+	// it keeps waiting as the system page counts them (propagation.Waiting).
+	// A count that fails is said as none, and logged.
+	svcStoppedSystems = func(ctx context.Context) []models.StoppedSystem {
+		out := []models.StoppedSystem{}
+		for _, reg := range addons.Registered() {
+			report := addons.HealthOf(reg.Target).VersionCheck
+			if !report.Stopped() {
+				continue
+			}
+			s := models.StoppedSystem{Target: reg.Target}
+			if a, err := addons.Get(reg.Target); err == nil {
+				if m, err := a.Manifest(); err == nil {
+					s.Product = m.Product
+				}
+			}
+			removals, _, err := propagation.Waiting(ctx, reg.Target, report)
+			if err != nil {
+				log.Printf("[GOVERNANCE] could not count what %s's stopped function keeps waiting: %v (said as none)", reg.Target, err)
+			}
+			s.Removals = removals
+			out = append(out, s)
+		}
+		return out
 	}
 	// Accepted writes no read has since observed, old enough to be a finding
 	// rather than Zitadel's read projection catching up

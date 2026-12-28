@@ -884,7 +884,21 @@ the held row's, whole.
   health answer that shows the hold: a Home attention item, the system
   page's notice (§9's `changed` notice, with the reason), and an audit event
   (`addon.function_held`: system, function, the TrueNAS version, the reason,
-  the row).
+  the subject, whether it is narrowed, and `seen_at`). **No row:** the owner
+  decided on 28 Dec 2026 to leave the row out of `addon.function_held` and
+  `addon.function_cleared`. `observed[]` carries no `call_id`, and carrying
+  one would be a later contract change.
+- **Once per hold.** A hold is (target, function, subject, `seen_at`) from
+  `observed[]`; a rewritten record has a new `seen_at`, so it is a new hold.
+  The emitter is the monitor's probe (`addons.probe`), after an answered
+  report is stored and only when it changed; a failed read or an unread
+  report hands it nothing, so it clears nothing. `audit_logs` is the store
+  (`db.RecordFunctionHolds`): held is a record with no held event yet,
+  cleared is a held event with no cleared event whose record the report no
+  longer lists. So once holds across a restart with nothing else kept. The
+  Home item reads `VersionCheck.Stopped` (any record) off the monitor's last
+  answered report, so a hold narrowed to one account, which leaves the state
+  `unchanged`, shows too.
 - **The verdict is re-run at once.** Storing, rewriting, narrowing or
   deleting a record re-runs `Check` with the records as they now stand, in
   the same `s.mutate` that writes the record, so no `health` answer between

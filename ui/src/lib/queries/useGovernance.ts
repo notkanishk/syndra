@@ -79,6 +79,16 @@ export interface GovernanceSummary {
    * pending_propagation and not inside it: pending is "not sent yet", this is
    * "sent, accepted, and nobody has seen it land yet." */
   unconfirmed_writes?: UnconfirmedWriteSummary;
+  /** Systems whose add-on stopped a function after their app accepted a
+   * change twice and didn't make it (design-version-check §12.2), with the
+   * people who left it keeps access for. */
+  stopped_systems?: StoppedSystem[];
+}
+
+export interface StoppedSystem {
+  target: string;
+  product?: string;
+  removals: number;
 }
 
 const KEYS = {
@@ -126,6 +136,7 @@ export function mapGovernanceSummary(data: Partial<GovernanceSummary> | undefine
       count: data?.unconfirmed_writes?.count ?? 0,
       top: Array.isArray(data?.unconfirmed_writes?.top) ? data.unconfirmed_writes.top : [],
     },
+    stopped_systems: Array.isArray(data?.stopped_systems) ? data.stopped_systems : [],
   };
 }
 

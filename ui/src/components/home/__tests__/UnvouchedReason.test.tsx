@@ -12,7 +12,11 @@ import type { SessionUser } from "@/lib/session";
  * than a missing number: it sends somebody hunting for a screen that is not
  * there, and then leaves them assuming they misread the page.
  */
-const state = vi.hoisted(() => ({ advanced: true, reason: "target_unreachable" }));
+const state = vi.hoisted(() => ({
+  advanced: true,
+  reason: "target_unreachable",
+  stopped: [] as Array<{ target: string; product?: string; removals: number }>,
+}));
 
 vi.mock("@/lib/queries/useServiceAccounts", () => ({
   useServiceAccounts: () => ({ data: [], isLoading: false, error: null, refetch: vi.fn() }),
@@ -30,6 +34,7 @@ vi.mock("@/lib/queries/useGovernance", () => ({
         { target: "truenas", since: new Date(Date.now() - 3600_000).toISOString(), reason: state.reason },
       ],
       merge_findings: 0,
+      stopped_systems: state.stopped,
     },
     isLoading: false,
     error: null,
@@ -84,6 +89,7 @@ function renderHome() {
 beforeEach(() => {
   state.advanced = true;
   state.reason = "target_unreachable";
+  state.stopped = [];
 });
 
 
@@ -139,5 +145,30 @@ describe("why a system could not be checked", () => {
     expect(caveat.className).toContain("mt-1");
     expect(caveat.closest("strong")).toBeNull();
     expect(caveat.parentElement?.querySelector("strong")?.contains(caveat)).toBe(false);
+  });
+});
+
+// 9j.4b: a function the add-on stopped after its app accepted a change twice
+// and didn't make it (design-version-check §12.2, §12.5's Home row). A
+// narrowed record leaves the version report unchanged and still shows here.
+describe("a system that didn't do what Syndra asked", () => {
+  it("names the product and the system, counts who left, and opens the system", async () => {
+    state.stopped = [{ target: "storage", product: "TrueNAS", removals: 2 }];
+    renderHome();
+
+    expect(await screen.findByText(/TrueNAS didn.t do what Syndra asked on Storage\. 2 people who left still have access\./)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Open Storage/ }).getAttribute("href")).toBe("/system/targets/storage");
+  });
+
+  it("says one person, and says no one when none is kept", async () => {
+    state.stopped = [{ target: "storage", product: "TrueNAS", removals: 1 }];
+    const { unmount } = renderHome();
+    expect(await screen.findByText(/1 person who left still has access\./)).toBeTruthy();
+    unmount();
+
+    state.stopped = [{ target: "storage", product: "TrueNAS", removals: 0 }];
+    renderHome();
+    expect(await screen.findByText(/TrueNAS didn.t do what Syndra asked on Storage\.$/)).toBeTruthy();
+    expect(screen.queryByText(/who left/)).toBeNull();
   });
 });

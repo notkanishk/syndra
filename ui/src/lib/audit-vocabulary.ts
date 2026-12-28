@@ -39,6 +39,10 @@ export const AUDIT_ACTIONS: Record<
   // an expiry or a review set off.
   "direct_grant.removed": { verb: "Revoked direct access by hand", template: "Revoked {}'s direct access by hand", passive: "Their direct access was revoked by hand", destructive: true },
   "direct_grant.revoked_by_expiry": { verb: "Ended access on its end date", template: "Ended {}'s access on its end date", passive: "Their access ended on its end date", destructive: true },
+  // A system's add-on stopped a function after the system accepted a change twice and didn't
+  // make it, and later used it again (design-version-check §12.2; copy guide §19: "stopped").
+  "addon.function_held": { verb: "A system's add-on stopped a function after a change didn't take", passive: "A change to their account didn't take, so the add-on stopped it" },
+  "addon.function_cleared": { verb: "A system's add-on uses a stopped function again", passive: "The add-on sends their changes again" },
   "bundle.created": { verb: "Created a bundle", template: "Created the {} bundle" },
   "bundle.assigned": { verb: "Gave somebody a bundle", template: "Gave {} a bundle", passive: "Given a bundle" },
   "bundle.unassigned": { verb: "Removed somebody from a bundle", template: "Removed {} from a bundle", passive: "Removed from a bundle", destructive: true },

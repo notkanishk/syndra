@@ -29,6 +29,8 @@ var memMetrics = struct {
 }{byTarget: map[string]map[string]json.RawMessage{}}
 
 func TestMain(m *testing.M) {
+	// The emitter's store is audit_logs; its own live test covers it.
+	recordFunctionHolds = func(context.Context, string, string, []db.FunctionHold) error { return nil }
 	dbTargetFieldRoles = func(_ context.Context, target string) (db.FieldRoleMap, bool, error) {
 		memRoles.Lock()
 		defer memRoles.Unlock()

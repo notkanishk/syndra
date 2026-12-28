@@ -1370,6 +1370,7 @@ func governanceFromSnapshot(snap *accessSnapshot) (models.GovernanceSummary, err
 		UnreconciledTargets: unreconciled,
 		MergeFindings:       svcCountMergeFindings(snap.ctx),
 		UnconfirmedWrites:   unconfirmedWrites,
+		StoppedSystems:      svcStoppedSystems(snap.ctx),
 	}, nil
 }
 
