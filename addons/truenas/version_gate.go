@@ -87,6 +87,9 @@ func (s *server) applyFunctions(ctx context.Context, current *Subject, desired d
 func (s *server) gate(ctx context.Context, who caller, current *Subject, desired desiredState) (context.Context, error) {
 	needs, optional := s.applyFunctions(ctx, current, desired)
 	c := s.nas.snapshot()
+	if c.unread != nil {
+		return ctx, c.unread
+	}
 	held := &versionHeld{version: c.version, verdict: compat.Unchanged}
 	judged := make(map[string]bool, len(needs)+len(optional))
 	for _, f := range needs {
@@ -99,9 +102,8 @@ func (s *server) gate(ctx context.Context, who caller, current *Subject, desired
 			} else {
 				held.add(f, v)
 			}
-		case v.State == compat.Unread:
-			return ctx, c.unread
-		default:
+		default: // changed, missing, or (never with an answered check) unread: held, never let through
+
 			held.add(f, v)
 		}
 	}

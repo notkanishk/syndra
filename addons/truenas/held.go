@@ -130,9 +130,10 @@ func (s *server) admit(c caller, method string) error {
 	if !ok || admits(h, c) {
 		return nil
 	}
-	v := s.nas.verdict(method) // the schema's own verdict, for details.verdict
+	snap := s.nas.snapshot()            // verdict and version from one check
+	v := verdictIn(snap.report, method) // the schema's own verdict, for details.verdict
 	v.Stopped = true
-	held := &versionHeld{version: s.nas.Version(), verdict: compat.Unchanged}
+	held := &versionHeld{version: snap.version, verdict: compat.Unchanged}
 	held.add(method, v)
 	return held
 }

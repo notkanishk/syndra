@@ -46,7 +46,7 @@ func TestActedSaysWhyTheRestWasNotSent(t *testing.T) {
 			"TrueNAS 25.10.7 changed user.create, and the add-on stopped user.update after a change didn't take. The rest of this change was not sent. Check the account in TrueNAS, update the add-on, then press Try again on the system's page."},
 		{"both, one function", fmt.Errorf("make the account: %w", bothUpdate),
 			"TrueNAS 25.10.7 changed user.update, and the add-on stopped it after a change didn't take. The rest of this change was not sent. Check the account in TrueNAS, update the add-on, then press Try again on the system's page."},
-		{"store unreadable", storeGone, storeGone.Error()},
+		{"store unreadable", storeGone, errStoreUnreadable.Error()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, status, err := acted(tc.err)
@@ -56,6 +56,10 @@ func TestActedSaysWhyTheRestWasNotSent(t *testing.T) {
 			// The add-on's own records: STORE_UNREADABLE's 500 (applyNow), never the NAS's.
 			if mine := errors.Is(err, errStoreUnreadable); mine != (tc.name == "store unreadable") || mine && status != http.StatusInternalServerError {
 				t.Fatalf("store unreadable = %v, status %d", mine, status)
+			}
+			// After a write nothing reads as "nothing was sent": that would leave Try again's trial armed (applyNow).
+			if errors.Is(err, ErrNotSent) {
+				t.Fatalf("%q still says nothing was sent", err)
 			}
 			if got := notReached(tc.err); got != (tc.name == "not reached") {
 				t.Fatalf("notReached = %v", got)

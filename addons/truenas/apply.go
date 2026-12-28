@@ -1727,8 +1727,10 @@ func acted(err error) (ApplyOutcome, int, error) {
 		err = errors.New("TrueNAS was busy, so the rest of this change was not sent. The next try sends it.")
 	case errors.Is(err, errStoreUnreadable):
 		// The add-on's own records, never the NAS: applyNow answers it
-		// STORE_UNREADABLE, a 500 Syndra reads as possibly acted.
-		return ApplyOutcome{}, http.StatusInternalServerError, err
+		// STORE_UNREADABLE, a 500 Syndra reads as possibly acted. The cause is
+		// logged and dropped with its "nothing was sent", so the trial is spent.
+		logStoreFailure("records", "", err)
+		return ApplyOutcome{}, http.StatusInternalServerError, errStoreUnreadable
 	case notReached(err):
 		log.Printf("[NAS] not sent after a write: %v", err)
 		err = errors.New("TrueNAS could not be reached, so the rest of this change was not sent.")
