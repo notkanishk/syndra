@@ -97,6 +97,9 @@ var permittedDomains = map[string]bool{
 	"troteclaser.com": true,
 	// The apps whose claim needs docs/research/2026-11-03-app-claims.md cites.
 	"netbird.io": true, "supabase.com": true, "gitlab.com": true, "navidrome.org": true, "freenas.org": true,
+	// The vendored TrueNAS client's own LICENSE and README, kept verbatim
+	// (addons/truenas/third_party/api_client_golang).
+	"fsf.org": true, "badgen.net": true,
 	// The CDNs a self-contained review page loads its styles and diagrams from.
 	"tailwindcss.com": true, "jsdelivr.net": true,
 	"nodejs.org": true, "letsencrypt.org": true, "ietf.org": true, "rfc-editor.org": true,

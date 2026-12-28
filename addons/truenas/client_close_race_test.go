@@ -88,3 +88,15 @@ func TestADroppedConnectionDoesNotRaceTheCloseFrame(t *testing.T) {
 	}
 	clients.Wait()
 }
+
+// A client that skips certificate checks must not turn them off for every
+// later connection in the process (CHANGES.md, the dialer copy).
+func TestSkippingCertificateChecksLeavesTheSharedDialerAlone(t *testing.T) {
+	c, err := truenas.NewClient("wss://127.0.0.1:1", false)
+	if err == nil {
+		c.Close()
+	}
+	if websocket.DefaultDialer.TLSClientConfig != nil {
+		t.Fatal("NewClient changed gorilla's shared DefaultDialer")
+	}
+}

@@ -7,7 +7,8 @@ version `main` pinned when copied, 28 Dec 2026), used through a `replace` in
 `truenas_api/` and the module files are kept; upstream's `examples/` and its
 root `truenas_go.go` command are not built by the add-on and are left out.
 
-Three changes, all in `truenas_api/truenas_api.go`; nothing else differs:
+Three changes, all in `truenas_api/truenas_api.go`, plus a one-line notice at
+its top pointing here; nothing else differs:
 
 1. `Close` sends the close frame with `WriteControl` (one-second deadline)
    instead of `WriteMessage`. `listen` calls `Close` on a read error, on its
@@ -23,8 +24,11 @@ Three changes, all in `truenas_api/truenas_api.go`; nothing else differs:
    `TLSClientConfig` on the shared one, which turned TLS verification off for
    every other user of the default dialer in the process.
 
-Test: `addons/truenas/client_close_race_test.go` (change 1, under `-race`).
+Tests: `addons/truenas/client_close_race_test.go` (change 1 under `-race`,
+and change 3).
 
-Drop this copy, and the `replace`, when upstream fixes it. Ticket:
+Upstream is archived (August 2026) and names github.com/truenas/api-client-go
+as its replacement, which already fixes change 1. Drop this copy, and the
+`replace`, when the add-on moves to that client. Ticket:
 `openspec/changes/addon-platform/tasks.md` 38.1. Until then, a version bump is
 a fresh copy with these three changes re-applied.

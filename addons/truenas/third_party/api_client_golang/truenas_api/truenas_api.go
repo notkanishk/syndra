@@ -1,3 +1,5 @@
+// Modified copy of github.com/truenas/api_client_golang; see ../CHANGES.md.
+
 package truenas_api
 
 import (
