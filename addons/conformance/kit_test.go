@@ -391,6 +391,7 @@ func TestEveryDefectFailsTheCheckThatCatchesIt(t *testing.T) {
 		reference.RebindsQuietly:            "(TestNoWriteFollowsAPlanThatNamesNoAccount)",
 		reference.CreateOmitsAccount:        "(TestACreateNamingNoAccountIsListed)",
 		reference.IgnoresReadOnly:           "lifecycle",
+		reference.SettingIgnoresLifecycle:   "lifecycle",
 		reference.LimitEmptyClears:          "limit-empty",
 		reference.LogHeadEmpty:              "health",
 		reference.ReadsTakeCallID:           "operations.reads",
@@ -453,6 +454,7 @@ func TestEveryDefectFailsTheCheckThatCatchesIt(t *testing.T) {
 			t.Parallel()
 			url, _ := serveRewriting(t, testSecret, nil, nil, features[d], d)
 			cfg := config(url, true)
+			cfg.MutateSettings = d == reference.SettingIgnoresLifecycle // its probe writes a setting
 			if slices.Contains(features[d], "calls") {
 				cfg.Item = "item-0001"
 			}

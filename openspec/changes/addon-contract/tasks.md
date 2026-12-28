@@ -1049,7 +1049,7 @@ settings with the full §5 rules.
   dropped (no such route); a refusal exits 2, not 1 (not sent, versus
   answered non-2xx); accepted by TrueNAS's real `decodeStrict`
   (`TestTheAddonCallToolIsAcceptedByThisAddOn`).
-- [ ] 7n.1 **Gate settings writes by add-on lifecycle state.** Contract follow-up, not for now: the TrueNAS add-on's
+- [x] 7n.1 **Gate settings writes by add-on lifecycle state.** Contract follow-up, not for now: the TrueNAS add-on's
   `decodeStrict` accepts case-folded keys (Go `encoding/json`), so any signed
   caller can send `Subject` or `\u017fubject`. Options: exact-case key
   validation, or `encoding/json/v2` case-sensitive decoding. Also
@@ -1079,6 +1079,18 @@ settings with the full §5 rules.
   `TestExactNamesProbesTheApplyUnderAWrongFingerprint`,
   `TestExactNamesProbesTheSettingWithItsCurrentValue`, the defect row. The
   settings-lifecycle half stays open.
+  *Settings-lifecycle half done (28 Dec 2026):* TrueNAS `once` gates every
+  write but the lifecycle change itself (`kind != kindLifecycle`), not only a
+  subject's, so `PUT /settings/<name>` while `draining` or `read_only` is 503
+  `LIFECYCLE_REFUSAL` with nothing stored and nothing counted in flight
+  (AUTHORING §9, and the settings section's "refused while the lifecycle is
+  not `active`"; the reference already did). The kit's `lifecycle` check, under
+  `-mutate-settings`, sends the first setting's current value while
+  `read_only` and expects the refusal (`firstSetting`, shared with
+  `settings`); reference defect `setting-ignores-lifecycle` takes the write.
+  Tests: `TestASettingWriteIsRefusedOutsideActive` (red before), the defect
+  row; mutation-checked: gating the lifecycle change too, and the kit probe
+  turned off.
 - [ ] 4.7 **The reference add-on's unserialised-pair test passes every time under `-race`.** `go test -race` in `addons/reference` fails `TestAConcurrentPairPassesTheLimitOnce/checkout-unserialised` about 1 in 5 runs: when a pair of that run does not overlap enough, the second checkout answers 409 `CALL_UNSETTLED`, which the iteration's one-ok-one-limited assertion fails on before the doubled count is judged.
 
 ## 5. The guide

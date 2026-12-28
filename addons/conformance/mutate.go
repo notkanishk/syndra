@@ -799,6 +799,14 @@ func (k *kit) lifecycle(c, refusal *check) {
 		wasRefused = k.refused(c, ex, 503, "LIFECYCLE_REFUSAL", "an apply while read_only") != nil
 		c.expect(ex.header.Get("Retry-After") != "", "LIFECYCLE_REFUSAL carries no Retry-After")
 	}
+	if k.cfg.MutateSettings && k.m.has("settings") {
+		// A setting is a write too (AUTHORING 9). Its current value, so an
+		// add-on that took it changes nothing; target-wide, so -mutate-settings.
+		if target, body := k.firstSetting(c); body != nil {
+			ex := k.send(request{method: http.MethodPut, target: target, body: body(), schema: "setting_put_request.json"})
+			k.refused(c, ex, 503, "LIFECYCLE_REFUSAL", "a setting write while read_only")
+		}
+	}
 	k.ok(c, k.send(request{method: http.MethodGet, target: "/subjects"}), "subjects.json")
 	if h := k.ok(c, k.send(request{method: http.MethodGet, target: "/health"}), "health.json"); h != nil {
 		c.expect(str(h, "lifecycle") == "read_only", "health says lifecycle %q while read_only", str(h, "lifecycle"))
@@ -842,27 +850,35 @@ func (k *kit) settingsWrite(c *check) {
 		c.skip("the write-back touches a target-wide setting: needs -mutate-settings")
 		return
 	}
-	failed := len(c.fails)
-	doc := k.ok(c, k.send(request{method: http.MethodGet, target: "/settings"}), "settings.json")
-	list := objects(doc["settings"])
-	var value string
-	isString := false
-	if len(list) > 0 {
-		value, isString = list[0]["value"].(string)
-	}
-	if len(c.fails) > failed || !isString {
+	target, body := k.firstSetting(c)
+	if body == nil {
 		c.skip("no setting read from a valid reply: nothing written back")
 		return
-	}
-	target := "/settings/" + url.PathEscape(str(list[0], "name"))
-	body := func() map[string]any {
-		return map[string]any{"contract_version": Major, "call_id": k.callID(), "value": value, "actor": "conformance-kit"}
 	}
 	k.ok(c, k.send(request{method: http.MethodPut, target: target, body: body(), schema: "setting_put_request.json"}), "setting.json")
 	k.strict(k.at("strict-requests"), target, http.MethodPut, body(), nil)
 	// Safe under -mutate-settings alone: refused at decoding, and an add-on
 	// that took a probe would write back the value it already holds.
 	k.exactNames(k.at("requests.exact-names"), http.MethodPut, target, "value", "INVALID_BODY", body, nil)
+}
+
+// firstSetting reads the first setting from a reply that validated: its route,
+// and a write of the value it holds now under a fresh call_id. body is nil
+// when none was read.
+func (k *kit) firstSetting(c *check) (target string, body func() map[string]any) {
+	failed := len(c.fails)
+	doc := k.ok(c, k.send(request{method: http.MethodGet, target: "/settings"}), "settings.json")
+	list := objects(doc["settings"])
+	if len(list) == 0 {
+		return "", nil
+	}
+	value, isString := list[0]["value"].(string)
+	if len(c.fails) > failed || !isString {
+		return "", nil
+	}
+	return "/settings/" + url.PathEscape(str(list[0], "name")), func() map[string]any {
+		return map[string]any{"contract_version": Major, "call_id": k.callID(), "value": value, "actor": "conformance-kit"}
+	}
 }
 
 func (k *kit) withdrawExisting(c, channel, standing *check) {
