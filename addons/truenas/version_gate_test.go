@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -313,6 +314,61 @@ func TestALockIsNotHeldByItsLimit(t *testing.T) {
 		}
 		if sent := lastCallParams(m, "pool.dataset.set_quota") != nil; sent && f != "" {
 			t.Fatalf("%q changed: limit sent %v, want it sent only on an unchanged version: %s %v", f, sent, rr.Body.String(), m.fakeRPC.calls)
+		}
+	}
+	// Already locked, smb off: nothing for user.update, so only the limit is
+	// owed, and a changed limit read skips it; the lock still answers no
+	// change, never a failure.
+	locked := strings.Replace(strings.Replace(homeUser, `"locked":false`, `"locked":true`, 1), `"smb":true`, `"smb":false`, 1)
+	for _, f := range []string{"sharing.smb.query", "pool.dataset.get_quota"} {
+		s, m := homeServer(t, locked, map[string]string{"pool.dataset.get_quota": `[]`}, nil)
+		changing(t, s, f)
+		rr := postApply(t, s, body)
+		if out := decodeOutcome(t, rr); rr.Code != 200 || out.Effect != EffectNoChange || lastCallParams(m, "pool.dataset.set_quota") != nil {
+			t.Fatalf("already locked, %q changed: want 200 no_change, no limit sent: %d %s", f, rr.Code, rr.Body.String())
+		}
+	}
+}
+
+// A lock that really owes a limit: its home is in a home place TrueNAS
+// serves (the share read for real, since the lock's write drops every kept
+// copy) and its limit table holds another value. On an unchanged version the
+// limit is sent; with its read or its write changed it is skipped, never tried
+// (convergeQuota's judgedAll); with the lock's own write changed nothing is.
+func TestALockThatOwesALimitSendsItOnlyOnAnUnchangedVersion(t *testing.T) {
+	const body = `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"enabled":false,"home_quota":["10737418240"]}}`
+	for _, f := range []string{"", "pool.dataset.get_quota", "pool.dataset.set_quota", "user.update"} {
+		s, m := homeServer(t, homeUser, map[string]string{
+			"pool.dataset.get_quota": `[{"id":3001,"quota":5368709120}]`,
+			"pool.dataset.query": `[{"name":"pool/main","mountpoint":"/mnt/pool/main"},
+				{"name":"pool/main/home_dir","mountpoint":"` + homePlace + `"}]`,
+			"filesystem.listdir /mnt/pool/main": `[{"name":"home_dir","path":"` + homePlace + `"}]`,
+			"filesystem.getacl /mnt/pool/main":  aclJSON(0),
+			"filesystem.getacl " + homePlace:    aclJSON(0),
+		}, nil)
+		m.fakeRPC.shares = `[{"name":"main","path":"/mnt/pool/main","enabled":true}]`
+		if f == "" {
+			report := compat.Report{}
+			for name := range deps {
+				report[name] = compat.Verdict{State: compat.Unchanged}
+			}
+			connect(t, s.nas)
+			s.nas.report, s.nas.probeDue = report, s.nas.now()
+		} else {
+			changing(t, s, f)
+		}
+		rr := postApply(t, s, body)
+		sent := lastCallParams(m, "pool.dataset.set_quota") != nil
+		if sent != (f == "") {
+			t.Fatalf("%q changed: limit sent %v, want it sent only on an unchanged version: %d %s %v", f, sent, rr.Code, rr.Body.String(), m.fakeRPC.calls)
+		}
+		if lands := len(m.updates) == 1 && m.updates[0]["locked"] == true; lands != (f != "user.update") {
+			t.Fatalf("%q changed: lock landed %v, want it held only by its own write: %d %s", f, lands, rr.Code, rr.Body.String())
+		}
+		// Skipped, not tried: a changed limit function leaves the limit as
+		// TrueNAS holds it and the outcome says nothing about it.
+		if f != "" && f != "user.update" && strings.Contains(decodeOutcome(t, rr).Detail, "limit") {
+			t.Fatalf("%q changed: the limit was tried: %s", f, rr.Body.String())
 		}
 	}
 }
