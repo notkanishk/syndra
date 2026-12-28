@@ -1418,4 +1418,26 @@ only after it has been asked once.
   read (`?fresh=true`) reads the add-on live, so the counts follow it at
   once. A held row is asked again at its `not_before`, the later of
   `Retry-After` and the monitor's probe interval (30 s): no second path.
+- *Released when the report changes (28 Dec 2026, the owner's yes).* A
+  held row's wait guards nothing once the add-on is updated, so the monitor
+  releases it: where it keeps an answered probe's report (`observe`), a
+  report that differs from the last one kept, `checked_at` aside (re-dated
+  each probe), makes every pending row of that target with a non-empty
+  `held_by` due now, in one UPDATE (`db.ReleaseVersionHolds`). It goes at
+  the next drain tick. The release has its own 10 s budget, not what the
+  probe's read left; when it fails the monitor still keeps the new report
+  (the one served) but flags it unreleased, so the next answered probe
+  counts as a change and releases them then.
+- *A re-plan that gives no fingerprint (`fingerprintFor`).* A `/plan`
+  refused with 503 `TARGET_VERSION_UNSUPPORTED` (read by its code,
+  `PlanResult.Code`) is held as an unchecked plan is, by the refusal's
+  `details.functions`, none when it names none (`PlanResult.HeldBy`,
+  filled where the refusal is decoded, as `ApplyResponse.HeldBy`), so the
+  release frees it. A plan not answered because a side was down, or busy,
+  takes an apply's sentence (`unreachedWhy`); a mirror answer is "could not
+  be reached"; a capped read is "could not be read in full, so nothing was
+  sent." Each is deferred by `deferUnsent` with no `held_by`: it waits the
+  monitor's probe and clears an earlier hold's line. A refusal, a broken
+  reply or a wrong outcome count has no sentence of Syndra's: errored in
+  flight by decision, and asked again next pass.
 - *9j's pick* of one waiting change (§12.4) is not designed here.

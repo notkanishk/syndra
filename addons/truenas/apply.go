@@ -654,8 +654,8 @@ func (s *server) applyNow(ctx context.Context, w http.ResponseWriter, req ApplyR
 			"The subject's state on the target has changed since the plan was computed.",
 			map[string]any{"subject": req.Subject})
 	case errors.Is(err, ErrNotSent):
-		// Nothing reached the NAS, so nothing happened, and the backend keeps
-		// the change queued. Every failure after a write was sent stays
+		// Nothing reached the NAS, so nothing changed on it (the add-on's own
+		// binding may have been saved), and the backend keeps the change queued. Every failure after a write was sent stays
 		// APPLY_FAILED, a 5xx that says "may have acted": createAndConverge
 		// drops ErrNotSent from those (acted).
 		writeNotSent(w, err,
@@ -775,6 +775,7 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 		// "Nothing was changed." is true.
 		if g := decide(current, desired, homeDecision{}).groups; g != nil {
 			if _, err := s.groupIDsFor(ctx, *g); err != nil {
+				err = readBeforeWrite(err) // before the binding and any NAS write
 				return blockedOr(req.Subject, err, statusFor(err))
 			}
 		}
@@ -1058,6 +1059,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		// converged.
 		ids, err := s.groupIDsFor(ctx, *c.groups)
 		if err != nil {
+			err = readBeforeWrite(err) // converge's reads come before its first write
 			return blockedOr(req.Subject, err, statusFor(err))
 		}
 		// Plus the built-in memberships, which current.Groups never listed:
@@ -1078,6 +1080,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 	// are home.go's; what is not done is said in the outcome.
 	home, err := s.decideHome(ctx, desired, current.Username, current.Home, current.UID, true)
 	if err != nil {
+		err = readBeforeWrite(err) // its stat only reads
 		return ApplyOutcome{}, statusFor(err), err
 	}
 	c.home = home
@@ -1211,7 +1214,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 	if err != nil {
 		// The account update landed; the limit did not. Said, not swallowed:
 		// the next pass sets it.
-		quota = "The home folder limit could not be set yet: " + err.Error() + "."
+		quota = "The home folder limit could not be set yet: " + afterAWrite(err) + "."
 	}
 	detail := describeChange(update, desired.groups)
 	if home.path != "" {
@@ -1249,6 +1252,7 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 	if want.groups != nil {
 		ids, err := s.groupIDsFor(ctx, *want.groups)
 		if err != nil {
+			err = readBeforeWrite(err) // before group.create, the create's first write
 			return blockedOr(req.Subject, err, statusFor(err))
 		}
 		groupIDs = ids
@@ -1291,6 +1295,7 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 	// can be created in it; if the account is refused, the group goes too.
 	id, err := s.nextIdentity(ctx)
 	if err != nil {
+		err = readBeforeWrite(err) // its reads come before group.create
 		return ApplyOutcome{}, statusFor(err), err
 	}
 	var groupID apiID
@@ -1342,7 +1347,9 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 	// the account exists, so a folder that is there at all is someone else's.
 	home, err := s.decideHome(ctx, desired, binding.Username, "", -1, true)
 	if err != nil {
-		return failed(err)
+		// Its stat only reads: after an adopted group, before any write; after
+		// a group made here, failed answers it as acted.
+		return failed(readBeforeWrite(err))
 	}
 	if home.path != "" {
 		for k, v := range homeFields(home.path) {
@@ -1391,7 +1398,7 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 		detail += " Home folder created at " + home.path + "."
 	}
 	if quota, err := s.convergeQuota(ctx, who, desired, home.path, created.UID); err != nil {
-		detail += " The home folder limit could not be set yet: " + err.Error() + "."
+		detail += " The home folder limit could not be set yet: " + afterAWrite(err) + "."
 	} else if quota != "" {
 		detail += " " + quota
 	}
@@ -1646,9 +1653,16 @@ func acted(err error) (ApplyOutcome, int, error) {
 		return ApplyOutcome{}, http.StatusInternalServerError,
 			errors.New("part of this change was already sent to the NAS, then the add-on could not write the rest to its mutation log, so the rest was not sent; check the add-on's log volume, then try again")
 	case errors.Is(err, ErrNotSent), errors.As(err, new(*unexpectedReply)):
-		err = errors.New(err.Error())
+		err = errors.New(afterAWrite(err))
 	}
 	return ApplyOutcome{}, status, err
+}
+
+// afterAWrite is a failure's words once this apply has written to the NAS. A
+// later call that was never sent says that of itself, never "nothing was
+// sent", which would read as if the change was not made.
+func afterAWrite(err error) string {
+	return strings.ReplaceAll(err.Error(), ErrNotSent.Error(), ErrTargetUnreachable.Error()+": that call was not sent")
 }
 
 func statusFor(err error) int {

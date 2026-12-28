@@ -1633,12 +1633,13 @@ func TestAWriteLostOnTheWireIsApplyFailed(t *testing.T) {
 }
 
 // Once this apply has written (the personal group), a call that is then never
-// sent does not make the whole apply "nothing was sent": APPLY_FAILED.
+// sent does not make the whole apply "nothing was sent": APPLY_FAILED, and its
+// words never say so either.
 func TestAFailureAfterTheFirstWriteIsApplyFailed(t *testing.T) {
 	s, m := applyServer(t, `[]`)
 	m.after = map[string]func(){"group.create": sessionGone(s.nas)}
 	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"enabled":true}}`)
-	if m.groupCreates != 1 || rr.Code < 500 || problemCode(t, rr) != CodeApplyFailed {
+	if m.groupCreates != 1 || rr.Code < 500 || problemCode(t, rr) != CodeApplyFailed || strings.Contains(rr.Body.String(), "nothing was sent") {
 		t.Fatalf("want a 5xx APPLY_FAILED after the group was made (%d made), got %d %s", m.groupCreates, rr.Code, problemCode(t, rr))
 	}
 }

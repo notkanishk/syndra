@@ -32,6 +32,10 @@ func TestACooldownIsASkippedPassNeverAnOutage(t *testing.T) {
 		"refused, nothing to serve": {Outcome: addons.OutcomeUnreached, Status: 429, Code: addons.CodeFreshReadCooldown, RetryAfter: retry},
 		"answered with the copy": {Outcome: addons.OutcomeSucceeded, TakenAt: currentRead().TakenAt,
 			Stale: &addons.Stale{Reason: addons.StaleCooldown, RetryAfter: &retry}},
+		// An undated copy is no reading, and still a cooldown: its read
+		// names the same reason and wait as the skip.
+		"answered with an undated copy": {Outcome: addons.OutcomeSucceeded,
+			Stale: &addons.Stale{Reason: addons.StaleCooldown, RetryAfter: &retry}},
 	} {
 		h := &addonReconcileHarness{read: read}
 		stubAddonReconcile(t, h)
@@ -44,6 +48,9 @@ func TestACooldownIsASkippedPassNeverAnOutage(t *testing.T) {
 		}
 		if len(h.converged) != 0 || h.reconciled {
 			t.Errorf("%s: a skipped pass concluded something", name)
+		}
+		if res.Read.Reason != addons.ReasonCooldown || res.Read.RetryAfter != retry {
+			t.Errorf("%s: read %+v, want cooldown with retry_after %d", name, res.Read, retry)
 		}
 		// Skipped only after waiting the retry_after once and asking again.
 		if !slices.Equal(h.waited, []time.Duration{12 * time.Second}) || !slices.Equal(h.askedFresh, []bool{true, true}) {

@@ -147,6 +147,14 @@ type PlanResult struct {
 	LifecycleRefusal bool `json:"-"`
 	// Why is Unread of a plan that is not one: who is down, and why.
 	Why Why `json:"-"`
+	// Code is the add-on's own code on a refusal, as ApplyResponse.Code: a
+	// re-plan is held for the app's version on TARGET_VERSION_UNSUPPORTED,
+	// whatever functions it names.
+	Code string `json:"-"`
+	// HeldBy is a TARGET_VERSION_UNSUPPORTED refusal's details.functions, as
+	// ApplyResponse.HeldBy: what a held re-plan records (held_by,
+	// design-version-check §14). Nil on any other reply.
+	HeldBy []string `json:"-"`
 }
 
 // Read is the plan's `read`, or NotRead when no plan may be issued from it:
@@ -346,7 +354,10 @@ func planChunk(ctx context.Context, a *Addon, target string, subjects []PlanSubj
 
 	out := PlanResult{
 		Outcome: resp.Outcome, Status: resp.Status, Err: resp.Err,
-		LifecycleRefusal: resp.LifecycleRefusal,
+		LifecycleRefusal: resp.LifecycleRefusal, Code: resp.Code,
+	}
+	if resp.Code == CodeTargetVersionUnsupported {
+		out.HeldBy = heldFunctions(resp.Body)
 	}
 	if resp.Outcome == OutcomeSucceeded {
 		var decoded planWire
@@ -624,10 +635,7 @@ func (r SubjectsResult) CooledDown() (retryAfter int, ok bool) {
 		return r.RetryAfter, true
 	}
 	if r.Stale != nil && r.Stale.Reason == StaleCooldown {
-		if r.Stale.RetryAfter == nil {
-			return 0, true
-		}
-		return boundRetryAfter(int64(*r.Stale.RetryAfter)), true
+		return r.Stale.retryAfter(), true
 	}
 	return 0, false
 }
@@ -814,7 +822,19 @@ func probe(ctx context.Context, target string) {
 	if _, err := Get(target); err != nil {
 		return
 	}
-	monitor.observe(target, readHealth(ctx, target), timeNow().UTC())
+	changed := monitor.observe(target, readHealth(ctx, target), timeNow().UTC())
+	if !changed {
+		return
+	}
+	// Its own budget: the probe's is the read's, and what the read left of it
+	// is no deadline for a database write.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+	defer cancel()
+	if err := releaseVersionHolds(ctx, target); err != nil {
+		// Flagged, so the next probe sees a change again and releases them then.
+		monitor.markUnreleased(target)
+		log.Printf("[ADDON-HEALTH] %s's version report changed but its held changes could not be released: %v (tried again at the next probe)", target, err)
+	}
 }
 
 // LastHealth is the monitor's last probe of a target: what a page shows
