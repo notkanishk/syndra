@@ -77,6 +77,11 @@ type DrainResult struct {
 	// which, so services.Deliver can tell the act's own row from a rule's
 	// (final verification N1: a refusal used to read as success).
 	Refused map[string]string `json:"refused,omitempty"`
+	// Answer is the add-on's answer to the last row this pass sent, and
+	// Unsent why the last row went back with nothing sent: what Try again's
+	// one-row pass (SendAddonRow) reads its ending from. Nil when neither.
+	Answer *addons.ApplyResponse `json:"-"`
+	Unsent *addons.Why           `json:"-"`
 }
 
 // zitadelStatus is the status zitadel.StatusError writes into its text

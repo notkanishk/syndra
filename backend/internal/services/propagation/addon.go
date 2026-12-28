@@ -105,6 +105,27 @@ func drainAddonPass(ctx context.Context, target string) (DrainResult, error) {
 	return res, nil
 }
 
+// SendAddonRow is Try again's one-row pass (design-version-check §12.4 step
+// 3): the row with that id on target, claimed and sent alone, never a batch.
+// Every halt the pass applies still applies (haltReason); a version hold is
+// none, so the row goes out while the rest stay held. The caller holds the
+// drain lock (services.TryAgain), as for drainAddonPass. A row no longer
+// claimable sends nothing: the result is empty.
+func SendAddonRow(ctx context.Context, target, id string) (DrainResult, error) {
+	if reason := haltReason(addonState(target)); reason != "" {
+		return DrainResult{Halted: true, Reason: reason}, nil
+	}
+	row, found, err := claimOne(ctx, target, id)
+	if err != nil {
+		return DrainResult{}, fmt.Errorf("claim propagation %s: %w", id, err)
+	}
+	var res DrainResult
+	if found {
+		res.dispatchEntitlement(ctx, *row)
+	}
+	return res, nil
+}
+
 // dispatchEntitlement sends one row and records what came back.
 func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.PendingPropagation) (halt bool) {
 	if row.OpType != "apply" {
@@ -204,6 +225,7 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		CallID:  row.ID,
 		Desired: intent.Desired(),
 	})
+	res.Answer = &resp
 	busy := resp.Outcome == addons.OutcomeUnreached && resp.Why.Reason == addons.ReasonBusy
 	run := noteBusy(intent.Target, busy, unsentDelay(resp.Why.RetryAfter))
 
@@ -236,7 +258,7 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		// attempted — the add-on declined before doing anything — and a window
 		// long enough to be worth having would otherwise exhaust the budget of
 		// every queued row and halt the drain on rows that were never sent.
-		res.deferUnsent(ctx, row, systemName(ctx, row.Target)+" is not taking changes right now", resp.Why.RetryAfter, nil)
+		res.deferUnsent(ctx, row, systemName(ctx, row.Target)+" is not taking changes right now", resp.Why, nil)
 
 	case resp.Outcome == addons.OutcomeRejected:
 		// The add-on validated the call and refused; it did not act. Terminal,
@@ -273,7 +295,7 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		if halt {
 			why = busyHaltWhy(systemName(ctx, row.Target), run.since, row)
 		}
-		res.deferUnsent(ctx, row, why, resp.Why.RetryAfter, nil)
+		res.deferUnsent(ctx, row, why, resp.Why, nil)
 		if halt {
 			res.Halted, res.Reason, res.BusySince = true, addons.ReasonBusy, &run.since
 		}
@@ -286,7 +308,7 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		// code, not addon_outdated, so a shape refusal still spends one. A
 		// hold records the functions this change needs (held_by, §14); an
 		// outage records none.
-		res.deferUnsent(ctx, row, unreachedWhy(systemName(ctx, row.Target), row, resp), resp.Why.RetryAfter, resp.HeldBy)
+		res.deferUnsent(ctx, row, unreachedWhy(systemName(ctx, row.Target), row, resp), resp.Why, resp.HeldBy)
 
 	case resp.Outcome == addons.OutcomeUnreached:
 		if row.Attempts >= maxRetries {
@@ -308,6 +330,7 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 			return false
 		}
 		res.Requeued++
+		res.Unsent = &resp.Why
 
 	default:
 		// Indeterminate: sent, answer lost, may have applied. Neither success
@@ -330,11 +353,14 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 // again with no attempt spent, due after the add-on's Retry-After or the
 // monitor's next probe, whichever is later, so the background drain sends it
 // by itself (design §13.4: "Syndra sends it later by itself").
-func (res *DrainResult) deferUnsent(ctx context.Context, row models.PendingPropagation, why string, retryAfter int, heldBy []string) {
-	if err := deferRow(ctx, row.ID, why, unsentDelay(retryAfter), heldBy); err != nil {
+//
+// w is the reply's why: its Retry-After, and what the pass reports (Unsent).
+func (res *DrainResult) deferUnsent(ctx context.Context, row models.PendingPropagation, why string, w addons.Why, heldBy []string) {
+	if err := deferRow(ctx, row.ID, why, unsentDelay(w.RetryAfter), heldBy); err != nil {
 		res.settleFailure(row.ID, "defer", err)
 		return
 	}
+	res.Unsent = &w
 	res.Requeued++
 	res.Deferred++
 	if len(heldBy) > 0 {
@@ -428,23 +454,41 @@ func BusyHalted(target string) *time.Time {
 // read, unless report is changed: a row held before the add-on was updated
 // is not waiting on it, only not yet asked again. A name the report does not
 // list, or lists unchanged, is not counted; nor is any zero.
+//
+// The removals also take the accounts a narrowed record stands for, whatever
+// the report's state (narrowed records alone leave it unchanged): their rows
+// end at the plan's blocked, so their removals wait on no function
+// (design-version-check §12.4).
 func Waiting(ctx context.Context, target string, report addons.VersionCheck) (removals int, byFunction map[string]int, err error) {
-	if report.State != addons.CheckChanged {
+	var narrowed []string
+	for _, f := range report.Functions {
+		for _, r := range f.Observed {
+			if r.Narrowed {
+				narrowed = append(narrowed, r.Subject)
+			}
+		}
+	}
+	changed := report.State == addons.CheckChanged
+	if !changed && narrowed == nil {
 		return 0, nil, nil
 	}
 	// The functions the report holds: nil when it names none, the
-	// whole-version gate's report, under which every function is held.
+	// whole-version gate's report, under which every function is held; none
+	// when it is not changed.
 	var held []string
-	if len(report.Functions) > 0 {
+	if len(report.Functions) > 0 || !changed {
 		held = []string{}
 	}
 	for _, f := range report.Functions {
-		if f.Verdict != addons.VerdictUnchanged {
+		if changed && f.Verdict != addons.VerdictUnchanged {
 			held = append(held, f.Name)
 		}
 	}
-	if removals, err = countRemovals(ctx, target, held); err != nil {
+	if removals, err = countRemovals(ctx, target, held, narrowed); err != nil {
 		return 0, nil, err
+	}
+	if !changed {
+		return removals, nil, nil
 	}
 	counts, err := countByFunction(ctx, target)
 	if err != nil {
@@ -706,7 +750,9 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 		return "", true
 	}
 	if why != "" {
-		res.deferUnsent(ctx, row, why, read.RetryAfter, held)
+		w := read.Why()
+		w.RetryAfter = read.RetryAfter
+		res.deferUnsent(ctx, row, why, w, held)
 		return "", true
 	}
 	return answer.Outcomes[0].Fingerprint, false

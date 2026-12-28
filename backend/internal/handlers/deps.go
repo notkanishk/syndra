@@ -618,6 +618,8 @@ var (
 	resolveMappingProject    = mappingProject
 	svcConvergeProjectChange = services.ConvergeProjectChange
 	svcConvergeSubjectOn     = services.ConvergeSubjectOn
+	// svcTryAgain is Try again on a stopped function (design-version-check §12.4).
+	svcTryAgain = services.TryAgain
 
 	directoryUsers        = func(ctx context.Context) ([]models.UserProfile, error) { return directory.Default.Users(ctx) }
 	directoryProjects     = func(ctx context.Context) ([]models.ProjectCatalog, error) { return directory.Default.Projects(ctx) }

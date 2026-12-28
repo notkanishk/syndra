@@ -275,7 +275,10 @@ func terminateSuperseded(ctx context.Context, target, onlyID string) error {
 }
 
 // revocationFirst orders subjects holding an unresolved revocation ahead of
-// everyone else, while leaving each subject's own rows in intent order.
+// everyone else, while leaving each subject's own rows in intent order. On an
+// add-on target a revocation is an apply that only withdraws (withdraws_only,
+// as sendsOnItsOwn reads it), so that counts too: Try again's trial is the
+// pass's first row by this order (design-version-check §12.4).
 //
 // A delayed grant is an inconvenience; a delayed revoke is retained access, so a
 // revocation must not sit behind ninety unrelated grants when the batch or the
@@ -291,7 +294,7 @@ const revocationFirst = `
 	(EXISTS (SELECT 1 FROM propagation_outbox r
 	          WHERE r.target   = p.target
 	            AND r.user_id  = p.user_id
-	            AND r.op_type  = 'revoke'
+	            AND (r.op_type = 'revoke' OR r.withdraws_only)
 	            AND r.status IN ('pending', 'in_flight'))) DESC,
 	p.intent_seq`
 
@@ -609,15 +612,52 @@ func CountPendingForTarget(ctx context.Context, target string) (int, error) {
 // the report holds, as CountWaitingByFunction's counts are read; nil is the
 // whole-version gate's report, which names none and holds every function.
 // The notice a version hold shows reads it (design-version-check §9, §14).
-func CountWaitingRemovals(ctx context.Context, target string, functions []string) (int, error) {
-	const q = `SELECT COUNT(DISTINCT p.user_id) FROM propagation_outbox p
-		WHERE p.status IN ('pending','in_flight') AND p.target = $1 AND cardinality(p.held_by) > 0
-		  AND ($2::text[] IS NULL OR p.held_by && $2::text[]) AND ` + sendsOnItsOwn
+//
+// narrowed names the accounts a narrowed record stands for (design-version-check
+// §12.4): their rows end at the plan's blocked (target_refused), so a removal
+// for one waits on nothing and the held count misses it. Each counts too when
+// their latest removal ended there: someone who left still has access.
+func CountWaitingRemovals(ctx context.Context, target string, functions, narrowed []string) (int, error) {
+	const q = `SELECT COUNT(DISTINCT w.user_id) FROM (
+		SELECT p.user_id FROM propagation_outbox p
+		 WHERE p.status IN ('pending','in_flight') AND p.target = $1 AND cardinality(p.held_by) > 0
+		   AND ($2::text[] IS NULL OR p.held_by && $2::text[]) AND ` + sendsOnItsOwn + `
+		UNION
+		SELECT p.user_id FROM propagation_outbox p
+		 WHERE p.target = $1 AND p.user_id = ANY($3::text[]) AND ` + sendsOnItsOwn + `
+		   AND p.status = 'failed' AND p.wait_reason = '` + WaitReasonTargetRefused + `'
+		   AND NOT EXISTS (SELECT 1 FROM propagation_outbox l
+		                    WHERE l.target = p.target AND l.user_id = p.user_id
+		                      AND (l.op_type = 'revoke' OR l.withdraws_only)
+		                      AND l.intent_seq > p.intent_seq)) w`
 	var n int
-	if err := querier(ctx).QueryRow(ctx, q, target, functions).Scan(&n); err != nil {
+	if err := querier(ctx).QueryRow(ctx, q, target, functions, narrowed).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count waiting removals for %s: %w", target, err)
 	}
 	return n, nil
+}
+
+// FirstWaitingRow is Try again's trial (design-version-check §12.4 step 1):
+// the first unresolved row of target the operator's pass would send, in its
+// own order (revocationFirst), for an account except does not name. found is
+// false when there is none. Read under the drain lock, so the claim that
+// follows finds it as read.
+func FirstWaitingRow(ctx context.Context, target string, except []string) (id, subject string, found bool, err error) {
+	const q = `SELECT p.id::text, p.user_id FROM propagation_outbox p
+		JOIN targets t ON t.target = p.target AND t.state = 'active'
+		WHERE p.status IN ('pending','in_flight') AND p.target = $1
+		  AND p.user_id <> ALL(COALESCE($2::text[], '{}'))
+		  AND NOT (p.plan_subject_id IS NOT NULL AND ` + supersededByLaterVersion + `)
+		ORDER BY ` + revocationFirst + `
+		LIMIT 1`
+	err = querier(ctx).QueryRow(ctx, q, target, except).Scan(&id, &subject)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, fmt.Errorf("first waiting row for %s: %w", target, err)
+	}
+	return id, subject, true, nil
 }
 
 // CountWaitingByFunction counts one target's unresolved rows per app function

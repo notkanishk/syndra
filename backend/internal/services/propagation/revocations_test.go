@@ -428,7 +428,7 @@ func TestAnOutageDefersARowHeldByNothing(t *testing.T) {
 func TestWaitingCountsOnlyTheReportsHeldFunctions(t *testing.T) {
 	stubAddonDrain(t)
 	var asked []string
-	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, functions []string) (int, error) {
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, functions, _ []string) (int, error) {
 		asked = functions
 		return 3, nil
 	}))
@@ -457,7 +457,7 @@ func TestWaitingCountsOnlyTheReportsHeldFunctions(t *testing.T) {
 	// A changed report that lists only unchanged functions holds none of them:
 	// no removal is counted under it, never every held one (the nil above).
 	asked = []string{"unset"}
-	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, functions []string) (int, error) {
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, functions, _ []string) (int, error) {
 		asked = functions
 		if functions != nil && len(functions) == 0 {
 			return 0, nil // rows naming one of no functions: none
@@ -468,7 +468,7 @@ func TestWaitingCountsOnlyTheReportsHeldFunctions(t *testing.T) {
 	if removals, byFunction, err := Waiting(context.Background(), "truenas", onlyUnchanged); err != nil || removals != 0 || byFunction != nil || asked == nil || len(asked) != 0 {
 		t.Fatalf("a report listing only unchanged functions: %d %v, asked %v (%v); want 0, under no function", removals, byFunction, asked, err)
 	}
-	t.Cleanup(swap(&countRemovals, func(context.Context, string, []string) (int, error) {
+	t.Cleanup(swap(&countRemovals, func(context.Context, string, []string, []string) (int, error) {
 		t.Fatal("a report holding nothing reads nothing")
 		return 0, nil
 	}))
@@ -476,5 +476,32 @@ func TestWaitingCountsOnlyTheReportsHeldFunctions(t *testing.T) {
 		if removals, byFunction, _ := Waiting(context.Background(), "truenas", addons.VersionCheck{State: state}); removals != 0 || byFunction != nil {
 			t.Fatalf("a %q report counts nothing: %d %v", state, removals, byFunction)
 		}
+	}
+}
+
+// A narrowed record leaves the report unchanged, and its account's removal
+// ended at the plan's blocked, so it is counted under the narrowed accounts
+// alone, under no held function (design-version-check §12.4).
+func TestWaitingCountsANarrowedAccountsRemoval(t *testing.T) {
+	stubAddonDrain(t)
+	var functions, narrowed []string
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, f, n []string) (int, error) {
+		functions, narrowed = f, n
+		return 1, nil
+	}))
+	t.Cleanup(swap(&countByFunction, func(context.Context, string) (map[string]int, error) {
+		t.Fatal("an unchanged report counts no held change")
+		return nil, nil
+	}))
+	report := addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{
+		Name: "user.update", Verdict: "unchanged",
+		Observed: []addons.ObservedRecord{{Subject: "kane", Narrowed: true}, {Subject: "edge", Narrowed: true}},
+	}}}
+	removals, byFunction, err := Waiting(context.Background(), "truenas", report)
+	if err != nil || removals != 1 || byFunction != nil {
+		t.Fatalf("got %d %v (%v), want 1 and no function", removals, byFunction, err)
+	}
+	if functions == nil || len(functions) != 0 || !slices.Equal(narrowed, []string{"kane", "edge"}) {
+		t.Fatalf("counted under %v and %v, want no function and the narrowed accounts", functions, narrowed)
 	}
 }

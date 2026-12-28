@@ -898,6 +898,19 @@ type VersionFunction struct {
 	Verdict string   `json:"verdict"`
 	Detail  string   `json:"detail,omitempty"`
 	Holds   []string `json:"holds,omitempty"`
+	// Observed is every record the add-on stored of this function seen
+	// misbehaving in use (design-version-check §12.3, §12.5): absent when none.
+	Observed []ObservedRecord `json:"observed,omitempty"`
+}
+
+// ObservedRecord is one such record, carried to the page field for field.
+// SeenAt stays the add-on's exact string: Try again sends it back as its
+// If-Match, compared as written, never re-marshalled.
+type ObservedRecord struct {
+	Subject  string `json:"subject"`
+	Detail   string `json:"detail"`
+	Narrowed bool   `json:"narrowed"`
+	SeenAt   string `json:"seen_at"`
 }
 
 // healthWire is health.json as it travels. Contract 2 names the credential's
