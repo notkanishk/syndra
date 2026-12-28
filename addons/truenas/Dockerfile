@@ -5,7 +5,7 @@
 # and physical access together. Everything below follows from treating this as
 # the least trusted component in the deployment.
 
-FROM golang:1.27.4-alpine3.24 AS build
+FROM golang:1.27.5-alpine3.24 AS build
 # The context is addons/, not addons/truenas: go.mod replaces
 # syndra/addons/strictjson with ../strictjson (the request decoder both
 # add-ons share), so the build needs that module beside this one.
@@ -14,6 +14,10 @@ WORKDIR /src/truenas
 # Dependencies first, so a source edit does not re-download the module graph.
 COPY strictjson/go.mod /src/strictjson/go.mod
 COPY truenas/go.mod truenas/go.sum ./
+# The TrueNAS client library is a patched copy inside this module (third_party/,
+# see its CHANGES.md), replaced in go.mod, so its go.mod comes before the
+# download too.
+COPY truenas/third_party/api_client_golang/go.mod truenas/third_party/api_client_golang/go.sum ./third_party/api_client_golang/
 RUN go mod download
 
 COPY strictjson /src/strictjson

@@ -197,15 +197,30 @@ export function unsizedColumns(root: Element): string[] {
 const TIERS = [["", "max-tablet"], ["", "max-desktop", "tablet"], ["", "tablet", "desktop"]];
 
 /**
+ * A `min-w-*` that holds words: not unset, `auto` or zero, and not a length under 90px. 90 is the narrowest
+ * column the app gives words, the review queue's project · role (`WHAT_COL`, RowSeats.tsx, pinned in
+ * RowSeatsBudget.test.ts). The guard can't tell names from sentences: a sentence wants ~180px.
+ */
+function holds(min: string): boolean {
+  const value = min.replace(/^min-w-/, "");
+  // `min` and `[min-content]` are a flex item's own `auto`.
+  if (/^(|auto|px|\(0\)|min|\[min-content\])$/.test(value)) return false;
+  const [, length, unit, steps] = value.match(/^(?:\[(?:min\()?([\d.]+)(px|rem)?|([\d.]+)$)/) ?? [];
+  // A keyword or a variable (`fit`, `full`, `var(--tap)`) is taken at its word.
+  return steps ? Number(steps) * 4 >= 90 : !length || Number(length) * (unit === "rem" ? 16 : 1) >= 90;
+}
+
+/**
  * A row's share with no minimum starves: flex breaks the line on each part's basis held to its
- * min-width, so `flex-1` alone reports 0 and its words are squeezed beside the next column
- * (staging, 28 Dec: "Ends 31 Dec" in 14px at 1100). A truncated name gives up its end by design.
+ * min-width: `flex-1` alone shrinks to its longest word, and to nothing with `min-w-0`, squeezed beside
+ * the next column (staging, 28 Dec: "Ends 31 Dec" in 14px at 1100). Bare `grow` keeps its content's
+ * basis, a truncated name gives up its end by design, and an empty spacer has no words.
  * Judged in each width tier: a tier's later prefix wins. Rows wrap at every width, so the minimum must hold at each.
- * Run over Home only (test-setup); addon-contract 9k lists the other pages that still have such shares.
  */
 export function starvedShares(root: Element): string[] {
   const found: string[] = [];
   for (const part of Array.from(root.querySelectorAll("[data-card-row] > *"))) {
+    if (part.matches("div:empty, span:empty")) continue;
     const classes = (part.getAttribute("class") ?? "").split(/\s+/).map((c) => c.match(/^(?:(.*):)?([^:]*)$/) ?? []);
     const starved = TIERS.some((tier) => {
       const at = (re: RegExp) =>
@@ -213,9 +228,10 @@ export function starvedShares(root: Element): string[] {
       const grow = at(/^(flex-(\d+|auto|none|initial|\[.*\])|(flex-)?grow(-.+)?)$/);
       if (!/^(flex-([1-9]\d*|auto)|flex-\[(?!0[_\]])[\d.]+(_.*)?\]|(flex-)?grow(-(?!0$).+)?)$/.test(grow)) return false;
       if (at(/^(hidden|block|inline|inline-block|flex|inline-flex|grid|contents)$/) === "hidden") return false;
-      if (at(/^truncate$/) || !/^(|min-w-(0|auto|\[0[a-z%]*\]|\(0\)))$/.test(at(/^min-w-/))) return false;
+      if (at(/^truncate$/) || holds(at(/^min-w-/))) return false;
       const basis = at(/^basis-/) || at(/^flex-(\d+|auto|\[.*\])$/);
-      return !/^(basis-(?!\[?0[a-z%]*\]?$)|flex-auto$|flex-\[[\d.]+_[\d.]+_(?!0[a-z%]*\]))/.test(basis);
+      // No basis stated is bare `grow`: the content's own width.
+      return basis !== "" && !/^(basis-(?!\[?0[a-z%]*\]?$)|flex-auto$|flex-\[[\d.]+_[\d.]+_(?!0[a-z%]*\]))/.test(basis);
     });
     if (starved)
       found.push(`a row's flexing column with no minimum: [${part.getAttribute("class")}] "${(part.textContent ?? "").slice(0, 60)}"`);
@@ -233,6 +249,7 @@ export function layoutFindings(root: Element): string[] {
     ...cardGridsByHand(root),
     ...headsOffRows(root),
     ...unsizedColumns(root),
+    ...starvedShares(root),
   ];
 }
 

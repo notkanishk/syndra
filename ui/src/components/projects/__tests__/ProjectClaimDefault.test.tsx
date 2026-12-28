@@ -71,6 +71,12 @@ describe("the project's default shape", () => {
     expect(screen.queryByText(/Badge Reader/)).toBeNull();
   });
 
+  // jsdom has no layout: a flat 240px ran past the card at 320, so the class is the rule.
+  it("lets the claim name's seat shrink with a narrow card", () => {
+    setup();
+    expect(screen.getByPlaceholderText("syndra.laser.roles").closest(".flex-1")).toHaveClass("min-w-[min(240px,100%)]");
+  });
+
   it("saves the claim name and format an operator typed, and nothing until then", () => {
     saveProject.mockClear();
     setup();

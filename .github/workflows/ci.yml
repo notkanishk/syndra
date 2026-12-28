@@ -55,10 +55,11 @@ jobs:
           cache-dependency-path: backend/go.sum
       - run: go vet ./...
       - run: go test -count=1 ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   addon-truenas:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: addons/truenas
@@ -69,7 +70,11 @@ jobs:
           go-version-file: addons/truenas/go.mod
           cache-dependency-path: addons/truenas/go.sum
       - run: go vet ./...
-      - run: go test -count=1 -skip "$TRUENAS_KIT_TESTS" ./...
+      # -race: client_close_race_test.go guards the vendored client's close
+      # frame and only fails under the race detector. The package takes about
+      # 10 minutes under it (28 Dec 2026), go test's default timeout.
+      - run: go test -race -count=1 -timeout 25m -skip "$TRUENAS_KIT_TESTS" ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   # The conformance kit (addons/conformance) against the reference add-on
   # (addons/reference), with the contract embedded from addons/contract, whose
@@ -157,6 +162,7 @@ jobs:
         with:
           bun-version: "1.4.4"
       - run: bun install --frozen-lockfile
+      - run: bun audit --audit-level=high
       - run: bun run test
       - run: bun run lint
       - run: bun run typecheck
