@@ -803,11 +803,11 @@ func (k *kit) lifecycle(c, refusal *check) {
 		// add-on that took it changes nothing; target-wide, so -mutate-settings.
 		// Only a value an add-on would take: one that validates before the
 		// lifecycle gate answers a value it no longer offers with a 400.
-		if target, body := k.firstSetting(c); body != nil {
+		if target, body, why := k.firstSetting(c); body != nil {
 			ex := k.send(request{method: http.MethodPut, target: target, body: body(), schema: "setting_put_request.json"})
 			k.lifecycleRefused(c, ex, "a setting write while read_only")
 		} else {
-			c.skip("no setting read with a value it still offers: no setting write sent while read_only")
+			c.skip("%s: no setting write sent while read_only", why)
 		}
 	}
 	k.ok(c, k.send(request{method: http.MethodGet, target: "/subjects"}), "subjects.json")
@@ -850,7 +850,7 @@ func (k *kit) restoreActive() {
 	k.readOnly = ex.status != 200
 }
 
-// settingsWrite writes the first setting's current value back. A setting is
+// settingsWrite writes a setting's current value back. A setting is
 // target-wide, so this needs its own -mutate-settings, and it writes only a
 // value it read from a reply that validated.
 func (k *kit) settingsWrite(c *check) {
@@ -861,9 +861,12 @@ func (k *kit) settingsWrite(c *check) {
 		c.skip("the write-back touches a target-wide setting: needs -mutate-settings")
 		return
 	}
-	target, body := k.firstSetting(c)
+	target, body, why := k.firstSetting(c)
 	if body == nil {
-		c.skip("no setting read with a value it still offers: nothing written back")
+		c.skip("%s: nothing written back", why)
+		for _, id := range []string{"strict-requests", "requests.exact-names"} {
+			k.at(id).skip("%s: no setting PUT probe sent", why)
+		}
 		return
 	}
 	k.ok(c, k.send(request{method: http.MethodPut, target: target, body: body(), schema: "setting_put_request.json"}), "setting.json")
@@ -873,26 +876,29 @@ func (k *kit) settingsWrite(c *check) {
 	k.exactNames(k.at("requests.exact-names"), http.MethodPut, target, "value", "INVALID_BODY", body, nil)
 }
 
-// firstSetting reads the first setting from a reply that validated: its route,
-// and a write of the value it holds now under a fresh call_id. body is nil
-// when none was read, or when the value is neither empty nor one of the
-// setting's values: an add-on may refuse to take that one back.
-func (k *kit) firstSetting(c *check) (target string, body func() map[string]any) {
+// firstSetting reads the settings and takes the first, from a reply that
+// validated, whose value is empty or one of its values (an add-on may refuse to
+// take any other back): its route, and a write of that value under a fresh
+// call_id. body is nil when there is none, and why says which of the two.
+func (k *kit) firstSetting(c *check) (target string, body func() map[string]any, why string) {
 	failed := len(c.fails)
 	doc := k.ok(c, k.send(request{method: http.MethodGet, target: "/settings"}), "settings.json")
 	list := objects(doc["settings"])
-	if len(list) == 0 {
-		return "", nil
+	if len(c.fails) > failed || len(list) == 0 {
+		return "", nil, "no setting was read"
 	}
-	value, isString := list[0]["value"].(string)
-	values, _ := list[0]["values"].([]any)
-	offered := value == "" || slices.Contains(values, any(value))
-	if len(c.fails) > failed || !isString || !offered {
-		return "", nil
+	i := slices.IndexFunc(list, func(s map[string]any) bool {
+		value, isString := s["value"].(string)
+		values, _ := s["values"].([]any)
+		return isString && (value == "" || slices.Contains(values, any(value)))
+	})
+	if i < 0 {
+		return "", nil, "no setting read holds a value it still offers"
 	}
-	return "/settings/" + url.PathEscape(str(list[0], "name")), func() map[string]any {
+	value := str(list[i], "value")
+	return "/settings/" + url.PathEscape(str(list[i], "name")), func() map[string]any {
 		return map[string]any{"contract_version": Major, "call_id": k.callID(), "value": value, "actor": "conformance-kit"}
-	}
+	}, ""
 }
 
 func (k *kit) withdrawExisting(c, channel, standing *check) {

@@ -232,24 +232,69 @@ func TestSettingsAreWrittenOnlyWithMutateSettings(t *testing.T) {
 	}
 }
 
-// A value the add-on no longer offers is one it may refuse back: the write-back
-// is skipped with a note, never failed.
-func TestASettingNoLongerOfferedIsNotWrittenBack(t *testing.T) {
+// A value the add-on no longer offers is one it may refuse back, and an add-on
+// may hold no setting at all: nothing is written, and every check that would
+// have written says which of the two it was.
+func TestASettingNotWritableIsNotedEverywhere(t *testing.T) {
+	for why, rewrite := range map[string]func([]byte) []byte{
+		"no setting read holds a value it still offers": func(reply []byte) []byte {
+			return bytes.ReplaceAll(reply, []byte(`"value":"mk4-a"`), []byte(`"value":"retired"`))
+		},
+		"no setting was read": func([]byte) []byte { return []byte(`{"settings":[]}`) },
+	} {
+		t.Run(why, func(t *testing.T) {
+			url, seen := serveRewriting(t, testSecret, nil, func(r *http.Request, reply []byte) []byte {
+				if r.URL.Path != "/settings" {
+					return reply
+				}
+				return rewrite(reply)
+			}, nil)
+			cfg := config(url, true)
+			cfg.MutateSettings = true
+			r := run(t, cfg)
+			// Each check keeps its pass for what it did do.
+			for id, note := range map[string]string{
+				"settings":             why + ": nothing written back",
+				"lifecycle":            why + ": no setting write sent while read_only",
+				"strict-requests":      why + ": no setting PUT probe sent",
+				"requests.exact-names": why + ": no setting PUT probe sent",
+			} {
+				if !slices.ContainsFunc(r.Results, func(res Result) bool {
+					return res.ID == id && res.Status == "pass" && slices.Contains(res.Detail, note)
+				}) {
+					t.Errorf("%s: no pass noting %q in %+v", id, note, r.Results)
+				}
+			}
+			if slices.ContainsFunc(seen(), func(s string) bool { return strings.HasPrefix(s, "PUT /settings") }) {
+				t.Errorf("requests %v", writes(seen()))
+			}
+		})
+	}
+}
+
+// The setting written is the first whose value is offered, not the first listed.
+func TestAnOfferedSettingBehindARetiredOneIsWritten(t *testing.T) {
 	url, seen := serveRewriting(t, testSecret, nil, func(r *http.Request, reply []byte) []byte {
-		if r.URL.Path != "/settings" {
+		if r.Method != http.MethodGet || r.URL.Path != "/settings" {
 			return reply
 		}
-		return bytes.ReplaceAll(reply, []byte(`"value":"mk4-a"`), []byte(`"value":"retired"`))
+		var doc map[string][]map[string]any
+		if err := json.Unmarshal(reply, &doc); err != nil {
+			t.Error(err)
+			return reply
+		}
+		old := maps.Clone(doc["settings"][0])
+		old["name"], old["value"] = "old_printer", "retired"
+		doc["settings"] = append([]map[string]any{old}, doc["settings"]...)
+		out, _ := json.Marshal(doc)
+		return out
 	}, nil)
 	cfg := config(url, true)
 	cfg.MutateSettings = true
 	r := run(t, cfg)
-	// The check keeps its pass for the read it did make; the note says why nothing was written.
-	noted := slices.ContainsFunc(r.Results, func(res Result) bool {
-		return res.ID == "settings" && res.Status == "pass" && strings.Contains(strings.Join(res.Detail, " "), "still offers")
-	})
-	if !noted || slices.ContainsFunc(seen(), func(s string) bool { return strings.HasPrefix(s, "PUT /settings") }) {
-		t.Errorf("settings noted %v, requests %v", noted, writes(seen()))
+	if r.Status("settings") != "pass" || !slices.Contains(seen(), "PUT /settings/home_printer") ||
+		slices.Contains(seen(), "PUT /settings/old_printer") {
+		t.Errorf("settings %s, requests %v", r.Status("settings"), writes(seen()))
 	}
 }
 
@@ -491,29 +536,6 @@ func TestEveryDefectFailsTheCheckThatCatchesIt(t *testing.T) {
 				t.Error("the run would exit 0")
 			}
 		})
-	}
-}
-
-// A conformant add-on may check the value before the lifecycle, so a value it
-// no longer offers is not written back while read_only.
-func TestNoLifecycleProbeOfASettingValueNoLongerOffered(t *testing.T) {
-	url, _ := serveRewriting(t, testSecret, nil, func(r *http.Request, reply []byte) []byte {
-		if r.Method == http.MethodGet && r.URL.Path == "/settings" {
-			return bytes.Replace(reply, []byte(`"value":"`), []byte(`"value":"gone-`), 1)
-		}
-		return reply
-	}, nil)
-	cfg := config(url, true)
-	cfg.MutateSettings = true
-	r := run(t, cfg)
-	if r.Status("lifecycle") != "pass" {
-		t.Errorf("lifecycle %s: %v", r.Status("lifecycle"), r.Results)
-	}
-	const note = "no setting read with a value it still offers"
-	if !slices.ContainsFunc(r.Results, func(res Result) bool {
-		return res.ID == "lifecycle" && strings.Contains(strings.Join(res.Detail, " "), note)
-	}) {
-		t.Errorf("the report does not say the setting write was skipped: %v", r.Results)
 	}
 }
 
