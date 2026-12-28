@@ -7,7 +7,7 @@ welcome.
 
 ## Getting set up
 
-Requires Docker, Go 1.27.4 and [Bun](https://bun.sh) 1.4.4. Versions are pinned in
+Requires Docker, Go and [Bun](https://bun.sh), at the versions pinned in
 [`.tool-versions`](.tool-versions).
 
 ```bash

@@ -98,7 +98,7 @@ Slices 9a (the real TrueNAS 25.10.7 capture, 28 Dec), 9b (`compat.Check`), 9c (t
 
 TrueNAS 27 readiness: `addon-contract/tasks.md` §9l. A dropped connection mid-write was already read as "may have acted", now proved by a test (9l.A2); every read before an apply's first write (update, create, adoption) now answers "nothing was sent", and after any write nothing in the outcome says so. **Owner: the move to `auth.login_ex` (9l.A1) needs a new setting naming the API key's user on staging and prod; say whether to add it.** [ready-for-human]
 
-The TrueNAS client move to `api-client-go` is designed and parked until the NAS runs TrueNAS 26 (owner, 28 Dec 2026): `addon-contract:10a`. Until then the add-on runs our patched copy of the archived client (`addons/truenas/third_party/api_client_golang`, PR 290), which fixes the close race.
+The TrueNAS client move to `api-client-go` is designed and parked until the NAS runs TrueNAS 26 (owner, 28 Dec 2026): `addon-contract:10a`. Until then the add-on runs our patched copy of the archived client (`addons/truenas/third_party/api_client_golang`, PR 290; its `CHANGES.md`, and [`changes/addon-platform`](changes/addon-platform/tasks.md) §38), which fixes the close race that could panic the add-on. Upstream is archived, so the copy goes only with that move.
 
 ## 0m. The access token was in every signed-in page (19 Nov 2026)
 
@@ -107,6 +107,10 @@ The TrueNAS client move to `api-client-go` is designed and parked until the NAS 
 ## 0. The second pass (A-20), first wave
 
 Source: `from-design/A-20-second-pass.md`; plan and tasks in [`changes/second-pass`](changes/second-pass/tasks.md). Built so far: **P5** (one word per state across the System group) and **P8** (the forecast on Drift, Remove, Give, bulk and Cancel; the rail's count set from the answer). Open from them: the plain-language guard for state words, "people" for counts in the System group, a backend `recent` array on `/zitadel/health` so Offline survives a reload, and the rail counts for bulk decisions. **P11** (Technical detail, the one fold for the machine's words across the System group) is built on `feat/a20-p11-system`; open from it: `ErrorState` body under Technical detail, `RoleRef` showing a role key outside System, and the signing key rotated by Syndra itself (owner chose hands-off; replaces the unbuilt four-step guide).
+
+## 0p. Dependency hygiene (28 Dec 2026)
+
+From `fix/security-patch-dec`. Next.js 15.5.31, Go 1.27.5 (every module and build image), pgx 5.13, golang.org/x/text bumped, and the high and critical npm advisories fixed within their majors. `govulncheck` and `bun audit --audit-level=high` now fail CI. Open, all the owner's: enable Dependabot alerts and security updates in the repo settings. Production Zitadel runs v4.23.2, the fixed version for GHSA-p245-g2qx-8h8p (confirmed by the owner, 28 Dec 2026). **Next 16 slice: starts right after contract 2 reaches main, must land before 31 Jan 2027 (the date Next 15 reaches end of life).**
 
 ## 0i. Production's TrueNAS add-on cannot make a home folder (14 Nov 2026)
 
