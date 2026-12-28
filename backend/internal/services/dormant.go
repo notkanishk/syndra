@@ -104,7 +104,7 @@ func DormantAccounts(ctx context.Context, target string) (DormantReport, error) 
 	read := dormantSubjects(ctx, target, true)
 	if wait, cooled := read.CooledDown(); cooled {
 		return DormantReport{}, fmt.Errorf("dormant accounts for %s: %w", target,
-			addons.NotRead{Why: addons.Why{Reason: addons.ReasonCooldown, RetryAfter: max(1, wait)}})
+			addons.NotRead{Why: addons.Why{Reason: addons.ReasonCooldown, RetryAfter: addons.CooldownWait(target, wait)}})
 	}
 	if !read.Usable() {
 		// Refused rather than answered with an empty list. Every row here is a

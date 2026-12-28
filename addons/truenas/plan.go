@@ -159,7 +159,7 @@ func (s *server) handlePlan(w http.ResponseWriter, r *http.Request, body []byte)
 	}
 	// Read through a changed function: never current, so nothing plans from
 	// it (design-version-check §6.1). Asked once every read is made.
-	o := Observed{Current: out.Current, Stale: out.Stale}.marked(unchecked(ctx))
+	o := Observed{Current: out.Current, Stale: out.Stale}.marked(uncheckedOf(ctx))
 	out.Current, out.Stale = o.Current, o.Stale
 	writeJSON(w, http.StatusOK, out)
 }
