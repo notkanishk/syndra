@@ -60,14 +60,20 @@ const (
 
 // ReadOf is the one writer of `read`. A reply with no observation, or one
 // dated the zero time, is not a reading (design §13.3 "one date"): none, with
-// why, or a fault when the caller has no better word. A current observation is
+// why, or a fault when the caller has no better word; a body that says
+// cooldown is that better word whatever its copy's date, so the read and the
+// skip it explains name the same wait. A current observation is
 // now; any other is the add-on's kept copy, with the stale reason in Syndra's
 // words (common/stale.json: unreachable is the app's outage). An unchecked
 // stale is kept whatever `current` says: a reply that claims both breaks the
 // contract, and current cannot vouch for a function the add-on no longer knows.
 func ReadOf(o *Observation, why Why) ReadState {
 	if o == nil || o.TakenAt.IsZero() {
-		if why.Reason == "" {
+		switch {
+		case why.Reason != "":
+		case o != nil && o.Stale != nil && o.Stale.Reason == StaleCooldown:
+			why = Why{Reason: ReasonCooldown, Detail: o.Stale.Note, RetryAfter: o.Stale.retryAfter()}
+		default:
 			why = Why{Reason: ReasonAddonUnreachable, Cause: CauseFault}
 		}
 		return ReadState{State: ReadNone, Reason: why.Reason, Cause: why.Cause, Detail: why.Detail, RetryAfter: why.RetryAfter}
@@ -87,11 +93,18 @@ func ReadOf(o *Observation, why Why) ReadState {
 			kept.Reason = ReasonAppUnreachable
 		}
 		kept.Detail = s.Note
-		if s.RetryAfter != nil {
-			kept.RetryAfter = *s.RetryAfter
-		}
+		kept.RetryAfter = s.retryAfter()
 	}
 	return kept
+}
+
+// retryAfter is the body's retry_after, bounded as a Retry-After header is;
+// 0 when it gives none.
+func (s *Stale) retryAfter() int {
+	if s.RetryAfter == nil {
+		return 0
+	}
+	return boundRetryAfter(int64(*s.RetryAfter))
 }
 
 // staleUnreachable is common/stale.json's "the app could not be read now".

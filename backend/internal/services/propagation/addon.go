@@ -178,7 +178,7 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		return false
 	}
 
-	fingerprint, halt := res.fingerprintFor(ctx, intent)
+	fingerprint, halt := res.fingerprintFor(ctx, row, intent)
 	if halt {
 		return false
 	}
@@ -488,15 +488,21 @@ func unreachedWhy(system string, row models.PendingPropagation, resp addons.Appl
 		return system + " was busy; nothing was sent. " + busyNext(system, row)
 	}
 	if resp.Code == addons.CodeTargetVersionUnsupported {
-		// The add-on is behind its app: held, nothing sent, until it is updated.
-		return system + " changed something this needs; nothing was sent. Update the add-on. " +
-			sendsAgain(row, "Then press Send on Pending changes.")
+		return versionHeldWhy(system, row)
 	}
 	if resp.Code == addons.CodeTargetChanged {
 		// The add-on read the target and it changed underneath: reached, and still nothing sent.
 		return system + " changed while Syndra was reading it"
 	}
 	return system + " could not be reached"
+}
+
+// versionHeldWhy is a version hold's sentence: the add-on is behind its app,
+// so it held the change, nothing sent, until it is updated. One sentence for
+// an apply's hold and a re-plan's (fingerprintFor).
+func versionHeldWhy(system string, row models.PendingPropagation) string {
+	return system + " changed something this needs; nothing was sent. Update the add-on. " +
+		sendsAgain(row, "Then press Send on Pending changes.")
 }
 
 // refusalReason is the add-on's own answer, never its response body.
@@ -616,7 +622,7 @@ func bindingsConflict(ctx context.Context, target, subject string, c *addons.Bin
 // The re-read is a `/plan` for one subject: the same call the rehearsal makes,
 // so the fingerprint is produced by the same code that verifies it. A value the
 // two sides computed differently verifies nothing.
-func (res *DrainResult) fingerprintFor(ctx context.Context, intent db.EntitlementIntent) (string, bool) {
+func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPropagation, intent db.EntitlementIntent) (string, bool) {
 	if intent.Surface != db.SystemConvergenceSurface {
 		return intent.Fingerprint, false
 	}
@@ -626,39 +632,61 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, intent db.Entitlemen
 		Email:   subjectEmail(ctx, intent.SubjectID),
 		Desired: intent.Desired(),
 	}})
-	if answer.Outcome != addons.OutcomeSucceeded || len(answer.Outcomes) != 1 {
-		// No fresh fingerprint and no licence to send the stale one: the apply
-		// would be verified against a moment nobody chose. Left claimable and
-		// counted as errored, which is what "we could not establish the state"
-		// means — the row is still queued and the next pass tries again.
-		res.persistErr(intent.OutboxID, "re-read state", fmt.Errorf("the target could not be re-read before dispatch"))
-		return "", true
-	}
-	// A 200 is not the same as a usable answer, and reading only the outcome is
-	// how the two got conflated. The add-on answers from its mirror when the
+	// No fresh fingerprint, and no licence to send the stale one: the apply
+	// would be verified against a moment nobody chose. A 200 is not the same
+	// as a usable answer, either. The add-on answers from its mirror when the
 	// target is unreachable and says so in `current`; it caps a large read and
 	// says so in `truncated`. A fingerprint from either describes something
 	// other than the target's live state, and dispatching against it converges
 	// a subject onto a set computed from a read that could not see them.
-	// A plan Read refuses is read through a function the add-on's app
-	// changed: not the mirror, and named apart from it, whatever `current`
-	// says (9g). Read is the one judge of a plan, as the drift sweep asks it.
-	// Unchecked is the only refusal reachable past a succeeded outcome:
-	// planChunk turns a plan with no read time into a failed one.
-	_, unread := answer.Read()
+	// A plan Read refuses as unchecked is read through a function the add-on's
+	// app changed: not the mirror, and named apart from it, whatever `current`
+	// says (9g); Read is the one judge of a plan, as the drift sweep asks it.
+	// It is a version hold, as an apply's: held by the functions the plan
+	// named (stale.functions), waiting the add-on's retry_after
+	// (stale.retry_after), as an apply hold its Retry-After, since each ask
+	// sooner is a full read of the target for the same answer. A /plan the
+	// add-on refused for the same cause (503 TARGET_VERSION_UNSUPPORTED, read
+	// by its code) is the same hold, by the functions the refusal names
+	// (HeldBy), none when it names none.
+	//
+	// Any other plan that was not answered says why as an apply's outage or
+	// busy app does (unreachedWhy, one rule). A refusal or a broken reply,
+	// a wrong outcome count among them, has no sentence of Syndra's: errored
+	// in flight by decision, and the next pass asks again.
+	//
+	// Each deferral is a send where nothing went out, so it goes through
+	// deferUnsent: pending, no attempt spent, the hold's line set or cleared
+	// (design-version-check §14).
+	read, unread := answer.Read()
+	system := systemName(ctx, row.Target)
+	var why string
+	var held []string
 	switch {
+	case read.Reason == addons.ReasonUnchecked:
+		why = versionHeldWhy(system, row)
+		if answer.Stale != nil {
+			held = answer.Stale.Functions
+		}
+	case answer.Code == addons.CodeTargetVersionUnsupported:
+		why, held = versionHeldWhy(system, row), answer.HeldBy
 	case unread != nil:
-		res.persistErr(intent.OutboxID, "re-read state",
-			fmt.Errorf("the app changed how it answers a function this plan reads; an unchecked fingerprint cannot gate an apply"))
-		return "", true
+		w := read.Why()
+		if answer.Outcome == addons.OutcomeIndeterminate || !(w.Unreachable() || w.Reason == addons.ReasonBusy) {
+			res.persistErr(intent.OutboxID, "re-read state", unread)
+			return "", true
+		}
+		// The plan's reply carries no code an apply's sentence turns on: only
+		// its why.
+		why = unreachedWhy(system, row, addons.ApplyResponse{Why: w})
 	case !answer.Current:
+		why = system + " could not be reached"
+	case len(answer.Outcomes) != 1:
 		res.persistErr(intent.OutboxID, "re-read state",
-			fmt.Errorf("the add-on answered from its mirror; a provisional fingerprint cannot gate an apply"))
+			fmt.Errorf("the re-read answered %d outcomes for one subject", len(answer.Outcomes)))
 		return "", true
 	case answer.Truncated:
-		res.persistErr(intent.OutboxID, "re-read state",
-			fmt.Errorf("the re-read hit the target's cap; an absence it reports may be the cap rather than the target"))
-		return "", true
+		why = system + " could not be read in full, so nothing was sent."
 	case answer.Outcomes[0].Effect == db.PlanEffectBlocked:
 		// The plan itself says this subject cannot be applied — a name held by
 		// an account nobody has bound, most often. Dispatching it anyway is the
@@ -675,6 +703,10 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, intent db.Entitlemen
 		} else {
 			res.Failed++
 		}
+		return "", true
+	}
+	if why != "" {
+		res.deferUnsent(ctx, row, why, read.RetryAfter, held)
 		return "", true
 	}
 	return answer.Outcomes[0].Fingerprint, false

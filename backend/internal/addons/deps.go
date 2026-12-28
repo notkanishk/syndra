@@ -38,6 +38,9 @@ var (
 	// GET /health every 30 s, 5 s each, targets in parallel.
 	probeInterval = 30 * time.Second
 	probeTimeout  = 5 * time.Second
+	// releaseTimeout bounds the one UPDATE a changed version report makes
+	// (probe, releaseVersionHolds), apart from the probe's read.
+	releaseTimeout = 10 * time.Second
 
 	// breakerThreshold is how many consecutive non-deterministic failures open a
 	// target's circuit. Five, not one: a single timeout is ordinary, and opening
@@ -70,4 +73,8 @@ var (
 	dbSaveStatsDescriptors       = db.SaveStatsDescriptors
 	// What an operator named a system (SystemNameOf).
 	dbTargetName = db.TargetName
+
+	// releaseVersionHolds makes a target's held changes due now, when its
+	// version report changed (probe).
+	releaseVersionHolds = db.ReleaseVersionHolds
 )

@@ -134,6 +134,10 @@ func TestAConcurrentPairPassesTheLimitOnce(t *testing.T) {
 						ok++
 					case refusedWith(g, "LIMIT_REACHED") && g.doc["count"] == float64(1) && g.doc["unit"] == "items":
 						limited++
+					case d == CheckoutUnserialised && refusedWith(g, "CALL_UNSETTLED"):
+						// With no subject lock the second may meet the
+						// first's open intent instead of the limit.
+						limited++
 					}
 				}
 				if ok != 1 || limited != 1 {

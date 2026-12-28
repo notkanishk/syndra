@@ -125,6 +125,14 @@ describe("deciding a request on Home", () => {
   });
 });
 
+describe("a request's reason", () => {
+  // Free text with no spaces must not run under the next column; jsdom has no layout, so the class is the rule.
+  it("breaks anywhere when it has to", () => {
+    renderHome();
+    expect(screen.getByText(/Evening inductions/).className).toContain("[overflow-wrap:anywhere]");
+  });
+});
+
 describe("the greeting", () => {
   // The server has its own clock and zone: what it sends must not depend on them,
   // or hydration fails (React #418) and the reader's hour arrives a render late.

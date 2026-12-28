@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -70,6 +71,62 @@ func TestAPlanThroughAChangedFunctionIsUnchecked(t *testing.T) {
 	}
 	if got.Current || got.Stale == nil || got.Stale.Reason != "unchecked" || got.Stale.Note != uncheckedCopy {
 		t.Errorf("current %v, stale %+v; want current false, unchecked, the operator's sentence", got.Current, got.Stale)
+	}
+}
+
+// A plan through one changed function names it, and only it (stale.functions):
+// the backend holds the change on what it names, as an apply's
+// details.functions. Through two, both, sorted, each once.
+func TestAnUncheckedPlanNamesTheChangedFunctions(t *testing.T) {
+	s := testServer(t, &fakeRPC{users: fixtureUsers, groups: fixtureGroups})
+	changing(t, s, "user.query")
+	rr := httptest.NewRecorder()
+	planInto(t, s, rr, `{"subjects":[]}`)
+	var got PlanResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || rr.Code != http.StatusOK {
+		t.Fatalf("%d %s", rr.Code, rr.Body)
+	}
+	if got.Stale == nil || got.Stale.Reason != "unchecked" || !slices.Equal(got.Stale.Functions, []string{"user.query"}) {
+		t.Errorf("stale %+v; want unchecked naming user.query alone", got.Stale)
+	}
+	if err := v2Validate(t, "plan_response.json", json.RawMessage(rr.Body.Bytes())); err != nil {
+		t.Errorf("the reply as sent is not a plan_response: %v\n%s", err, rr.Body)
+	}
+
+	s.nas.mu.Lock()
+	s.nas.report["group.query"] = s.nas.report["user.query"]
+	s.nas.mu.Unlock()
+	rr = httptest.NewRecorder()
+	planInto(t, s, rr, `{"subjects":[]}`)
+	got = PlanResponse{}
+	_ = json.Unmarshal(rr.Body.Bytes(), &got)
+	if got.Stale == nil || !slices.Equal(got.Stale.Functions, []string{"group.query", "user.query"}) {
+		t.Errorf("stale %+v; want both, sorted, each once", got.Stale)
+	}
+}
+
+// An unchecked reply waits as long as a version hold (versionHoldRetryAfter):
+// it ends on a new connection, so asking sooner reads the NAS again for the
+// same answer.
+func TestAnUncheckedReplyWaitsAsLongAsAHold(t *testing.T) {
+	s := testServer(t, &fakeRPC{users: fixtureUsers, groups: fixtureGroups})
+	changing(t, s, "user.query")
+	rr := httptest.NewRecorder()
+	planInto(t, s, rr, `{"subjects":[]}`)
+	var got PlanResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || got.Stale == nil || got.Stale.RetryAfter < versionHoldRetryAfter {
+		t.Errorf("stale %+v (%v); want retry_after at least %d", got.Stale, err, versionHoldRetryAfter)
+	}
+}
+
+// A read through no changed function names none: functions travels only
+// with unchecked (common/stale.json).
+func TestOnlyAnUncheckedReadNamesFunctions(t *testing.T) {
+	s := testServer(t, &fakeRPC{users: fixtureUsers, groups: fixtureGroups})
+	rr := httptest.NewRecorder()
+	planInto(t, s, rr, `{"subjects":[]}`)
+	if strings.Contains(rr.Body.String(), `"functions"`) {
+		t.Errorf("a current plan names functions: %s", rr.Body)
 	}
 }
 
