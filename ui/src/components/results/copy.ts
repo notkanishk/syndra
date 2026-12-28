@@ -120,13 +120,13 @@ export function whyLine(why: Why, system: string, who: Reader, product = system)
         case "wrong_host":
           return `Something answered at ${system}'s add-on address, but it isn't the add-on registered here. Check the address and the shared secret, then restart the add-on.${again}`;
         case "timeout":
-          return `${system}'s add-on started answering and stopped. Syndra keeps trying. If it lasts, read the add-on's log.${again}`;
+          return `${system}'s add-on started answering and stopped. Syndra keeps trying to reach it. If it lasts, read the add-on's log.${again}`;
         case "fault":
           return `${system}'s add-on answered with an error it didn't explain. Read the add-on's log.${again}`;
         case "no_key":
           return `Syndra can't load ${system}'s shared secret. Check Syndra's secret file.${again}`;
         default:
-          return `Syndra can't reach ${system}'s add-on. Check that its container is running. Syndra keeps trying.${again}`;
+          return `Syndra can't reach ${system}'s add-on. Check that its container is running. Syndra keeps trying to reach it.${again}`;
       }
     }
     case REASON.appUnreachable:

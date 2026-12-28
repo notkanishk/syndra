@@ -100,7 +100,8 @@ export type AutoRetry = boolean | null;
  * waits for Send (N3): true either way, because Pending changes lists
  * everything that has not reached Zitadel.
  */
-export const DRAIN_UNKNOWN_NEXT = "Open Pending changes to see what has not reached Zitadel yet.";
+export const drainUnknownNext = (system = "Zitadel") => `Open Pending changes to see what has not reached ${system} yet.`;
+export const DRAIN_UNKNOWN_NEXT = drainUnknownNext();
 
 /**
  * The step an outcome leaves, or that there is none. Never empty: the guard

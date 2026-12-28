@@ -199,6 +199,15 @@ describe("N3: no promise either way before the drain switch is read", () => {
     expect(queuedStep(p, null)).toEqual({ sendsItself: true, next: DRAIN_UNKNOWN_NEXT });
   });
 
+  it("names the connected system a change is for, never Zitadel", () => {
+    const next = "Open Pending changes to see what has not reached TrueNAS yet.";
+    const p = { ...plan("delete_mapping" as BulkPlan["op"], [row({ effect: "queued", wait_reason: "halted:retrying", delivery: "straight_away" })]), applied: true };
+    expect(queuedStep(p, null, "TrueNAS").next).toBe(next);
+    expect(resultOutcome(p, ["person", "people"], null, "TrueNAS")?.outcome.next).toBe(next);
+    const sent = { applied: 0, failed: 0, requeued: 1, errored: 0, passes: [{ target: "truenas", requeued: 1 }] } as never;
+    expect(describeDrain(sent, () => "TrueNAS", null).next).toBe(next);
+  });
+
   it("Home's retry card names no rule it hasn't read", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
