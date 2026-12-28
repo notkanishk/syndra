@@ -774,7 +774,7 @@ function OpenRequests({
             <div className="w-full tablet:w-[250px] shrink-0 text-body [text-wrap:pretty]">
               <RoleRef projectId={entry.project_id} roleKey={entry.role_key} />
             </div>
-            <div className="min-w-0 flex-1 text-body text-muted [text-wrap:pretty]">
+            <div className="min-w-[180px] flex-1 text-body text-muted [text-wrap:pretty]">
               {entry.justification ? `“${entry.justification}”` : "No reason given"}
             </div>
             <div className="w-[66px] shrink-0 text-small text-faint">
@@ -863,7 +863,7 @@ function ExpiringRow({
       <div className="w-full tablet:w-[250px] shrink-0 text-body [text-wrap:pretty]">
         <RoleRef projectId={grant.project_id} roleKey={grant.role_key} />
       </div>
-      <div className="flex min-w-0 flex-1 items-center gap-3">
+      <div className="flex min-w-[180px] flex-1 items-center gap-3">
         <AccessSource kind="direct" />
         <span className="text-body text-muted [text-wrap:pretty]">
           Ends {formatShortDate(grant.expires_at)}
@@ -965,7 +965,7 @@ function ServiceAccountsToLookAt({ accounts }: { accounts: ServiceAccount[] }) {
           <CardRow key={account.id} seat="narrow">
             <AdvancedLink
               href={serviceAccountHref(account.id)}
-              className="min-w-0 flex-1 text-body font-semibold [overflow-wrap:anywhere] link-hover"
+              className="min-w-[100px] flex-1 text-body font-semibold [overflow-wrap:anywhere] link-hover"
             >
               {account.name}
             </AdvancedLink>
@@ -1203,7 +1203,7 @@ function UnconfirmedWrites({ summary }: { summary: UnconfirmedWriteSummary }) {
                 ))}
               </div>
             )}
-            <div className="min-w-0 flex-1 text-body text-muted [text-wrap:pretty]">
+            <div className="min-w-[180px] flex-1 text-body text-muted [text-wrap:pretty]">
               Sent <Relative iso={row.applied_at} /> {sentTo(row.op_type, row.role_keys?.length ?? 0)}
             </div>
           </CardRow>

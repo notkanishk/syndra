@@ -2,6 +2,7 @@
 import { motionInTests } from "@/test-utils/motion";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Home } from "@/components/home/Home";
@@ -369,4 +370,12 @@ describe("the calm line when nothing needs you", () => {
     expect(screen.queryByRole("region", { name: "Time-sensitive" })).toBeNull();
     expect(screen.queryByRole("region", { name: "When you're ready" })).toBeNull();
   });
+});
+
+// jsdom lays nothing out, so the rule is read off the source: a row's share with no minimum
+// (`min-w-0 flex-1`) reports 0 to the wrap and starves, its words under the next column
+// (staging, 28 Dec: "Ends 31 Dec" in 14px at 1100). Truncated text gives up its end by design.
+it("holds every wrapping share in a Home row to a minimum", () => {
+  const source = readFileSync("src/components/home/Home.tsx", "utf8");
+  expect(source.split("\n").filter((l) => /min-w-0 flex-1(?!.*truncate)/.test(l))).toEqual([]);
 });
