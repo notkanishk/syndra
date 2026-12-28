@@ -598,7 +598,7 @@ function ShapeForm({
             </>
           )}
         </span>
-        <span className="ml-auto inline-flex flex-none flex-wrap justify-end gap-1.5">
+        <span className="ml-auto inline-flex flex-wrap justify-end gap-1.5">
           {seeTemplate && (
             <Button size="sm" onClick={() => onOpenTemplate(seeTemplate.id)}>
               {seeTemplate.label}
