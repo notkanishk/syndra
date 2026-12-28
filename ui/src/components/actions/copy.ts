@@ -1,4 +1,4 @@
-import { NOTHING_TO_DO } from "@/lib/outcome";
+import { ACTION_UNAVAILABLE, NOTHING_TO_DO } from "@/lib/outcome";
 
 /**
  * Every sentence a member's physical action says, in one place, so the copy
@@ -63,8 +63,6 @@ export const UNSURE = "We can't tell yet whether it went through";
 export const UNSURE_DETAIL = "It was sent, and the answer did not come back.";
 export const UNSURE_NEXT = "Reload this page in a minute to see where it stands. Do not try again before then.";
 
-const TRY_LATER = "Try again in a minute. If it keeps failing, ask makerspace staff.";
-
 /**
  * A refusal, by its code (handlers/member_operations.go): what is true, and the
  * one step. `details` carries only names and numbers, never what was typed.
@@ -95,7 +93,7 @@ export function refusal(code: string, details: Record<string, string> = {}): { m
     case "TARGET_PAUSED":
       return { message: "Changes on that system are paused", next: "Try again later. If it stays paused, ask makerspace staff." };
     case "ACTION_UNAVAILABLE":
-      return { message: "That system cannot do this right now", next: TRY_LATER };
+      return { ...ACTION_UNAVAILABLE };
     case "NO_SUCH_ACTION":
       return { message: "This system does not offer that", next: "Reload the page to see what it offers now." };
     case "CALL_UNSETTLED_UNKNOWN":

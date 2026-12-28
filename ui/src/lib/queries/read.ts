@@ -61,7 +61,8 @@ export const REASON = {
   unchecked: "unchecked",
 } as const;
 
-function whyOf(w: { reason?: string; cause?: string; detail?: string; retry_after?: number }, since?: number, message?: string): Why {
+/** A wire why (`{reason, cause?, detail?, retry_after?}`) as a `Why`. */
+export function whyOf(w: { reason?: string; cause?: string; detail?: string; retry_after?: number }, since?: number, message?: string): Why {
   return {
     // A none with no reason is still a read that did not happen: the add-on gave nothing usable.
     reason: w.reason || REASON.addonUnreachable,

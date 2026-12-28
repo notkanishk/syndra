@@ -84,8 +84,8 @@ describe("ListStates", () => {
       "Nothing about your access has changed. This page tries again on its own.",
     );
     // Amber, with the dot breathing: not the neutral of a network that is gone.
-    expect(status.className).toContain("warn");
-    expect(status.querySelector(".breathe")).not.toBeNull();
+    expect(status.closest("[data-notice]")!.className).toContain("warn");
+    expect(status.closest("[data-notice]")!.querySelector(".breathe")).not.toBeNull();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText("Roman Reigns")).not.toBeInTheDocument();
   });

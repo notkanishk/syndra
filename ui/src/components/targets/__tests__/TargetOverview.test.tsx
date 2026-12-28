@@ -640,7 +640,7 @@ describe("one target's page", () => {
     };
     const { unmount } = renderTarget();
     expect(screen.getByText("TrueNAS's add-on isn't answering.")).toBeInTheDocument();
-    expect(screen.getByText("TrueNAS's add-on isn't answering.").closest('[role="status"]')).toHaveClass("bg-warn-soft");
+    expect(screen.getByText("TrueNAS's add-on isn't answering.").closest("[data-notice]")).toHaveClass("bg-warn-soft");
     expect(screen.getAllByText(/Check that its container is running\. Syndra keeps trying to reach it\. Syndra tries again in 30 s\./).length).toBeGreaterThan(0);
     expect(screen.getByRole("img", { name: "Last 3 checks: missed, missed, missed" })).toBeInTheDocument();
     unmount();

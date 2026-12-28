@@ -122,6 +122,17 @@ export interface VersionFunction {
   verdict: "unchanged" | "changed" | "missing" | "unread";
   detail?: string;
   holds?: string[];
+  /** Records of a write that did not take, twice (design-version-check §12.5): absent when none, never empty. */
+  observed?: ObservedRecord[];
+}
+
+/** One stored record: the subject whose apply made it, the add-on's reason, and whether it is that account's alone. */
+export interface ObservedRecord {
+  subject: string;
+  detail: string;
+  narrowed: boolean;
+  /** RFC 3339 UTC, exactly as the add-on sent it: Try again sends it back untouched as its precondition. */
+  seen_at: string;
 }
 
 /** `health.version_check`: one report, compared at one moment (`checked_at`, absent while `unread` or from an add-on before it). */
@@ -216,9 +227,12 @@ export interface LogAnchor {
   violation_at?: string;
 }
 
+/** The health read's one cache key: the page's poll, Read again and Try again's awaited read all land here. */
+export const targetHealthKey = (target: string | undefined) => ["targets", target, "health"];
+
 export function useTargetHealth(target: string | undefined) {
   return useQuery({
-    queryKey: ["targets", target, "health"],
+    queryKey: targetHealthKey(target),
     queryFn: () => readHealth(`/targets/${target}/health`),
     enabled: Boolean(target),
     refetchInterval: 30_000,
@@ -227,7 +241,7 @@ export function useTargetHealth(target: string | undefined) {
 
 /** "Try again" on the health page: the same GET, read live from the add-on (`?fresh=true`). */
 export const useTargetHealthAgain = (target: string) =>
-  useReadAgain<TargetHealthReply>(["targets", target, "health"], `/targets/${target}/health`, readHealth);
+  useReadAgain<TargetHealthReply>(targetHealthKey(target), `/targets/${target}/health`, readHealth);
 
 /**
  * Clearing a tamper finding by adopting the head that produced it.
@@ -403,6 +417,37 @@ export function useReleaseBinding(target: string) {
       ),
     onSuccess: () => invalidateAfter(client, "target", { target }),
   });
+}
+
+/**
+ * Try again on a function the add-on stopped (design-version-check §12.5): one row is sent to test it.
+ * `seenAt` is the pressed record's time as this page read it (an If-Match). Every ending is a 200; the
+ * only refusals are 422 CONFIRMATION_REQUIRED and 409 RETRY_REFUSED. The press resolves once the page
+ * has read the health again, so its answer and what stands land together.
+ */
+export function useRetryFunction(target: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ fn, subject, seenAt }: { fn: string; subject: string; seenAt: string }) =>
+      request<RetryReply>(`/targets/${target}/functions/${encodeURIComponent(fn)}/retry`, {
+        method: "POST",
+        body: { subject, seen_at: seenAt, confirmed: true },
+      }),
+    onSettled: () => {
+      invalidateAfter(client, "target", { target });
+      // Waited on: the answer is placed by what the read after it shows still standing.
+      return client.refetchQueries({ queryKey: targetHealthKey(target), type: "active" });
+    },
+  });
+}
+
+export interface RetryReply {
+  ending: "took" | "other" | "same" | "untested" | "already" | "unsent" | "no_row" | "unproved";
+  narrowed: boolean;
+  subject: string;
+  /** For `unsent` and `no_row` only: the shape every 503 carries. */
+  why?: { reason?: string; cause?: string; detail?: string; retry_after?: number };
+  version_changed?: boolean;
 }
 
 export interface ReleaseResult {
