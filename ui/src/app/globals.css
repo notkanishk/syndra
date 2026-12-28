@@ -224,6 +224,8 @@
    * `phone` has no token: it is the unprefixed base. Mobile-first is not a
    * preference here, it is what stops a phone paying for a desktop layout it
    * then has to override. */
+  /* Under this (360px) the phone's top bar closes up its spacing. */
+  --breakpoint-narrow: 22.5rem; /* 360px */
   --breakpoint-tablet: 45rem; /* 720px */
   --breakpoint-desktop: 67.5rem; /* 1080px */
   /* The same tablet step for a part that answers its own width (`@container`,

@@ -1,0 +1,8 @@
+{
+  "type": "urn:syndra:addon:error:OPERATION_FAILED",
+  "title": "Operation failed",
+  "status": 409,
+  "detail": "The add-on has nothing stopped for this account, so there was nothing to try.",
+  "code": "OPERATION_FAILED",
+  "retry": "never"
+}

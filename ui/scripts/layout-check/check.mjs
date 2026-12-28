@@ -15,7 +15,7 @@
  * (the repo is public, so no host is written here).
  *
  * Options (all optional):
- *   --widths 390,768,1024,1100,1280,1440   1100 is in the band (1080–1240) only it catches
+ *   --widths 320,390,768,1024,1100,1280,1440   1100 is in the band (1080–1240) only it catches
  *   --pages /,/users,...                   default: every list page below, plus detail pages
  *                                          found from the lists (first rows of People, Projects, Bundles)
  *   --views basic,advanced
@@ -60,7 +60,7 @@ const DISCOVER = ["/users", "/projects", "/bundles", "/applications"];
 const { values: opt } = parseArgs({
   options: {
     base: { type: "string" },
-    widths: { type: "string", default: "390,768,1024,1100,1280,1440" },
+    widths: { type: "string", default: "320,390,768,1024,1100,1280,1440" },
     pages: { type: "string" },
     views: { type: "string", default: "basic,advanced" },
     themes: { type: "string", default: "light" },

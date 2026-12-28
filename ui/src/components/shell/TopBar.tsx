@@ -38,15 +38,24 @@ export function TopBar({ session }: { session: SessionUser }) {
   const crumbs = crumbsFor(pathname, audience, useSystemNamesIfRead(isOperator));
   const trail = crumb ? [...crumbs, { label: crumb }] : crumbs;
 
+  // Under 360px an operator's Basic bar (mark, Go to, switch, account) is wider than the
+  // screen at the usual spacing and pushes the account button off it; the crumb has
+  // nothing left to give. So the gaps and the right padding close up, and nothing leaves or
+  // wraps. The left padding stays: the mark's glow needs it. The room that frees is a few
+  // pixels, which would show the crumb as half a letter, so there it is hidden: its box stays, its links
+  // leave the tab order and the accessibility tree (WCAG 2.4.7: no invisible focus).
   return (
-    <header className="flex h-[66px] flex-none items-center gap-2.5 border-b border-line px-4 tablet:h-(--bar) tablet:gap-4 tablet:px-(--page-x)">
+    <header className="flex h-[66px] flex-none items-center gap-2.5 border-b border-line px-4 max-narrow:gap-1.5 max-narrow:pr-2.5 tablet:h-(--bar) tablet:gap-4 tablet:px-(--page-x)">
       {/* The mark has a seat on a phone (A-20 P6): the rail that holds it is
           hidden there, and the one-shot bloom lights whichever is on screen. */}
       <span className="flex-none tablet:hidden">
         <SyndraMark size={16} welcome room={room} />
       </span>
       {/* `relative`: the words paint over the lamp's glow beside them (A-25 moment 3). */}
-      <nav aria-label="Where you are" className="relative min-w-0 truncate text-body">
+      <nav
+        aria-label="Where you are"
+        className={`relative min-w-0 truncate text-body ${isOperator && audience === "basic" ? "max-narrow:invisible" : ""}`}
+      >
         {trail.length === 0 ? (
           <span className="font-semibold text-ink">Syndra</span>
         ) : (
