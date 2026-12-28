@@ -46,12 +46,13 @@ func differs(want map[string]any, a *Subject) string {
 // confirmed is what confirm found: the account as last read (nil when the
 // second try or its read-back never came), whether a second try was sent, the
 // difference still left after it, and the record that difference made
-// (settle), nil when none.
+// (settle), nil when none; err when that record could not be stored.
 type confirmed struct {
 	account *Subject
 	second  bool
 	left    string
 	held    *Hold
+	err     error
 }
 
 // confirm holds read, the account as the write's own read-back found it, to
@@ -64,7 +65,7 @@ type confirmed struct {
 // function; what was found settles the records (settle).
 func (s *server) confirm(ctx context.Context, who caller, write string, want map[string]any, read *Subject) confirmed {
 	sure := s.tryAgain(ctx, who, want, read)
-	sure.held = s.settle(who, write, want, sure)
+	sure.held, sure.err = s.settle(who, write, want, sure)
 	return sure
 }
 

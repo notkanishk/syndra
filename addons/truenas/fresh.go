@@ -470,8 +470,9 @@ func writeUnsupported(w http.ResponseWriter, err error, write bool) bool {
 	var detail string
 	var details map[string]any
 	switch {
-	case errors.As(err, &held) && len(held.functions) > 0:
-		detail, details = held.Error(), map[string]any{"functions": held.functions, "verdict": held.verdict}
+	case errors.As(err, &held) && held.any():
+		// verdict is the schema's own: unchanged for a hold that is only stopped.
+		detail, details = held.Error(), map[string]any{"functions": held.held(), "verdict": held.verdict}
 	case errors.As(err, &u):
 		sent := ""
 		if write {

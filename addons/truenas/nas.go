@@ -227,7 +227,8 @@ type NAS struct {
 	// while unread: swapped in whole by ensureProbed, and set back to nil by a
 	// new connection, under mu (design-version-check §3).
 	report compat.Report
-	// checkedAt is when report was swapped in: version_check.checked_at.
+	// checkedAt is when the methods report was checked from were read:
+	// version_check.checked_at. A change to the records does not move it.
 	checkedAt time.Time
 	// methods is the method list report was checked from, nil while unread,
 	// and observed the functions' own records of misbehaviour (held.go):
@@ -605,15 +606,14 @@ func (n *NAS) checkMethods() map[string]json.RawMessage {
 
 // observe takes the records as they now stand (held.go). When the functions'
 // own records changed, it re-runs the check with them (design-version-check
-// §12.2) and moves checked_at: the report changed, though no schema was read.
-// While unread, the next probe takes them. A record for one account changes
-// no verdict.
+// §12.2), so Stopped moves with them. checked_at stays: it dates the schemas'
+// read, and no schema was read. While unread, the next probe takes them. A
+// record for one account stops no function.
 func (n *NAS) observe(holds []Hold) {
 	var observed []compat.Observed
 	for _, h := range holds {
 		if !h.Narrowed {
-			observed = append(observed, compat.Observed{Method: h.Function,
-				Detail: productName + " accepted a change twice and didn't make it: " + h.Diff + "."})
+			observed = append(observed, compat.Observed{Method: h.Function})
 		}
 	}
 	n.mu.Lock()
@@ -624,7 +624,7 @@ func (n *NAS) observe(holds []Hold) {
 	}
 	n.observed = observed
 	if n.methods != nil {
-		n.report, n.checkedAt = compat.Check(baselines, deps, n.methods, observed), n.now()
+		n.report = compat.Check(baselines, deps, n.methods, observed)
 	}
 }
 
@@ -937,8 +937,8 @@ var checksOwn = map[string]bool{"system.version": true, "auth.me": true, "core.g
 // (notReady), with the wait until the check's next try. A write's own
 // verdict is read here too, so a session that reconnected onto a changed
 // version since the route's gate sends nothing (versionHeld).
-// A write stopped only for misbehaviour goes out when its ctx carries Try
-// again's admission for it (server.admit).
+// A write its own record stops, its schema unchanged, goes out when its ctx
+// carries Try again's admission for it (server.admit).
 func (n *NAS) ready(ctx context.Context, method string) error {
 	if checksOwn[method] {
 		return nil
@@ -957,8 +957,10 @@ func (n *NAS) ready(ctx context.Context, method string) error {
 		}
 		return notReady{wait}
 	}
-	if v := n.report[method]; !readMethods[method] && v.State != compat.Unchanged && !(v.Observed && admitted(ctx, method)) {
-		return &versionHeld{version: n.version, functions: []string{method}, verdict: v.State, stopped: v.Observed}
+	if v := n.report[method]; !readMethods[method] && (v.State != compat.Unchanged || v.Stopped && !admitted(ctx, method)) {
+		held := &versionHeld{version: n.version, verdict: compat.Unchanged}
+		held.add(method, v)
+		return held
 	}
 	return nil
 }

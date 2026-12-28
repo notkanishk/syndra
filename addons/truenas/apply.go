@@ -1234,6 +1234,8 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 	// back once more (design-version-check §12.1).
 	sure := s.confirm(ctx, who, "user.update", closed(update), read)
 	switch {
+	case sure.err != nil:
+		return ApplyOutcome{}, http.StatusInternalServerError, sure.err
 	case sure.account == nil:
 		return notConfirmed(req.Subject, describeChange(update, desired.groups), current.Username,
 			accountID(current.UID), desired.standingOf(current)), http.StatusOK, nil
@@ -1431,6 +1433,8 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 	// bound (design-version-check §12.1).
 	sure := s.confirm(ctx, who, "user.create", closed(create), created)
 	switch {
+	case sure.err != nil:
+		return ApplyOutcome{}, http.StatusInternalServerError, sure.err
 	case sure.account == nil:
 		return notConfirmed(req.Subject, fmt.Sprintf("Created %s.", binding.Username), binding.Username,
 			accountID(created.UID), desired.standingOf(created)), http.StatusOK, nil

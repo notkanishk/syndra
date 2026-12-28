@@ -15,9 +15,9 @@ import (
 )
 
 // A function seen misbehaving in use, held (design-version-check §12): the
-// records (store.go Hold), what they stop, and Try again. The verdict is the
-// version check's (compat.Check takes the functions' own records): there is
-// no second mechanism.
+// records (store.go Hold), what they stop, and Try again. The report is the
+// version check's: compat.Check marks Stopped the functions their own records
+// stop, and leaves each verdict the schema's (§12.2).
 
 // startHolds hands the version check the stored records and settles them on
 // every connect from here on: at startup, before the first probe.
@@ -35,8 +35,12 @@ func (s *server) startHolds() error {
 // what it is given, decides it from the records as they stand. Nothing to
 // change, nothing is written or logged. Else it is made in one store
 // transaction (Store.UpdateHolds), inside a mutate, and the verdict re-run
-// with the records it leaves in the same mutate, so no health answer between
-// the two shows the old verdict (§12.2).
+// with the records it leaves, under holdsMu, so health takes the changes in
+// the order they were committed and never shows the records and the verdict
+// out of step (§12.2). change may run twice, on the first read and in the
+// transaction; the last run is what was stored. When the two disagree (the
+// records moved between them) the mutate may log a store.holds that changed
+// nothing: rare, and harmless.
 func (s *server) changeHolds(who caller, change func([]Hold) (put, del []Hold)) error {
 	holds, err := s.store.Holds()
 	if err != nil {
@@ -46,6 +50,8 @@ func (s *server) changeHolds(who caller, change func([]Hold) (put, del []Hold)) 
 		return nil
 	}
 	return s.mutate(who, "store.holds", func() error {
+		s.holdsMu.Lock()
+		defer s.holdsMu.Unlock()
 		holds, err := s.store.UpdateHolds(change)
 		if err != nil {
 			return err
@@ -137,7 +143,7 @@ func admitted(ctx context.Context, method string) bool {
 func (s *server) admit(ctx context.Context, c caller, method string) (context.Context, error) {
 	holds, err := s.store.Holds()
 	if err != nil {
-		return ctx, fmt.Errorf("%w: %w", ErrNotSent, unreadable(err))
+		return ctx, fmt.Errorf("%w: %w", ErrNotSent, err)
 	}
 	h, ok := recordFor(holds, method, c.subject)
 	switch {
@@ -146,7 +152,11 @@ func (s *server) admit(ctx context.Context, c caller, method string) (context.Co
 	case admits(h, c):
 		return context.WithValue(ctx, trialKey{}, method), nil
 	}
-	return ctx, &versionHeld{version: s.nas.Version(), functions: []string{method}, verdict: compat.Changed, stopped: true}
+	v := s.nas.verdict(method) // the schema's own verdict, for details.verdict
+	v.Stopped = true
+	held := &versionHeld{version: s.nas.Version(), verdict: compat.Unchanged}
+	held.add(method, v)
+	return ctx, held
 }
 
 // heldSubject is a plan or apply for subject that a record naming it stops:
@@ -214,24 +224,39 @@ func settled(holds []Hold, who caller, version, write string, want map[string]an
 }
 
 // settle makes settled's change and answers the record a second mismatch
-// made, nil when it made none. A store that fails is logged, and the record
-// is still answered (from no records, if none could be read): the apply says
-// what TrueNAS did.
-func (s *server) settle(who caller, write string, want map[string]any, sure confirmed) *Hold {
+// made, nil when it made none. When the records cannot be changed:
+//   - after a second mismatch, the apply fails (500), never blocked on a record
+//     that is not there: the store's own failure (errStoreUnreadable, then
+//     STORE_UNREADABLE; errNotLogged, then APPLY_FAILED), or errHoldNotStored,
+//     so the store's text never reaches the reply. The mismatch is logged.
+//   - else (a trial that took), the apply answers what TrueNAS did and the
+//     record stays: the function stays stopped, failing closed.
+func (s *server) settle(who caller, write string, want map[string]any, sure confirmed) (*Hold, error) {
 	var held *Hold
 	seen, version := s.store.now().UTC(), s.nas.Version()
-	decide := func(holds []Hold) (put, del []Hold) {
+	err := s.changeHolds(who, func(holds []Hold) (put, del []Hold) {
 		put, del, held = settled(holds, who, version, write, want, sure, seen)
 		return put, del
-	}
-	if err := s.changeHolds(who, decide); err != nil {
+	})
+	switch {
+	case err == nil:
+		return held, nil
+	case sure.left == "":
 		logStoreFailure("stopped function", who.subject, err)
-		if held == nil {
-			decide(nil)
-		}
+		return nil, nil
 	}
-	return held
+	log.Printf("[STORE] %s accepted a change for %s twice and didn't make it (%s); its record could not be stored: %v",
+		productName, who.subject, sure.left, err)
+	if errors.Is(err, errStoreUnreadable) || errors.Is(err, errNotLogged) {
+		return nil, err
+	}
+	return nil, errHoldNotStored
 }
+
+// errHoldNotStored is a second mismatch whose record could not be stored: an
+// APPLY_FAILED a person looks at, since the change went out and did not take.
+var errHoldNotStored = errors.New(productName + " accepted this change twice and didn't make it, and the add-on could not record that, " +
+	"so it has not stopped the function. Read the add-on's log, then check the account in " + productName + ".")
 
 // spendTrials disarms every trial spent matches. Arming and spending change
 // no verdict.
@@ -263,7 +288,7 @@ func (s *server) retryFunction(req OperationRequest) (OperationResult, int, erro
 	}
 	// A function whose shape changed is never tried: the add-on does not know
 	// the new shape.
-	if v := s.nas.verdict(function); v.State != compat.Unchanged && v.State != compat.Unread && !v.Observed {
+	if v := s.nas.verdictOf(function); v == compat.Changed || v == compat.Missing {
 		return OperationResult{}, http.StatusConflict, errors.New(retryRefused)
 	}
 	armed := false

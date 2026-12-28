@@ -427,7 +427,6 @@ func TestV2SchemasRefuseWhatTheyShould(t *testing.T) {
 		{"version_check with a state outside the set", "health.json", "health.json", v2Edit("state", "tested", "version_check")},
 		{"version_check function with a verdict outside the set", "health.json", "health.json", v2Edit("verdict", "trusted", "version_check", "functions", 0)},
 		// A function seen misbehaving in use (design-version-check §12.5).
-		{"a function's own record on an unchanged function", "health.json", "health_held.json", v2Edit("verdict", "unchanged", "version_check", "functions", 0)},
 		{"two records that are the function's own", "health.json", "health_held.json", v2Edit("narrowed", false, "version_check", "functions", 0, "observed", 1)},
 		{"a record on a read function", "health.json", "health_held.json", v2Edit("effect", "read", "version_check", "functions", 0)},
 		{"a record without seen_at", "health.json", "health_held.json", v2Edit("seen_at", nil, "version_check", "functions", 0, "observed", 0)},

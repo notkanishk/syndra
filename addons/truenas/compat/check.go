@@ -75,17 +75,17 @@ const (
 )
 
 // Verdict is one method's state; Detail names each changed path, "was / now".
-// Observed marks a method changed only because it was seen misbehaving in use
-// (design-version-check §12): its schema is unchanged.
+// Both are the schema's alone. Stopped marks a method its own record stops
+// (design-version-check §12.2): seen misbehaving in use, whatever its schema.
 type Verdict struct {
-	State    State
-	Detail   string
-	Observed bool
+	State   State
+	Detail  string
+	Stopped bool
 }
 
-// Observed is a method seen misbehaving in use: a write it accepted twice and
-// did not make (design-version-check §12.1). Detail is the hold's sentence.
-type Observed struct{ Method, Detail string }
+// Observed is a method its own record stops: a write it accepted twice and
+// did not make (design-version-check §12.1).
+type Observed struct{ Method string }
 
 // Report holds a verdict for every method of the table it was checked with,
 // and none for any other.
@@ -95,17 +95,13 @@ func (r Report) Verdict(method string) Verdict { return r[method] }
 
 // Check compares each method of deps, as methods (the NAS's answer, nil when
 // none was read) has it, with every baseline: unchanged when it equals any. A
-// method unchanged by its schema and named in observed is changed, with the
-// hold's sentence as its Detail.
+// method named in observed is Stopped; its State and Detail stay the schema's.
 func Check(baselines []Baseline, deps map[string]Dep, methods map[string]json.RawMessage, observed []Observed) Report {
 	r := make(Report, len(deps))
 	for name, dep := range deps {
-		r[name] = verdict(name, dep, baselines, methods)
-	}
-	for _, o := range observed {
-		if v, ok := r[o.Method]; ok && v.State == Unchanged {
-			r[o.Method] = Verdict{State: Changed, Detail: o.Detail, Observed: true}
-		}
+		v := verdict(name, dep, baselines, methods)
+		v.Stopped = slices.Contains(observed, Observed{name})
+		r[name] = v
 	}
 	return r
 }

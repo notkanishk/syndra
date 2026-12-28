@@ -73,19 +73,20 @@ func (s *server) applyFunctions(ctx context.Context, current *Subject, desired d
 }
 
 // gate checks every function this apply will call against the version check,
-// before its first write. Any it needs not unchanged: held (versionHeld),
-// nothing sent; busy (notReady) while the check has not answered, which only a
-// reconnect since locate's reads can leave. Else ctx carries the functions
-// judged unchanged, and NAS.call and sendWrite refuse any other (unjudged), so
-// no apply calls a function the check did not judge. A function stopped only
-// for misbehaviour is judged for the one apply Try again armed (trialAdmits).
+// before its first write. Any it needs not unchanged, or stopped by its own
+// record: held (versionHeld), nothing sent; busy (notReady) while the check
+// has not answered, which only a reconnect since locate's reads can leave.
+// Else ctx carries the functions judged, and NAS.call and sendWrite refuse
+// any other (unjudged), so no apply calls a function the check did not judge.
+// A stopped function whose schema is unchanged is judged for the one apply Try
+// again armed (trialAdmits).
 func (s *server) gate(ctx context.Context, who caller, current *Subject, desired desiredState) (context.Context, error) {
 	needs, optional := s.applyFunctions(ctx, current, desired)
-	held := &versionHeld{version: s.nas.Version(), verdict: compat.Missing, stopped: true}
+	held := &versionHeld{version: s.nas.Version(), verdict: compat.Unchanged}
 	judged := make(map[string]bool, len(needs)+len(optional))
 	for _, f := range needs {
 		switch v := s.nas.verdict(f); {
-		case v.State == compat.Unchanged, v.Observed && s.trialAdmits(who, f):
+		case v.State == compat.Unchanged && (!v.Stopped || s.trialAdmits(who, f)):
 			judged[f] = true
 		case v.State == compat.Unread:
 			return ctx, s.nas.ready(ctx, f)
@@ -93,7 +94,7 @@ func (s *server) gate(ctx context.Context, who caller, current *Subject, desired
 			held.add(f, v)
 		}
 	}
-	if len(held.functions) > 0 {
+	if held.any() {
 		return ctx, held
 	}
 	for _, f := range optional {
@@ -118,49 +119,81 @@ func judgedAll(ctx context.Context, fns ...string) bool {
 }
 
 // versionHeld is a call the version check holds, nothing sent:
-// TARGET_VERSION_UNSUPPORTED (writeUnsupported), details naming the functions
-// it needs that are not unchanged, and their verdict: missing when every one
-// is. An apply's (gate), an operation's (unavailable), a write's own
-// (NAS.ready) and the purge's user.delete (purgeAccount).
-// stopped is every one of them stopped for misbehaving in use (design-version-
-// check §12.2), which an update of the add-on does not mend.
+// TARGET_VERSION_UNSUPPORTED (writeUnsupported). Two reasons, kept apart
+// (design-version-check §12.2): functions are those whose schema is not
+// unchanged, and verdict theirs (missing when every one is, unchanged when
+// there is none); stopped are those their own record stops, which an update
+// of the add-on does not mend. An apply's (gate), an operation's
+// (unavailable), a write's own (NAS.ready, admit) and the purge's user.delete
+// (purgeAccount).
 type versionHeld struct {
 	version   string
 	functions []string
 	verdict   compat.State
-	stopped   bool
+	stopped   []string
 }
 
-// add holds f, as v judged it: the verdict stays missing only while every
-// function is, and stopped only while every one is stopped for misbehaviour.
+// add holds f, as v judged it: by its schema when that is changed or missing,
+// as stopped when its record stops it, or both.
 func (h *versionHeld) add(f string, v compat.Verdict) {
-	h.functions = append(h.functions, f)
-	if v.State != compat.Missing {
+	if v.Stopped {
+		h.stopped = append(h.stopped, f)
+	}
+	switch v.State {
+	case compat.Missing:
+		if h.verdict != compat.Changed {
+			h.verdict = compat.Missing
+		}
+	case compat.Changed:
 		h.verdict = compat.Changed
+	default:
+		return
 	}
-	h.stopped = h.stopped && v.Observed
+	h.functions = append(h.functions, f)
 }
 
+// any is whether h holds anything.
+func (h *versionHeld) any() bool { return len(h.functions)+len(h.stopped) > 0 }
+
+// held is every function h holds, once each: details.functions.
+func (h *versionHeld) held() []string {
+	all := slices.Clone(h.functions)
+	for _, f := range h.stopped {
+		if !slices.Contains(all, f) {
+			all = append(all, f)
+		}
+	}
+	return all
+}
+
+// Error is the 503 TARGET_VERSION_UNSUPPORTED detail: the update's sentence
+// (notSent), the stopped one's, or both, the copy guide's order (§9): check
+// the account, update the add-on, then Try again.
 func (h *versionHeld) Error() string {
-	if h.stopped {
-		return "Syndra's add-on stopped " + strings.Join(h.functions, ", ") + " after " + productName +
-			" accepted a change twice and didn't make it, so nothing was sent. Check the account in " + productName +
-			", then press Try again on the system's page."
+	stopped := "Syndra's add-on stopped " + strings.Join(h.stopped, ", ") + " after " + productName +
+		" accepted a change twice and didn't make it, so nothing was sent. Check the account in " + productName
+	switch {
+	case len(h.stopped) == 0:
+		return h.notSent("nothing was sent") + " Update the add-on."
+	case len(h.functions) == 0:
+		return stopped + ", then press Try again on the system's page."
 	}
-	return h.notSent("nothing was sent") + " Update the add-on."
+	return h.changed() + ", and " + stopped + ". Update the add-on, then press Try again on the system's page."
 }
 
-// notSent is the hold in words, with what it kept from being sent:
-// "TrueNAS 25.10.7 changed user.create, which this add-on needs, so " + what + ".",
-// or "does not offer" for a missing one. Error is the 503
-// TARGET_VERSION_UNSUPPORTED detail, as the contract's fixture has it.
-func (h *versionHeld) notSent(what string) string {
+// notSent is the schema's hold in words, with what it kept from being sent:
+// changed + ", so " + what + ".".
+func (h *versionHeld) notSent(what string) string { return h.changed() + ", so " + what + "." }
+
+// changed is the schema's hold: "TrueNAS 25.10.7 changed user.create, which
+// this add-on needs", or "does not offer" for a missing one.
+func (h *versionHeld) changed() string {
 	how := " changed "
 	if h.verdict == compat.Missing {
 		how = " does not offer "
 	}
 	return "TrueNAS " + strings.TrimPrefix(h.version, "TrueNAS-") + how + strings.Join(h.functions, ", ") +
-		", which this add-on needs, so " + what + "."
+		", which this add-on needs"
 }
 
 // Unwrap says nothing was sent, for a caller that asks no more than that.

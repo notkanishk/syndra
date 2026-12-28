@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"syndra/addons/truenas/compat"
 )
 
 // A write TrueNAS accepted and did not make (design-version-check §12): the
@@ -262,9 +264,10 @@ func storedHolds(t *testing.T, s *server) []Hold {
 func TestTwoMismatchesStopTheFunction(t *testing.T) {
 	s, m := heldServer(t, unlockedCharlotte)
 
-	f := function(t, health(t, s), "user.update")
-	if f.Verdict != "changed" || len(f.Observed) != 1 {
-		t.Fatalf("want user.update changed with one record, got %+v", f)
+	v := health(t, s)
+	f := function(t, v, "user.update")
+	if v.State != "unchanged" || f.Verdict != "unchanged" || len(f.Observed) != 1 || !slices.Contains(f.Holds, "password.set") {
+		t.Fatalf("want user.update stopped by one record, its schema's verdict unchanged, got %s %+v", v.State, f)
 	}
 	if r := f.Observed[0]; r.Subject != "sub-1" || r.Narrowed || r.Detail != "user.update: asked locked: true, read locked: false" {
 		t.Fatalf("want sub-1's own record, got %+v", r)
@@ -287,7 +290,7 @@ func TestTwoMismatchesStopTheFunction(t *testing.T) {
 func TestAnotherRowWaitsOnAStoppedFunction(t *testing.T) {
 	s, m := heldServer(t, twoAccounts, charlotteAndBecky...)
 	rr := postApply(t, s, `{"call_id":"b1","subject":"sub-2","email":"becky@example.org","desired":{"enabled":false}}`)
-	versionUnsupportedNamingVerdict(t, rr, "user.update", "changed")
+	versionUnsupportedNamingVerdict(t, rr, "user.update", "unchanged")
 	if len(m.updates) != 0 {
 		t.Fatalf("a write through a stopped function was sent: %v", m.updates)
 	}
@@ -339,8 +342,8 @@ func TestAStoppedFunctionSurvivesARestart(t *testing.T) {
 	if err := s.startHolds(); err != nil {
 		t.Fatal(err)
 	}
-	if v := s.nas.verdictOf("user.update"); v != "changed" {
-		t.Fatalf("want user.update still stopped after a restart, got %s", v)
+	if v := s.nas.verdict("user.update"); v.State != compat.Unchanged || !v.Stopped {
+		t.Fatalf("want user.update still stopped after a restart, got %+v", v)
 	}
 }
 
@@ -360,20 +363,20 @@ func TestAConnectOnAnotherVersionForgetsTheRecords(t *testing.T) {
 	}
 }
 
-// Storing or deleting a record re-runs the verdict at once, with no connect
-// between, and moves checked_at.
-func TestTheVerdictMovesWithItsRecords(t *testing.T) {
+// Storing or deleting a record re-runs the check at once, with no connect
+// between: the function's holds move with it, its verdict and checked_at do
+// not (checked_at dates the schemas' read, §12.2).
+func TestTheHoldsMoveWithTheRecords(t *testing.T) {
 	s, m := boundServer(t, unlockedCharlotte)
 	at := time.Now().Add(-time.Hour)
-	s.nas.now = func() time.Time { return at }
-	before := *health(t, s).CheckedAt
+	before := probedAt(t, s, &at)
 
 	at = at.Add(time.Minute)
 	m.divergeOn = map[string]any{"locked": false}
 	postApply(t, s, switchOff)
 	stored := health(t, s)
-	if stored.State != "changed" || !stored.CheckedAt.After(before) {
-		t.Fatalf("want changed and a later checked_at, got %s at %v (before %v)", stored.State, stored.CheckedAt, before)
+	if f := function(t, stored, "user.update"); stored.State != "unchanged" || len(f.Holds) == 0 || !stored.CheckedAt.Equal(before) {
+		t.Fatalf("want user.update holding, unchanged, checked_at %v, got %s %+v at %v", before, stored.State, f, stored.CheckedAt)
 	}
 
 	at = at.Add(time.Minute)
@@ -381,8 +384,24 @@ func TestTheVerdictMovesWithItsRecords(t *testing.T) {
 	if err := s.changeHolds(caller{operation: "test"}, func([]Hold) (_, del []Hold) { return nil, []Hold{h} }); err != nil {
 		t.Fatal(err)
 	}
-	if deleted := health(t, s); deleted.State != "unchanged" || !deleted.CheckedAt.After(*stored.CheckedAt) {
-		t.Fatalf("want unchanged and a later checked_at, got %s at %v", deleted.State, deleted.CheckedAt)
+	deleted := health(t, s)
+	if f := function(t, deleted, "user.update"); len(f.Holds) != 0 || !deleted.CheckedAt.Equal(before) {
+		t.Fatalf("want nothing held and checked_at %v, got %+v at %v", before, f, deleted.CheckedAt)
+	}
+}
+
+// A narrowed record is listed on its function at once, stops no function
+// and leaves checked_at.
+func TestANarrowedRecordIsListedAndLeavesCheckedAt(t *testing.T) {
+	s, _ := boundServer(t, unlockedCharlotte)
+	at := time.Now().Add(-time.Hour)
+	before := probedAt(t, s, &at)
+	at = at.Add(time.Minute)
+	putHold(t, s, Hold{Function: "user.update", Subject: "sub-1", Narrowed: true})
+	v := health(t, s)
+	f := function(t, v, "user.update")
+	if len(f.Observed) != 1 || !f.Observed[0].Narrowed || len(f.Holds) != 0 || !v.CheckedAt.Equal(before) {
+		t.Fatalf("want the narrowed record listed, nothing held, checked_at %v, got %+v at %v", before, f, v.CheckedAt)
 	}
 }
 
@@ -614,15 +633,17 @@ func TestTryAgainWithNothingToTryIsRefused(t *testing.T) {
 			t.Fatalf("want nothing armed, got %+v", holds)
 		}
 	})
-	t.Run("a function whose shape changed", func(t *testing.T) {
-		s, _ := boundServer(t, unlockedCharlotte)
-		s.nas.methods = edited(t, "user.update", false)
-		putHold(t, s, Hold{Function: "user.update", Subject: "sub-1"})
-		refused(t, retry(t, s, "sub-1", "rowA"))
-		if holds := storedHolds(t, s); holds[0].Trial != nil {
-			t.Fatalf("want nothing armed, got %+v", holds)
-		}
-	})
+	for name, remove := range map[string]bool{"a function whose shape changed": false, "a function TrueNAS no longer offers": true} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := boundServer(t, unlockedCharlotte)
+			s.nas.methods = edited(t, "user.update", remove)
+			putHold(t, s, Hold{Function: "user.update", Subject: "sub-1"})
+			refused(t, retry(t, s, "sub-1", "rowA"))
+			if holds := storedHolds(t, s); holds[0].Trial != nil {
+				t.Fatalf("want nothing armed, got %+v", holds)
+			}
+		})
+	}
 }
 
 // An armed subject plans as any account; the first other apply for it spends
@@ -646,24 +667,24 @@ func TestAnArmedSubjectIsBlockedAgainAfterAnotherApply(t *testing.T) {
 	}
 }
 
-// Health reads the records and the verdict they made as one snapshot: a
-// record stored and not yet observed is not shown beside an unchanged verdict
-// (§12.2, health.json VersionFunction).
+// Health reads the records and the holds they made as one snapshot: a record
+// stored and not yet observed is not listed beside a function it does not
+// yet hold (§12.2, health.json VersionFunction).
 func TestHealthShowsTheRecordsItsVerdictWasCheckedWith(t *testing.T) {
 	s, _ := boundServer(t, unlockedCharlotte)
 	h := Hold{Function: "user.update", Subject: "sub-1", Diff: "asked locked: true, read locked: false", SeenAt: time.Now().UTC()}
 	if _, err := s.store.UpdateHolds(func([]Hold) (put, _ []Hold) { return []Hold{h}, nil }); err != nil {
 		t.Fatal(err)
 	}
-	if f := function(t, health(t, s), "user.update"); f.Verdict == "unchanged" && len(f.Observed) > 0 {
-		t.Fatalf("a function with its own record answered unchanged: %+v", f)
+	if f := function(t, health(t, s), "user.update"); len(f.Observed) > 0 {
+		t.Fatalf("a record not yet observed was listed before it holds anything: %+v", f)
 	}
 	if _, err := s.store.UpdateHolds(func([]Hold) (_, del []Hold) { return nil, []Hold{h} }); err != nil {
 		t.Fatal(err)
 	}
 	putHold(t, s, h)
-	if f := function(t, health(t, s), "user.update"); f.Verdict != "changed" || len(f.Observed) != 1 {
-		t.Fatalf("want the observed record and its verdict together, got %+v", f)
+	if f := function(t, health(t, s), "user.update"); f.Verdict != "unchanged" || len(f.Observed) != 1 || len(f.Holds) == 0 {
+		t.Fatalf("want the observed record and what it holds together, got %+v", f)
 	}
 }
 
@@ -738,7 +759,7 @@ func TestAWriteWhoseRecordsCannotBeReadIsAStoreFailure(t *testing.T) {
 func TestACreateWaitsOnUserUpdatesOwnRecord(t *testing.T) {
 	s, m := heldServer(t, unlockedCharlotte)
 	rr := postApply(t, s, `{"call_id":"c9","subject":"sub-9","email":"becky@example.org","desired":{"enabled":true}}`)
-	versionUnsupportedNamingVerdict(t, rr, "user.update", "changed")
+	versionUnsupportedNamingVerdict(t, rr, "user.update", "unchanged")
 	if m.groupCreates != 0 || len(m.creates) != 0 {
 		t.Fatalf("want nothing sent, got %d group creates, %d creates", m.groupCreates, len(m.creates))
 	}
@@ -763,4 +784,128 @@ func TestALiveHealthWithARecordHoldsToTheSchema(t *testing.T) {
 	if len(f.Observed) != 1 || f.Observed[0].SeenAt.IsZero() {
 		t.Fatalf("want one record with its seen_at, got %+v", f)
 	}
+}
+
+// The gate judges a stopped function for its armed trial only while its
+// schema is unchanged: a changed schema holds the trial too, nothing sent.
+func TestAnArmedTrialThroughAChangedFunctionIsHeld(t *testing.T) {
+	s, m := boundServer(t, unlockedCharlotte)
+	schemaChanged(t, s, "user.update")
+	putHold(t, s, Hold{Function: "user.update", Subject: "sub-1", Trial: &Trial{CallID: "rowA", Subject: "sub-1"}})
+	rr := applyAs(t, s, "rowA", "sub-1", "charlotte@example.org", `{"enabled":false}`)
+	versionUnsupportedNamingVerdict(t, rr, "user.update", "changed")
+	// Held at the gate, before any intent: not only by the send's backstop.
+	if len(m.updates) != 0 || userUpdatesUnder(t, s, "rowA") != 0 {
+		t.Fatalf("a trial through a changed function got past the gate: %v", m.updates)
+	}
+}
+
+// A hold for both reasons names every function once, keeps the schema's
+// verdict, and says both in the copy guide's order (design §9).
+func TestAHoldForBothReasonsSaysBoth(t *testing.T) {
+	s, m := boundServer(t, unlockedCharlotte)
+	schemaChanged(t, s, "user.create")
+	putHold(t, s, Hold{Function: "user.update", Subject: "sub-1"})
+	rr := postApply(t, s, `{"call_id":"c9","subject":"sub-9","email":"becky@example.org","desired":{"enabled":true}}`)
+	assertSchema(t, "error.json", rr.Body.Bytes(), "the refusal")
+	var body struct {
+		Detail  string
+		Details struct {
+			Functions []string
+			Verdict   string
+		}
+	}
+	_ = json.Unmarshal(rr.Body.Bytes(), &body)
+	want := "TrueNAS 25.04.2 changed user.create, which this add-on needs, and Syndra's add-on stopped user.update after TrueNAS " +
+		"accepted a change twice and didn't make it, so nothing was sent. Check the account in TrueNAS. Update the add-on, then press Try again on the system's page."
+	if rr.Code != 503 || body.Detail != want || !slices.Equal(body.Details.Functions, []string{"user.create", "user.update"}) || body.Details.Verdict != "changed" {
+		t.Fatalf("want 503 naming both, verdict changed, %q; got %d %s", want, rr.Code, rr.Body.String())
+	}
+	if len(m.creates) != 0 {
+		t.Fatalf("want nothing sent, got %d creates", len(m.creates))
+	}
+}
+
+// Health: a stopped function's schema verdict stays unchanged and the state
+// with it; a function changed and stopped is changed, and the note's update
+// part names it.
+func TestHealthReadsStoppedApartFromChanged(t *testing.T) {
+	s, _ := heldServer(t, unlockedCharlotte)
+	if v := health(t, s); v.State != "unchanged" || strings.Contains(v.Note, "Update the add-on") {
+		t.Fatalf("want a stopped function to leave the state unchanged and the note on Try again, got %s %q", v.State, v.Note)
+	}
+	s, _ = boundServer(t, unlockedCharlotte)
+	schemaChanged(t, s, "user.update")
+	putHold(t, s, Hold{Function: "user.update", Subject: "sub-1"})
+	v := health(t, s)
+	if f := function(t, v, "user.update"); v.State != "changed" || f.Verdict != "changed" || len(f.Observed) != 1 ||
+		!strings.Contains(v.Note, "user.update (changed)") || !strings.HasSuffix(v.Note, "press Try again on the system's page.") {
+		t.Fatalf("want changed, the update part naming user.update, then Try again; got %s %+v %q", v.State, f, v.Note)
+	}
+}
+
+// seen_at is the store's clock as it was, to the nanosecond.
+func TestARecordIsSeenAtTheStoresClock(t *testing.T) {
+	s, m := boundServer(t, unlockedCharlotte)
+	at := time.Date(2026, 12, 28, 9, 30, 0, 5*int(time.Millisecond), time.UTC)
+	s.store.now = func() time.Time { return at }
+	m.divergeOn = map[string]any{"locked": false}
+	postApply(t, s, switchOff)
+	if f := function(t, health(t, s), "user.update"); len(f.Observed) != 1 || !f.Observed[0].SeenAt.Equal(at) {
+		t.Fatalf("want seen_at %v, got %+v", at, f.Observed)
+	}
+}
+
+// A second mismatch whose record cannot be stored fails the apply (500), never
+// blocked on a record that is not there; the store's own text stays in the log.
+func TestASecondMismatchThatCannotBeStoredFailsTheApply(t *testing.T) {
+	for _, tc := range []struct {
+		name, code string
+		break_     func(*testing.T, *server)
+	}{
+		{"records unreadable", CodeStoreUnreadable, func(t *testing.T, s *server) { corrupt(t, s, bucketHolds, "user.update") }},
+		{"store closed", CodeApplyFailed, func(_ *testing.T, s *server) { s.store.db.Close() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, m := boundServer(t, unlockedCharlotte)
+			m.divergeOn = map[string]any{"locked": false}
+			// The second read-back's: the resend was sent and read back.
+			m.after = map[string]func(){"group.query": func() {
+				if len(m.updates) == 2 {
+					tc.break_(t, s)
+				}
+			}}
+			rr := postApply(t, s, switchOff)
+			if rr.Code != http.StatusInternalServerError || problemCode(t, rr) != tc.code || strings.Contains(rr.Body.String(), "database not open") {
+				t.Fatalf("want 500 %s, got %d %s", tc.code, rr.Code, rr.Body.String())
+			}
+		})
+	}
+}
+
+// schemaChanged connects s and checks method's schema as changed (edited), so
+// no reconnect starts the check over from the fake's unchanged capture.
+func schemaChanged(t *testing.T, s *server, method string) {
+	t.Helper()
+	connect(t, s.nas)
+	s.nas.mu.Lock()
+	defer s.nas.mu.Unlock()
+	s.nas.methods = edited(t, method, false)
+	s.nas.report = compat.Check(baselines, deps, s.nas.methods, s.nas.observed)
+}
+
+// probedAt probes s on a clock at *at, so its checked_at is that moment, and
+// answers it.
+func probedAt(t *testing.T, s *server, at *time.Time) time.Time {
+	t.Helper()
+	s.nas.now = func() time.Time { return *at }
+	s.nas.drop()
+	if err := s.nas.Probe(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	before := *health(t, s).CheckedAt
+	if !before.Equal(at.UTC()) {
+		t.Fatalf("want checked_at %v after the probe, got %v", *at, before)
+	}
+	return before
 }

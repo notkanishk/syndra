@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"syndra/addons/strictjson"
@@ -71,6 +72,11 @@ type server struct {
 	// fresh keeps the last read of each thing a read may be answered from
 	// (fresh.go, feature freshness).
 	fresh fresher
+
+	// holdsMu orders the changes to the records (changeHolds), so health
+	// takes them in the order they were committed. Lock order: holdsMu, then
+	// the store's transaction, then nas.mu.
+	holdsMu sync.Mutex
 
 	// calls is every write executing now, by call_id, and subjects the one
 	// write per subject allowed at a time (calls.go).
@@ -164,17 +170,17 @@ func (s *server) availability(operationID string) (bool, string) {
 // the manifest never offers what the route then refuses.
 //
 // A function missing withdraws the operation, read or write. A function
-// changed holds a write; a read stays declared and its reply is marked
-// unchecked (call). Unread holds nothing here: every call answers busy until
-// the check has answered (NAS.ready).
+// changed, or stopped by its own record, holds a write; a read stays declared
+// and its reply is marked unchecked (call). Unread holds nothing here: every
+// call answers busy until the check has answered (NAS.ready).
 func (s *server) unavailable(operationID string) *versionHeld {
-	held := &versionHeld{version: s.nas.Version(), verdict: compat.Missing, stopped: true}
+	held := &versionHeld{version: s.nas.Version(), verdict: compat.Unchanged}
 	for _, method := range methodsFor(operationID) {
-		if v := s.nas.verdict(method); v.State == compat.Missing || v.State == compat.Changed && !readOperation(operationID) {
+		if v := s.nas.verdict(method); v.State == compat.Missing || (v.State == compat.Changed || v.Stopped) && !readOperation(operationID) {
 			held.add(method, v)
 		}
 	}
-	if len(held.functions) == 0 {
+	if !held.any() {
 		return nil
 	}
 	return held
@@ -257,9 +263,11 @@ type ObservedRecord struct {
 }
 
 // versionCheck is health's version_check, from the report (design-version-
-// check §7): unread while there is none, changed when any function is not
-// unchanged, and per function its verdict and the operations it holds or
-// withdraws (unavailable, so health and the manifest cannot disagree).
+// check §7): unread while there is none, changed when any function's schema
+// verdict is not unchanged, and per function that verdict, its records
+// (observed: a record not narrowed stops it, §12.2) and the operations it
+// holds or withdraws (unavailable, so health and the manifest cannot
+// disagree).
 // Whether the version is one a capture was recorded on is not said: it
 // changes nothing anyone does.
 func (s *server) versionCheck() VersionCheck {
@@ -285,9 +293,9 @@ func (s *server) versionCheck() VersionCheck {
 		}
 		if report[name].State != compat.Unchanged {
 			v.State = "changed"
-			if !report[name].Observed {
-				off = append(off, name+" ("+f.Verdict+")")
-			}
+			off = append(off, name+" ("+f.Verdict+")")
+		}
+		if report[name].State != compat.Unchanged || report[name].Stopped {
 			for _, op := range operationSet(nil) {
 				if slices.Contains(methodsFor(op.ID), name) && s.unavailable(op.ID) != nil {
 					f.Holds = append(f.Holds, op.ID)
