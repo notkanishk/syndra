@@ -147,8 +147,6 @@ export function targetReading({
   }
 }
 
-/** The page's reader: an operator (the person is not named on a system page). */
-
 /**
  * The last three checks, oldest first: lime filled answered, amber ring
  * missed, grey ring no check yet. A ring means not a fresh read (86c).

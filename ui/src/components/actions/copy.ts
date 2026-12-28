@@ -1,4 +1,4 @@
-import { NOTHING_TO_DO } from "@/lib/outcome";
+import { NO_SUCH_ACTION, NOTHING_TO_DO } from "@/lib/outcome";
 
 /**
  * Every sentence a member's physical action says, in one place, so the copy
@@ -97,7 +97,7 @@ export function refusal(code: string, details: Record<string, string> = {}): { m
     case "ACTION_UNAVAILABLE":
       return { message: "That system cannot do this right now", next: TRY_LATER };
     case "NO_SUCH_ACTION":
-      return { message: "This system does not offer that", next: "Reload the page to see what it offers now." };
+      return { ...NO_SUCH_ACTION };
     case "CALL_UNSETTLED_UNKNOWN":
       return { message: "We could not check on your last one. Nothing went out", next: "Try again in a minute." };
     case "TOO_MANY_ATTEMPTS":

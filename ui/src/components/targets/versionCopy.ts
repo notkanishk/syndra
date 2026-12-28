@@ -1,4 +1,4 @@
-import { OPERATOR, whyLine } from "@/components/results/copy";
+import { OPERATOR, whySaid } from "@/components/results/copy";
 import { personOr } from "@/lib/names";
 import { NOTHING_TO_DO, UPDATE_THEN_SEND, UPDATE_THEN_WAITED, type AutoRetry } from "@/lib/outcome";
 import type { Why } from "@/lib/queries/read";
@@ -24,10 +24,16 @@ const named = (product: string, version?: string) => (version ? `${product} ${ve
 /** With no function named (an add-on whose report lists none), the number is not made up. */
 const changedSentence = (product: string, version: string | undefined, m: number) =>
   `${named(product, version)} changed ${m === 1 ? "a function" : m === 0 ? "functions" : `${m} functions`} Syndra uses.`;
-const peopleSentence = (k: number, system: string) =>
-  k === 1
-    ? `1 person whose access was revoked still has it on ${system}.`
-    : `${k} people whose access was revoked still have it on ${system}.`;
+/**
+ * The line that leads while someone whose access was revoked still has it (`waiting_removals` > 0), or
+ * undefined: the one place that decides it, for 9h's notice and lede and 9j's.
+ */
+const peopleLead = (k: number | undefined, system: string) =>
+  !k || k <= 0
+    ? undefined
+    : k === 1
+      ? `1 person whose access was revoked still has it on ${system}.`
+      : `${k} people whose access was revoked still have it on ${system}.`;
 
 /**
  * True only because the hold is per change (design-version-check §14): a change that needs none of the named
@@ -57,7 +63,8 @@ export function versionNotice({ system, product, version, changed = 0, people, a
   next: string;
 } {
   const one = people === 1;
-  if (people && people > 0) {
+  const lead = peopleLead(people, system);
+  if (lead) {
     const body =
       product === undefined
         ? one
@@ -67,7 +74,7 @@ export function versionNotice({ system, product, version, changed = 0, people, a
             one ? "that revocation waits unsent. It is listed" : "their revocations wait unsent. They are listed"
           } under Unfinished revocations.${changed > 0 ? ` ${ELSE_WORKS}` : ""}`;
     const next = auto === null ? UPDATE : auto ? `${UPDATE} Syndra then sends their revocations by itself.` : UPDATE_THEN_SEND;
-    return { tone: "danger", title: peopleSentence(people, system), body, next };
+    return { tone: "danger", title: lead, body, next };
   }
   return {
     tone: "warn",
@@ -80,8 +87,7 @@ export function versionNotice({ system, product, version, changed = 0, people, a
 /** The dialog's lede: the notice's title sentences again (an open dialog covers the notice), then the step. */
 export function dialogLede({ system, product, version, changed = 0, people, held }: VersionFacts & { product: string; held: boolean }): string {
   if (!held) return `${named(product, version)} answers every function Syndra uses the way its add-on expects. ${NOTHING_TO_DO}`;
-  const lede = `${changedSentence(product, version, changed)} ${UPDATE}`;
-  return people && people > 0 ? `${peopleSentence(people, system)} ${lede}` : lede;
+  return [peopleLead(people, system), changedSentence(product, version, changed), UPDATE].filter(Boolean).join(" ");
 }
 
 /** Read again's said line, and the outcome when it found nothing held. */
@@ -138,20 +144,13 @@ export interface StoppedRecord {
   narrowed: boolean;
 }
 
-/** The notice: the function's own record leads; else one account, else a count. */
-export function stoppedNotice({ records, product, system, people }: { records: StoppedRecord[]; product: string; system: string; people?: number }) {
+/** What is stopped, without the people: the function's own record leads; else one account, else a count. */
+function stoppedWords(records: StoppedRecord[], product: string) {
   const own = records.find((r) => !r.narrowed);
   const press = records.length > 1 ? "then press its Try again." : "then press Try again.";
-  if (own && people && people > 0)
-    return {
-      tone: "danger" as const,
-      title: peopleSentence(people, system),
-      body: `${product} accepted a change twice and didn't make it. Syndra has stopped using that function so it can't repeat this, and their revocations wait unsent. They are listed under Unfinished revocations.`,
-      next: `Check ${personOr(own.name)}'s account in ${product}, ${press}`,
-    };
   if (own)
     return {
-      tone: "warn" as const,
+      own: true,
       title: `${product} accepted a change twice and didn't make it.`,
       body: "Syndra has stopped using that function, so it can't repeat this. Changes that need it wait unsent.",
       next: `Check ${personOr(own.name)}'s account in ${product}, ${press}`,
@@ -159,25 +158,42 @@ export function stoppedNotice({ records, product, system, people }: { records: S
   if (records.length === 1) {
     const who = personOr(records[0].name);
     return {
-      tone: "warn" as const,
+      own: false,
       title: `${product} isn't making a change for ${who}.`,
       body: `It accepted the change twice and didn't make it. Syndra has stopped sending that change for ${who} only. Everyone else's changes go out.`,
       next: `Check that account in ${product}, ${press}`,
     };
   }
   return {
-    tone: "warn" as const,
+    own: false,
     title: `${product} isn't making a change for ${records.length} accounts.`,
     body: "It accepted each change twice and didn't make it. Syndra has stopped sending those changes for these accounts only. Everyone else's changes go out.",
     next: `Check each account in ${product}, ${press}`,
   };
 }
 
-/** The functions dialog's lede for what is stopped: the notice's title again (an open dialog covers it), then its step. */
-export function stoppedLede(facts: { records: StoppedRecord[]; product: string; system: string; people?: number }) {
-  const w = stoppedNotice({ ...facts, people: undefined });
-  const lead = facts.people && facts.people > 0 && facts.records.some((r) => !r.narrowed);
-  return `${lead ? `${peopleSentence(facts.people!, facts.system)} ` : ""}${w.title} ${w.next}`;
+/**
+ * The notice: while someone whose access was revoked still has it, that leads, in danger, whatever kind
+ * of record stands (owner, 28 Dec 2026); otherwise what is stopped leads, in warn.
+ */
+export function stoppedNotice({ records, product, system, people }: { records: StoppedRecord[]; product: string; system: string; people?: number }) {
+  const w = stoppedWords(records, product);
+  const lead = peopleLead(people, system);
+  if (!lead) return { tone: "warn" as const, title: w.title, body: w.body, next: w.next };
+  return {
+    tone: "danger" as const,
+    title: lead,
+    body: w.own
+      ? `${product} accepted a change twice and didn't make it. Syndra has stopped using that function so it can't repeat this, and their revocations wait unsent. They are listed under Unfinished revocations.`
+      : `${w.title} ${w.body} Their revocations are listed under Unfinished revocations.`,
+    next: w.next,
+  };
+}
+
+/** The functions dialog's lede for what is stopped: the people's line when it leads, the title (an open dialog covers the notice), then its step. */
+export function stoppedLede({ records, product, system, people }: { records: StoppedRecord[]; product: string; system: string; people?: number }) {
+  const w = stoppedWords(records, product);
+  return [peopleLead(people, system), w.title, w.next].filter(Boolean).join(" ");
 }
 
 /** The question that opens under Try again. */
@@ -185,6 +201,9 @@ export const askOf = (narrowed: boolean, name?: string) =>
   narrowed
     ? `Send ${personOr(name)}'s change to see if it takes now? Syndra sends that one change and nothing else.`
     : "Send one change to see if it works now? Syndra sends one waiting change and nothing else.";
+
+/** Every ending that leaves the reader where the page now shows things stand, after the read Try again waits on. */
+const STANDS_NOW = "Where things stand now is shown on this page.";
 
 /** The route's endings (design-version-check §12.5's table). */
 export type Ending = "took" | "other" | "same" | "untested" | "already" | "unsent" | "no_row" | "unproved";
@@ -194,9 +213,9 @@ export interface RetryWords {
   step: string;
 }
 
-/** The first sentence of a why's line, without its own step: what happened, not what to do about it. */
+/** What happened, without its own step or its full stop: the why's first sentence, as results/copy says it. */
 const whyFirst = (why: Why | undefined, system: string, product: string) =>
-  why ? whyLine(why, system, OPERATOR, product).split(/(?<=\.) /)[0].replace(/\.$/, "") : `${system} didn't answer`;
+  why ? whySaid(why, system, OPERATOR, product).replace(/\.$/, "") : `${system} didn't answer`;
 
 /**
  * What Try again found: a word, a sentence and a step, picked by the route's `ending` alone. `name` is
@@ -245,22 +264,39 @@ export function tryAgainSaid({ ending, narrowed, name, product, system, why, ver
     case "no_row":
       return { word: NOT_SENT, text: `${whyFirst(why, system, product)}. Nothing was tested.`, step: `Press Try again once ${system} answers.` };
     case "unproved":
-      // Owner-pending (9j.5, 28 Dec 2026): the version-changed row's words.
+      // The owner's words (28 Dec 2026): it ends on what stands, read just after.
       if (versionChanged)
-        return { word: "Not confirmed", text: `Syndra couldn't confirm the change took, and ${product} changed version meanwhile.`, step: "Read again to see where things stand." };
+        return { word: "Not confirmed", text: `Syndra couldn't confirm the change took, and ${product} changed version meanwhile.`, step: STANDS_NOW };
       return narrowed
         ? { word: "Not confirmed", text: `Syndra sent ${who}'s change and couldn't confirm it took, so nothing was proved and their changes stay stopped.`, step: "Press Try again." }
         : { word: "Not confirmed", text: "Syndra sent one change and couldn't confirm it took, so nothing was proved and that function is still stopped.", step: "Press Try again." };
   }
 }
 
+/**
+ * Try again refused (409 `RETRY_REFUSED`), picked by the code and by what the read after it shows (owner,
+ * 28 Dec 2026), never by the backend's prose: the pressed record still stands (`changed`), nothing is
+ * stopped at all (`none`), or the add-on has nothing stopped for that account (`gone`). Neutral, never grave.
+ */
+export const retryRefused = (shown: "changed" | "none" | "gone"): RetryWords =>
+  shown === "changed"
+    ? { word: "Nothing was sent", text: "What Syndra stopped changed since this page was read; it's shown below as it is now.", step: "" }
+    : shown === "none"
+      ? { word: "Nothing is stopped now", text: "", step: NOTHING_TO_DO }
+      : { word: "Nothing was sent", text: "The add-on has nothing stopped for this account.", step: NOTHING_TO_DO };
+
 /** The list: one record under its function. `when` is the record's `seen_at`, as the dialog's note says a time. */
 export const recordLine = ({ name, narrowed, when }: StoppedRecord & { when: string }) =>
   narrowed ? `Not for ${personOr(name)}, since ${when}` : `${personOr(name, true)}'s account, ${when}`;
 export const stoppedBecause = (labels: string[]) => `Stopped because of it: ${sortByName(labels, (l) => l, (l) => l).join("; ")}.`;
 
-/** The functions row's seat when something is stopped: functions off of the total, else accounts. */
-export function seatOf({ stopped, changed, total, accounts }: { stopped: number; changed: number; total: number; accounts: number }) {
+/**
+ * The functions row's seat, in its one order: functions stopped (off, with a changed one too), else 9h's
+ * changed count, else accounts stopped on their own; undefined when nothing is off, for the plain count.
+ */
+export function seatOf({ stopped, changed, total, accounts, drift }: { stopped: number; changed: number; total: number; accounts: number; drift: boolean }) {
   if (stopped > 0) return `${stopped + changed} of ${total} ${changed > 0 ? "off" : "stopped"}`;
-  return accounts === 1 ? "Not for 1 account" : `Not for ${accounts} accounts`;
+  if (drift) return changedOf(changed, total);
+  if (accounts > 0) return accounts === 1 ? "Not for 1 account" : `Not for ${accounts} accounts`;
+  return undefined;
 }

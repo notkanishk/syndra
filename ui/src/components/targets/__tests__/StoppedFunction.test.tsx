@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -38,6 +38,8 @@ const state = {
   after: undefined as TargetHealthWire | undefined,
   answer: undefined as RetryReply | Error | undefined,
   sent: [] as unknown[],
+  /** Resolved to let the send answer; a test that holds it sees the send in flight. */
+  hold: Promise.resolve() as Promise<void>,
   /** The page's reads, told when the health changes, as a refetch tells them. */
   listeners: new Set<() => void>(),
 };
@@ -66,19 +68,20 @@ vi.mock("@/lib/queries/useTargets", async () => {
       return { data: data.reply, isLoading: false, error: null };
     },
     useTargetHealthAgain: () => ({ pending: false, error: null, errorAt: undefined, press: vi.fn() }),
-    // As the real hook: the answer, then the health read it awaits, then the press resolves.
+    // As the real hook: the answer, then the health read it awaits (in the query cache first, the page's
+    // render after), then the press resolves.
     useRetryFunction: () => {
       const [isPending, setPending] = useState(false);
+      const client = useQueryClient();
       return {
         isPending,
         mutateAsync: async (input: unknown) => {
           state.sent.push(input);
           setPending(true);
-          await Promise.resolve();
-          if (state.after) {
-            state.health = state.after;
-            state.listeners.forEach((l) => l());
-          }
+          await state.hold;
+          if (state.after) state.health = state.after;
+          client.setQueryData(["targets", "truenas", "health"], actual.healthReplyOf({ read: readNow(), ...state.health }));
+          state.listeners.forEach((l) => l());
           setPending(false);
           if (state.answer instanceof Error) throw state.answer;
           return state.answer;
@@ -134,18 +137,30 @@ beforeEach(() => {
   state.after = undefined;
   state.answer = undefined;
   state.sent = [];
+  state.hold = Promise.resolve();
 });
 
+/** A later poll: the page's health changes with no press. */
+function poll(next: TargetHealthWire) {
+  act(() => {
+    state.health = next;
+    state.listeners.forEach((l) => l());
+  });
+}
+const send = async () => {
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Send one change" })));
+};
+
 describe("a stopped function's notice", () => {
-  it("says the function's own record with its step, and lists each record A to Z with its own Try again", () => {
+  it("says the function's own record with its step, and lists it first, then each account's, each with its own Try again", () => {
     renderTarget();
     expect(screen.getByText("TrueNAS accepted a change twice and didn't make it.")).toBeTruthy();
     expect(screen.getByText("Syndra has stopped using that function, so it can't repeat this. Changes that need it wait unsent.")).toBeTruthy();
     expect(screen.getByText("Check Rhea Ripley's account in TrueNAS, then press its Try again.")).toBeTruthy();
     const records = [...document.querySelectorAll("[data-stopped-record]")];
-    expect(records.map((r) => r.querySelector("[data-stopped-who]")?.textContent)).toEqual(["Bianca Belair", "Rhea Ripley"]);
-    expect(within(records[0] as HTMLElement).getByText(narrowRec.detail)).toBeTruthy();
-    expect(within(records[1] as HTMLElement).getByText(ownRec.detail)).toBeTruthy();
+    expect(records.map((r) => r.querySelector("[data-stopped-who]")?.textContent)).toEqual(["Rhea Ripley", "Bianca Belair"]);
+    expect(within(records[0] as HTMLElement).getByText(ownRec.detail)).toBeTruthy();
+    expect(within(records[1] as HTMLElement).getByText(narrowRec.detail)).toBeTruthy();
     expect(records.map((r) => within(r as HTMLElement).getAllByRole("button", { name: "Try again" }).length)).toEqual([1, 1]);
     expect(document.body.textContent).not.toContain(RHEA);
     // Not 9h's notice: a stopped function is not a changed one.
@@ -170,7 +185,7 @@ describe("a stopped function's notice", () => {
     state.health = withRecords([ownRec], { waiting_removals: 3 });
     renderTarget();
     const title = screen.getByText("3 people whose access was revoked still have it on Ringside NAS.");
-    expect(title.closest('[role="status"]')?.className).toMatch(/danger/);
+    expect(title.closest("[data-notice]")?.className).toMatch(/danger/);
     expect(screen.getByText(/their revocations wait unsent\. They are listed under Unfinished revocations\.$/)).toBeTruthy();
     expect(screen.getAllByText(/whose access was revoked/)).toHaveLength(1);
   });
@@ -224,7 +239,7 @@ describe("Try again", () => {
     expect(state.sent).toEqual([{ fn: "user.update", subject: RHEA, seenAt: ownRec.seen_at }]);
   });
 
-  it("puts Works again in the seat when no record stands, and moves focus to it", async () => {
+  it("puts Works again in the seat with no box when no record stands, and moves focus to it", async () => {
     state.health = withRecords([ownRec]);
     state.after = withRecords(undefined);
     state.answer = { ending: "took", narrowed: false, subject: RHEA };
@@ -235,6 +250,9 @@ describe("Try again", () => {
     expect(screen.getByText("Works again")).toBeTruthy();
     expect(tryAgain()).toHaveLength(0);
     await waitFor(() => expect(outcome.closest("[tabindex='-1']")).toBe(document.activeElement));
+    const answer = outcome.closest('[role="status"]') as HTMLElement;
+    expect(answer.closest("[data-answer]")).not.toBeNull();
+    expect(answer.className).not.toMatch(/\bborder\b|rounded|bg-surface/);
   });
 
   it("says a took above the records still standing", async () => {
@@ -242,7 +260,7 @@ describe("Try again", () => {
     state.answer = { ending: "took", narrowed: false, subject: RHEA };
     renderTarget();
     fireEvent.click(within(screen.getByText("Rhea Ripley").closest("[data-stopped-record]") as HTMLElement).getByRole("button", { name: "Try again" }));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Send one change" })));
+    await send();
     await waitFor(() => expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("Works again. TrueNAS made the change this time. Syndra uses that function again and is sending what waited. Nothing for you to do."));
   });
 
@@ -268,14 +286,123 @@ describe("Try again", () => {
     await waitFor(() => expect(said("Rhea Ripley").textContent).toBe("Nothing was sent. Another send was running, so nothing was tested. Press Try again in a moment."));
   });
 
-  it("says a refusal in the backend's own sentence", async () => {
+  it("words RETRY_REFUSED by the code and the read after it, never by the backend's prose, and never sends the reader to Read again", async () => {
+    const refused = () => new ApiError(409, { error: "RETRY_REFUSED", message: "Press anything at all." }, "POST");
+    // The pressed record still stands, rewritten: said above the records, which show it as it is now.
+    state.health = withRecords([ownRec, narrowRec]);
+    state.after = withRecords([{ ...ownRec, seen_at: "2026-12-28T09:00:00Z" }, narrowRec]);
+    state.answer = refused();
+    const { unmount } = renderTarget();
+    fireEvent.click(tryAgain()[0]);
+    await send();
+    await waitFor(() => expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("Nothing was sent. What Syndra stopped changed since this page was read; it's shown below as it is now."));
+    expect(said("Rhea Ripley").textContent).toBe("");
+    unmount();
+    // The add-on has nothing stopped for that account, others stand.
+    state.health = withRecords([ownRec, narrowRec]);
+    state.after = withRecords([narrowRec]);
+    const second = renderTarget();
+    fireEvent.click(tryAgain()[0]);
+    await send();
+    await waitFor(() => expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("Nothing was sent. The add-on has nothing stopped for this account. Nothing for you to do."));
+    second.unmount();
+    // Nothing stands at all: the seat, neutral, never grave.
     state.health = withRecords([ownRec]);
-    const sentence = "Nothing was sent. What Syndra stopped has changed since this page was read, so there was nothing to try. Press Read again.";
-    state.answer = new ApiError(409, { error: "RETRY_REFUSED", message: sentence }, "POST");
+    state.after = withRecords(undefined);
     renderTarget();
     fireEvent.click(tryAgain()[0]);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Send one change" })));
-    await waitFor(() => expect(said("Rhea Ripley").textContent).toBe(sentence));
+    await send();
+    const answer = await waitFor(() => document.querySelector("[data-answer]") as HTMLElement);
+    expect(answer.textContent).toBe("Nothing is stopped nowNothing for you to do.");
+    expect(answer.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Read again|Press anything/);
+  });
+
+  it("says any other failure as every write does, by its code: the add-on's raw error never, a fault not confirmed with its reference", async () => {
+    state.health = withRecords([ownRec]);
+    state.answer = new ApiError(409, { error: "OPERATION_UNAVAILABLE", message: 'addon truenas: operation "function.retry" is unavailable: gone' }, "POST");
+    const { unmount } = renderTarget();
+    fireEvent.click(tryAgain()[0]);
+    await send();
+    await waitFor(() => expect(said("Rhea Ripley").textContent).toBe("Nothing was sent. This system does not offer that. Reload the page to see what it offers now."));
+    unmount();
+    state.answer = new ApiError(500, { error: "RETRY_FAILED", message: "Syndra's server had a problem.", details: { request_id: "req-cena-01" } }, "POST");
+    renderTarget();
+    fireEvent.click(tryAgain()[0]);
+    await send();
+    await waitFor(() => expect(said("Rhea Ripley").textContent).toMatch(/^Not confirmed\. Syndra's server had a problem\. .+req-cena-01/));
+  });
+
+  it("keeps an answer with the record it was pressed on: a later read that replaces that record drops it", async () => {
+    state.health = withRecords([ownRec]);
+    state.answer = { ending: "same", narrowed: false, subject: RHEA };
+    renderTarget();
+    fireEvent.click(tryAgain()[0]);
+    await send();
+    await waitFor(() => expect(said("Rhea Ripley").textContent).toMatch(/^Still the same\./));
+    poll(withRecords([{ ...ownRec, seen_at: "2026-12-28T10:00:00Z" }]));
+    expect(said("Rhea Ripley").textContent).toBe("");
+    expect(document.querySelector("[data-stopped-gone]")?.textContent).toBe("");
+  });
+
+  it("sends once however often Send is pressed, keeps focus on it while it runs, and leaves the other records' Try again on", async () => {
+    state.health = withRecords([ownRec, narrowRec]);
+    state.answer = { ending: "same", narrowed: false, subject: RHEA };
+    let release!: () => void;
+    state.hold = new Promise((r) => (release = r));
+    renderTarget();
+    fireEvent.click(tryAgain()[0]);
+    const sendButton = screen.getByRole("button", { name: "Send one change" });
+    sendButton.focus();
+    fireEvent.click(sendButton);
+    fireEvent.click(sendButton);
+    expect(state.sent).toHaveLength(1);
+    expect(document.activeElement).toBe(sendButton);
+    expect(sendButton.getAttribute("aria-disabled")).toBe("true");
+    expect(sendButton.hasAttribute("disabled")).toBe(false);
+    const [own, other] = tryAgain();
+    expect(own.getAttribute("aria-disabled")).toBe("true");
+    expect(other.getAttribute("aria-disabled")).toBeNull();
+    await act(async () => release());
+    await waitFor(() => expect(document.activeElement).toBe(tryAgain()[0]));
+  });
+
+  it("keeps the records and their answers out of the notice's live region, each answer line polite on its own", () => {
+    renderTarget();
+    const status = screen.getByText("TrueNAS accepted a change twice and didn't make it.").closest('[role="status"]')!;
+    expect(status.querySelector("[data-stopped-record]")).toBeNull();
+    expect(status.closest("[data-notice]")!.querySelector("[data-stopped-record]")).not.toBeNull();
+    for (const el of document.querySelectorAll("[data-stopped-said], [data-stopped-gone]")) expect(el.getAttribute("aria-live")).toBe("polite");
+  });
+
+  it("names its question only while open, describes each Try again by its account, and brings the question into view", async () => {
+    const into = vi.fn();
+    Element.prototype.scrollIntoView = into;
+    renderTarget();
+    const [own] = tryAgain();
+    expect(own.hasAttribute("aria-controls")).toBe(false);
+    expect(document.getElementById(own.getAttribute("aria-describedby")!.split(" ")[0])?.textContent).toBe("Rhea Ripley");
+    fireEvent.click(own);
+    const fold = document.getElementById(own.getAttribute("aria-controls")!);
+    expect(fold?.textContent).toMatch(/^Send one change to see if it works now\?/);
+    await waitFor(() => expect(into).toHaveBeenCalledWith(expect.objectContaining({ block: "nearest" })));
+  });
+
+  it("gives focus to the first Try again left when a read removes the record whose question has it", async () => {
+    state.health = withRecords([ownRec, narrowRec]);
+    renderTarget();
+    fireEvent.click(tryAgain()[1]);
+    screen.getByRole("button", { name: "Send one change" }).focus();
+    poll(withRecords([{ ...narrowRec, subject: RHEA }]));
+    await waitFor(() => expect(document.activeElement).toBe(tryAgain()[0]));
+    expect(screen.queryByRole("button", { name: "Send one change" })).toBeNull();
+  });
+
+  it("leads one account's stop with the people too, in danger", () => {
+    state.health = withRecords([narrowRec], { waiting_removals: 1 });
+    renderTarget();
+    const title = screen.getByText("1 person whose access was revoked still has it on Ringside NAS.");
+    expect(title.closest("[data-notice]")?.className).toMatch(/danger/);
   });
 });
 
@@ -287,8 +414,9 @@ describe("the functions row and its list (Advanced)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show the list" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Stopped")).toBeTruthy();
-    expect(within(dialog).getByText(/^Rhea Ripley's account, /)).toBeTruthy();
-    expect(within(dialog).getByText(/^Not for Bianca Belair, since /)).toBeTruthy();
+    const own = within(dialog).getByText("Rhea Ripley", { selector: "strong" }).parentElement!;
+    expect(own.textContent).toMatch(/^Rhea Ripley's account, \d\d:\d\d on \d+ [A-Z][a-z]+$/);
+    expect(within(dialog).getByText(/^Not for Bianca Belair, since \d\d:\d\d on \d+ [A-Z][a-z]+$/)).toBeTruthy();
     expect(within(dialog).getByText(/^Stopped because of it: /)).toBeTruthy();
     expect(within(dialog).queryByRole("button", { name: "Try again" })).toBeNull();
   });
@@ -306,5 +434,14 @@ describe("the functions row and its list (Advanced)", () => {
     renderTarget("advanced");
     const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
     expect(within(row).getByText("2 of 3 off")).toBeTruthy();
+  });
+
+  it("seats a changed function beside an account-only stop as 9h's count, not the accounts", () => {
+    state.health = withRecords([narrowRec]);
+    state.health.version_check!.state = "changed";
+    state.health.version_check!.functions!.push({ name: "audit.query", effect: "read", verdict: "missing" });
+    renderTarget("advanced");
+    const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
+    expect(within(row).getByText("1 of 3 changed")).toBeTruthy();
   });
 });

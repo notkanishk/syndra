@@ -886,8 +886,6 @@ function ReachNotice({
 
 type HealthAgain = ReturnType<typeof useTargetHealthAgain>;
 
-/** The page's reader: an operator. */
-
 /**
  * "Try again" on the health page: a live read (`?fresh=true`). It says what it is doing: Reading
  * while it asks; a wait Syndra put on it (429) with its count; and a failure of Syndra's own

@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { copyLine, cooldownLine, READ_AGAIN, READING, OPERATOR, whyLine } from "@/components/results/copy";
@@ -7,20 +8,21 @@ import * as copy from "@/components/targets/versionCopy";
 import { ActionOutcome } from "@/components/ui/ActionOutcome";
 import { Mono, StatusDot } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { CopyableValue } from "@/components/ui/CopyableValue";
 import { CardRow, STATUS_COL } from "@/components/ui/Card";
 import { Modal, ModalFooter, ModalHeader, mountedWhileOpen } from "@/components/ui/Modal";
 import { Notice } from "@/components/ui/Notice";
 import { StatusSeat } from "@/components/ui/StatusSeat";
-import { ApiError } from "@/lib/api-client";
-import { formatAt, formatRelative, formatWhen, versionLabel } from "@/lib/format";
-import { Unfold } from "@/lib/motion";
+import { ApiError, LostReply } from "@/lib/api-client";
+import { formatClockOn, formatRelative, versionLabel } from "@/lib/format";
 import { personOr } from "@/lib/names";
 import { failureMessage, nextStepOf, outcomeFromError, sentence, type ActionOutcome as Outcome } from "@/lib/outcome";
+import { SETTLE_MS, stillMotion, TINT_MS, Unfold } from "@/lib/motion";
 import { cooldownOf, useCountdown } from "@/lib/queries/fresh";
 import { useAutoRetry } from "@/lib/queries/useIndicators";
 import { useNameResolver } from "@/lib/queries/useNameResolver";
 import { dataOf, notRead, whyOf, type Answered } from "@/lib/queries/read";
-import { useRetryFunction, type ObservedRecord, type TargetHealth, type TargetHealthReply, type VersionCheck, type VersionFunction } from "@/lib/queries/useTargets";
+import { targetHealthKey, useRetryFunction, type ObservedRecord, type TargetHealth, type TargetHealthReply, type VersionCheck, type VersionFunction } from "@/lib/queries/useTargets";
 import { sortByName } from "@/lib/sort";
 
 /**
@@ -50,7 +52,6 @@ function productOf(said: TargetHealth | undefined, name: string) {
 }
 
 type HealthAgain = { press: () => Promise<TargetHealthReply>; pending: boolean; error: unknown; errorAt?: number };
-
 
 /** What a fresh read found: judged on the read's own reply, never on the page's copy, which lands later. */
 const foundIn = (reply: TargetHealthReply) =>
@@ -83,12 +84,6 @@ export function VersionNotice({ name, health, again }: { name: string; health: T
   // never replays it.
   const [found, setFound] = useState<"held" | "cleared" | "not_read" | null>(null);
   const cleared = found === "cleared" && !held;
-
-  const outcomeRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    // The button it was pressed on folds away with the notice: focus goes to what replaced it.
-    if (cleared) outcomeRef.current?.focus();
-  }, [cleared]);
 
   const cooldown = cooldownOf(again.error, again.errorAt);
   const left = useCountdown(cooldown?.retry_after, cooldown?.since);
@@ -142,12 +137,23 @@ export function VersionNotice({ name, health, again }: { name: string; health: T
           </span>
         </div>
       </Notice>
-      {cleared && (
-        <div ref={outcomeRef} tabIndex={-1} className="px-(--card-x)">
-          <ActionOutcome placement="block" word={outcome.word} outcome={{ kind: "applied", message: outcome.message, next: outcome.next }} />
-        </div>
-      )}
+      {cleared && <Answer word={outcome.word} outcome={{ kind: "applied", message: outcome.message, next: outcome.next }} />}
     </>
+  );
+}
+
+/**
+ * What a press of yours found once the notice it was pressed in has gone (9h's Read again, 9j's Try again):
+ * one form for both, as the boards draw it, with no box: the dot and its light, the words at the card's
+ * inset. It takes focus as it lands, since the button that was pressed went with the notice.
+ */
+function Answer({ word, outcome }: { word: string; outcome: Outcome }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <div ref={ref} tabIndex={-1} data-answer className="px-(--card-x)">
+      <ActionOutcome placement="block" bare word={word} outcome={outcome} />
+    </div>
   );
 }
 
@@ -194,6 +200,7 @@ export function FunctionsRow({ name, health, labelOf }: {
   const off = functions.filter((f) => (drift && changed.includes(f)) || f.observed);
   // An add-on whose report lists no function: no count and no list to open, so no claim over nothing.
   const none = functions.length === 0;
+  const seat = copy.seatOf({ stopped: stopped.length, changed: drift ? changed.length : 0, total: functions.length, accounts, drift });
   return (
     <CardRow
       top
@@ -214,13 +221,9 @@ export function FunctionsRow({ name, health, labelOf }: {
         <span className={`${STATUS_COL} text-small text-muted`}>{copy.NOT_CHECKED_YET}</span>
       ) : none ? (
         <span className={STATUS_COL} />
-      ) : stopped.length > 0 || accounts > 0 ? (
+      ) : seat ? (
         <span className={STATUS_COL}>
-          <StatusSeat tone="warn" word={copy.seatOf({ stopped: stopped.length, changed: drift ? changed.length : 0, total: functions.length, accounts })} />
-        </span>
-      ) : drift ? (
-        <span className={STATUS_COL}>
-          <StatusSeat tone="warn" word={copy.changedOf(changed.length, functions.length)} />
+          <StatusSeat tone="warn" word={seat} />
         </span>
       ) : (
         <span className={`${STATUS_COL} text-body`}>{functions.length}</span>
@@ -259,7 +262,7 @@ const FunctionsDialog = mountedWhileOpen(function FunctionsDialog({
   const waiting = health.waiting_by_function ?? {};
   const takenAt = health.addon.state === "now" || health.addon.state === "kept" ? health.addon.takenAt : undefined;
   const readLine = takenAt ? `${copyLine(name, formatRelative(takenAt))}.` : "";
-  const note = [check?.checked_at ? copy.checkedAt(formatAt(check.checked_at)) : "", readLine].filter(Boolean).join(" ");
+  const note = [check?.checked_at ? copy.checkedAt(formatClockOn(check.checked_at)) : "", readLine].filter(Boolean).join(" ");
   return (
     <Modal open onClose={onClose} size="md">
       <ModalHeader
@@ -293,11 +296,7 @@ function FunctionItem({ f, product, labelOf, waiting, nameOf }: {
   const stopped = f.observed?.some((r) => !r.narrowed) ?? false;
   const off = stopped || f.verdict === "changed" || f.verdict === "missing";
   const holds = (f.holds ?? []).map(labelOf);
-  const records = sortByName(
-    (f.observed ?? []).map((r) => ({ ...r, name: nameOf(r.subject) })),
-    (r) => personOr(r.name),
-    (r) => r.subject,
-  );
+  const records = ownFirst((f.observed ?? []).map((r) => ({ ...r, name: nameOf(r.subject) })));
   return (
     <li className="row-divider grid grid-cols-[minmax(0,1fr)_44px_96px] items-baseline gap-x-3 py-2.5 first:border-t-0 tablet:grid-cols-[minmax(0,1fr)_64px_150px]">
       <Mono className="min-w-0 text-small [overflow-wrap:anywhere]">{f.name}</Mono>
@@ -310,7 +309,7 @@ function FunctionItem({ f, product, labelOf, waiting, nameOf }: {
         <span className="col-span-3 flex flex-col gap-1 pt-1 text-small text-muted">
           {records.map((r) => (
             <span key={r.subject} className="flex flex-col gap-0.5 [&:not(:first-child)]:mt-1.5">
-              <span className={r.narrowed ? "text-warn-text" : "text-ink"}>{copy.recordLine({ name: r.name, narrowed: r.narrowed, when: formatWhen(r.seen_at) })}</span>
+              <RecordLine r={r} />
               <Mono className="[overflow-wrap:anywhere]">{r.detail}</Mono>
             </span>
           ))}
@@ -323,6 +322,28 @@ function FunctionItem({ f, product, labelOf, waiting, nameOf }: {
   );
 }
 
+/** One record's line in the list: an account's own in warn; the function's own in ink, the name alone in bold. */
+function RecordLine({ r }: { r: { name?: string; narrowed: boolean; seen_at: string } }) {
+  const line = copy.recordLine({ name: r.name, narrowed: r.narrowed, when: formatClockOn(r.seen_at) });
+  if (r.narrowed) return <span className="text-warn-text">{line}</span>;
+  const who = personOr(r.name, true);
+  return (
+    <span className="text-ink">
+      <strong className="font-semibold">{who}</strong>
+      {line.slice(who.length)}
+    </span>
+  );
+}
+
+/**
+ * Records in one order wherever they are listed: the function's own first (its seat never moves when it is
+ * rewritten for another account), then each account's A to Z by name.
+ */
+function ownFirst<R extends { name?: string; narrowed: boolean; subject: string }>(records: R[]): R[] {
+  const sorted = sortByName(records, (r) => personOr(r.name), (r) => r.subject);
+  return [...sorted.filter((r) => !r.narrowed), ...sorted.filter((r) => r.narrowed)];
+}
+
 /** A subject's display name, or undefined: the words say a person Syndra can't name, never the id. */
 function useSubjectName() {
   const resolver = useNameResolver();
@@ -333,22 +354,30 @@ type Stopped = ObservedRecord & { fn: string; name?: string };
 /** One record's seat: a function's own record is one per function, an account's is keyed by its subject. */
 const seatKey = (r: { fn: string; narrowed: boolean; subject: string }) => `${r.fn}\u0000${r.narrowed ? r.subject : ""}`;
 
-/** What the last press of yours found, and the record it was pressed on: set by the press, never by a clock. */
-type Found = { fn: string; subject: string; own: boolean; said: ReactNode; seat: { word: string; outcome: Outcome } };
+/**
+ * What the last press of yours found: set by the press, never by a clock. `seenAt` is the pressed record's
+ * time as the read after the press showed it, so the answer stays with that record and never attaches to a
+ * newer one a later read brings; with none, the answer stands above the records.
+ */
+type Found = { key: string; seenAt?: string; words: copy.RetryWords; kind: Outcome["kind"]; requestId?: string };
 
-/** A refusal or a failure, in the backend's words, ending on its step. */
-function refusedLine(error: unknown): Found["seat"] & { line: string } {
-  const message = sentence(failureMessage(error));
-  // 409 RETRY_REFUSED and 422 say what happened as the backend wrote it. The add-on's own refusal names no
-  // step, so the step for "what was pressed changed since this page was read" follows it.
-  const refused = error instanceof ApiError && (error.status === 409 || error.status === 422);
-  const next = refused ? (/\bPress\b/.test(message) ? "" : "Press Read again.") : nextStepOf(outcomeFromError(error));
+/** A refusal or a failure, as a word, a sentence and a step, by `error.code` and never by its prose. */
+function refusedWords(error: unknown, shown: "changed" | "none" | "gone"): Pick<Found, "words" | "kind" | "requestId"> {
+  if (error instanceof ApiError && error.code === "RETRY_REFUSED") return { words: copy.retryRefused(shown), kind: "no_change" };
+  // Everything else as every write says it (OPERATION_UNAVAILABLE included, worded in lib/outcome). A server
+  // fault or a lost reply may have sent the one change, so it is not "Nothing was sent".
+  const o = outcomeFromError(error);
+  const unsure = error instanceof LostReply || (error instanceof ApiError && error.status >= 500);
   return {
-    line: [message, next].filter(Boolean).join(" "),
-    word: "Nothing was sent",
-    outcome: { kind: "refused", message, next: next || undefined },
+    words: { word: unsure ? "Not confirmed" : "Nothing was sent", text: sentence(o.message), step: nextStepOf(o) },
+    kind: o.kind,
+    requestId: o.requestId,
   };
 }
+
+/** A check's records, named and in the list's one order. */
+const recordsOf = (check: VersionCheck | undefined, nameOf: (subject: string) => string | undefined): Stopped[] =>
+  ownFirst(checkOf(check).records.map((r) => ({ ...r, name: nameOf(r.subject) })));
 
 /**
  * A function the add-on stopped after it misbehaved in use (addon-contract slice 9j, option A; design-version-check
@@ -369,17 +398,14 @@ export function StoppedNotice(props: { target: string; name: string; health: Tar
 function StoppedNoticeBody({ target, name, health }: { target: string; name: string; health: TargetHealthReply | undefined }) {
   const nameOf = useSubjectName();
   const retry = useRetryFunction(target);
+  const client = useQueryClient();
   // The last check the add-on answered, kept while a read does not answer (as VersionNotice keeps it).
   const answered = health && !notRead(health.addon) ? dataOf(health.addon) : undefined;
   const [last, setLast] = useState<TargetHealth | undefined>(answered);
   if (answered && answered !== last) setLast(answered);
   const said = answered ?? last;
-  const { records: raw, drift } = checkOf(said?.version_check);
-  const records: Stopped[] = sortByName(
-    raw.map((r) => ({ ...r, name: nameOf(r.subject) })),
-    (r) => personOr(r.name),
-    (r) => r.subject,
-  );
+  const { drift } = checkOf(said?.version_check);
+  const records = recordsOf(said?.version_check, nameOf);
   const { product } = productOf(said, name);
   // With a changed function too, 9h's notice leads with the people; the people are said once.
   const words = records.length
@@ -387,31 +413,55 @@ function StoppedNoticeBody({ target, name, health }: { target: string; name: str
     : undefined;
 
   const [asking, setAsking] = useState<string | null>(null);
+  // The record being sent, set by the press and cleared with its answer: one send at a time, and the pressed
+  // controls stay focusable (keepFocus) while it runs, so focus is never dropped to <body>.
+  const [sending, setSending] = useState<string | null>(null);
   const [found, setFound] = useState<Found | null>(null);
-  // Where the answer lands: beside the record it was pressed on, as that record stands now (rewritten for
-  // another account, or narrowed to its own); above the records when it is gone and others stand.
-  const pressed = found
-    ? ((found.own ? records.find((r) => r.fn === found.fn && !r.narrowed) : undefined) ??
-      records.find((r) => r.fn === found.fn && r.subject === found.subject))
-    : undefined;
+  const pressed = found?.seenAt ? records.find((r) => seatKey(r) === found.key && r.seen_at === found.seenAt) : undefined;
+  const above = found && !found.seenAt && records.length > 0 ? found : null;
   const done = found && !records.length ? found : null;
 
+  // A read that removes the record whose question is open closes it; focus, lost with it, goes to the first
+  // Try again left.
+  const [lost, setLost] = useState(false);
+  if (asking && !records.some((r) => seatKey(r) === asking)) {
+    setAsking(null);
+    setLost(true);
+  }
+
   const box = useRef<HTMLDivElement>(null);
-  const outcomeRef = useRef<HTMLDivElement>(null);
   const tryButton = (key: string) => [...(box.current?.querySelectorAll<HTMLButtonElement>("[data-try]") ?? [])].find((el) => el.dataset.try === key);
+  const firstTry = () => box.current?.querySelector<HTMLButtonElement>("[data-try]");
   useEffect(() => {
     // The question folds away under the focus: focus goes to the Try again it was asked from, as that record
-    // stands now, or to the outcome that replaced the notice.
-    if (!found) return;
-    if (done) outcomeRef.current?.focus();
-    else (tryButton(pressed ? seatKey(pressed) : "") ?? box.current?.querySelector<HTMLButtonElement>("[data-try]"))?.focus();
+    // stands now, else to the first one left. The seat's answer takes focus itself (`Answer`).
+    if (!found || done) return;
+    (tryButton(found.key) ?? firstTry())?.focus();
     // Once per answer: `found` is new for each press.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [found]);
+  useEffect(() => {
+    if (!lost) return;
+    setLost(false);
+    if (!document.activeElement || document.activeElement === document.body) firstTry()?.focus();
+  }, [lost]);
 
   const send = (r: Stopped) => {
+    const key = seatKey(r);
+    setSending(key);
     setFound(null);
-    const base = { fn: r.fn, subject: r.subject, own: !r.narrowed };
+    // Where the answer lands is read from the read the press waited on (the hook refetches before it resolves),
+    // never from this render's records, which that read has not reached yet.
+    const after = () => {
+      const read = client.getQueryData<TargetHealthReply>(targetHealthKey(target));
+      return read && !notRead(read.addon) ? recordsOf(dataOf(read.addon)?.version_check, nameOf) : records;
+    };
+    const land = (rest: Omit<Found, "key" | "seenAt">, beside: boolean) => {
+      const now = after().find((x) => seatKey(x) === key);
+      setSending(null);
+      setAsking(null);
+      setFound({ ...rest, key, seenAt: beside ? now?.seen_at : undefined });
+    };
     retry.mutateAsync({ fn: r.fn, subject: r.subject, seenAt: r.seen_at }).then(
       (reply) => {
         const w = copy.tryAgainSaid({
@@ -423,21 +473,13 @@ function StoppedNoticeBody({ target, name, health }: { target: string; name: str
           why: reply.why ? whyOf(reply.why) : undefined,
           versionChanged: reply.version_changed,
         });
-        setAsking(null);
-        setFound({
-          ...base,
-          said: (
-            <>
-              <strong className="font-semibold text-ink">{w.word}.</strong> {w.text} {w.step}
-            </>
-          ),
-          seat: { word: w.word, outcome: { kind: reply.ending === "took" ? "applied" : "no_change", message: w.text, next: w.step } },
-        });
+        land({ words: w, kind: reply.ending === "took" ? "applied" : "no_change" }, true);
       },
       (error) => {
-        const { line, ...seat } = refusedLine(error);
-        setAsking(null);
-        setFound({ ...base, said: line, seat });
+        const now = after();
+        const shown = !now.length ? "none" : now.some((x) => seatKey(x) === key) ? "changed" : "gone";
+        // A refusal is said above the records ("shown below as it is now"); a fault beside the one pressed.
+        land(refusedWords(error, shown), !(error instanceof ApiError && error.code === "RETRY_REFUSED"));
       },
     );
   };
@@ -451,18 +493,17 @@ function StoppedNoticeBody({ target, name, health }: { target: string; name: str
         next={words?.next ?? ""}
         after={
           <div ref={box} className="mt-1.5 flex flex-col">
-            {found && !pressed && records.length > 0 && (
-              <p data-stopped-gone className="measure mb-3 text-small text-muted [text-wrap:pretty]">
-                {found.said}
-              </p>
-            )}
+            {/* Said politely by itself: the Notice's live region holds its words only. */}
+            <div data-stopped-gone aria-live="polite" className={`measure text-small text-muted [text-wrap:pretty] ${above ? "mb-3" : ""}`}>
+              {above && <Said f={above} />}
+            </div>
             {records.map((r) => (
               <StoppedRecordRow
                 key={seatKey(r)}
                 r={r}
-                said={pressed === r ? found!.said : ""}
+                said={pressed === r ? <Said f={found!} /> : null}
                 asking={asking === seatKey(r)}
-                sending={retry.isPending}
+                sending={sending}
                 onTry={() => setAsking((a) => (a === seatKey(r) ? null : seatKey(r)))}
                 onNotNow={() => {
                   setAsking(null);
@@ -477,10 +518,22 @@ function StoppedNoticeBody({ target, name, health }: { target: string; name: str
         {words?.body}
       </Notice>
       {done && (
-        <div ref={outcomeRef} tabIndex={-1} className="px-(--card-x)">
-          <ActionOutcome placement="block" word={done.seat.word} outcome={done.seat.outcome} />
-        </div>
+        <Answer
+          word={done.words.word}
+          outcome={{ kind: done.kind, message: done.words.text || done.words.step, next: done.words.step || undefined, requestId: done.requestId }}
+        />
       )}
+    </>
+  );
+}
+
+/** An answer on its line: the word, the sentence, the step; and a fault's reference, to quote. */
+function Said({ f }: { f: Found }) {
+  const { word, text, step } = f.words;
+  return (
+    <>
+      <strong className="font-semibold text-ink">{word}.</strong> {[text, step].filter(Boolean).join(" ")}
+      {f.requestId && <CopyableValue value={f.requestId} label="Reference" className="mt-1" />}
     </>
   );
 }
@@ -490,45 +543,65 @@ function StoppedRecordRow({ r, said, asking, sending, onTry, onNotNow, onSend }:
   r: Stopped;
   said: ReactNode;
   asking: boolean;
-  sending: boolean;
+  /** The record being sent, if any. */
+  sending: string | null;
   onTry: () => void;
   onNotNow: () => void;
   onSend: () => void;
 }) {
   const fold = useId();
+  const who = useId();
+  const mine = sending === seatKey(r);
+  const question = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!asking) return;
+    // On a phone the question can open under the tab bar: brought into view once it has opened. The page's
+    // scroller ends where the tab bar begins, so "nearest" clears it, and moves nothing when it is in view.
+    const t = setTimeout(() => question.current?.scrollIntoView?.({ block: "nearest", behavior: stillMotion() ? "auto" : "smooth" }), TINT_MS + SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [asking]);
   return (
-    <div data-stopped-record className="row-divider py-3.5 first:border-t-0 first:pt-0 last:pb-0">
+    <div data-stopped-record className="row-divider py-3.5 first-of-type:border-t-0 first-of-type:pt-0 last:pb-0">
       <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-        <span data-stopped-who className="font-semibold text-ink">
+        <span id={who} data-stopped-who className="font-semibold text-ink">
           {personOr(r.name, true)}
         </span>
         <Mono className="text-small text-muted [overflow-wrap:anywhere]">{r.detail}</Mono>
       </p>
-      {/* A block of its own: a button is never inside a sentence (D-1 §4). The answer beside it is said by the
-          Notice's own live region. */}
+      {/* A block of its own: a button is never inside a sentence (D-1 §4). */}
       <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <Button variant="outline" size="sm" data-try={seatKey(r)} aria-expanded={asking} aria-controls={fold} disabled={sending} onClick={onTry}>
+        <Button
+          variant="outline"
+          size="sm"
+          keepFocus
+          data-try={seatKey(r)}
+          aria-expanded={asking}
+          aria-controls={asking ? fold : undefined}
+          aria-describedby={who}
+          disabled={mine}
+          onClick={onTry}
+        >
           {copy.TRY_AGAIN}
         </Button>
-        <span data-stopped-said className="min-w-0 flex-[1_1_240px] text-small text-muted [text-wrap:pretty]">
+        <div data-stopped-said aria-live="polite" className="min-w-0 flex-[1_1_240px] text-small text-muted [text-wrap:pretty]">
           {said}
-        </span>
+        </div>
       </div>
       {/* The question opens on its own line under the control, which keeps its seat. */}
       <Unfold open={asking}>
-        <div id={fold} className="pt-3">
+        <div ref={question} id={fold} className="pt-3">
           <p className="measure text-body text-ink [text-wrap:pretty]">{copy.askOf(r.narrowed, r.name)}</p>
           <div className="mt-2.5 flex flex-wrap gap-2">
-            <Button variant="ghost" size="sm" disabled={sending} onClick={onNotNow}>
+            <Button variant="ghost" size="sm" keepFocus disabled={mine} onClick={onNotNow}>
               {copy.NOT_NOW}
             </Button>
-            <Button variant="accent" size="sm" keepFocus isPending={sending} onClick={onSend}>
+            <Button variant="accent" size="sm" keepFocus isPending={mine} disabled={sending !== null} onClick={onSend}>
               {/* One width for both words, so the pressed button never moves or resizes. */}
               <span className="grid">
                 <span aria-hidden className="invisible [grid-area:1/1]">
                   {copy.SEND_ONE}
                 </span>
-                <span className="[grid-area:1/1]">{sending ? copy.SENDING : copy.SEND_ONE}</span>
+                <span className="[grid-area:1/1]">{mine ? copy.SENDING : copy.SEND_ONE}</span>
               </span>
             </Button>
           </div>

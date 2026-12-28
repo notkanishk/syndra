@@ -1,5 +1,6 @@
 import { formatList } from "@/lib/format";
 import { NOTHING_TO_DO } from "@/lib/outcome";
+import { displayLocale } from "@/lib/locale";
 import { REASON, type Why } from "@/lib/queries/read";
 
 /**
@@ -143,4 +144,14 @@ export function whyLine(why: Why, system: string, who: Reader, product = system)
       if (cause === "not_configured") return `Syndra's configuration names no add-on for ${system}. Check Syndra's add-on configuration.`;
   }
   return `${system}'s add-on didn't take this. Read the add-on's log.`;
+}
+
+/**
+ * What happened, without the step after it: {@link whyLine}'s first sentence, split by the platform's
+ * own sentence rules (`Intl.Segmenter`), so a version ("26.04.0") or a unit ("3 s.") is never a break.
+ */
+export function whySaid(why: Why, system: string, who: Reader, product = system): string {
+  const line = whyLine(why, system, who, product);
+  const [first] = new Intl.Segmenter(displayLocale(), { granularity: "sentence" }).segment(line);
+  return first ? first.segment.trim() : line;
 }

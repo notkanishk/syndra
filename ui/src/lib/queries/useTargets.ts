@@ -227,9 +227,12 @@ export interface LogAnchor {
   violation_at?: string;
 }
 
+/** The health read's one cache key: the page's poll, Read again and Try again's awaited read all land here. */
+export const targetHealthKey = (target: string | undefined) => ["targets", target, "health"];
+
 export function useTargetHealth(target: string | undefined) {
   return useQuery({
-    queryKey: ["targets", target, "health"],
+    queryKey: targetHealthKey(target),
     queryFn: () => readHealth(`/targets/${target}/health`),
     enabled: Boolean(target),
     refetchInterval: 30_000,
@@ -238,7 +241,7 @@ export function useTargetHealth(target: string | undefined) {
 
 /** "Try again" on the health page: the same GET, read live from the add-on (`?fresh=true`). */
 export const useTargetHealthAgain = (target: string) =>
-  useReadAgain<TargetHealthReply>(["targets", target, "health"], `/targets/${target}/health`, readHealth);
+  useReadAgain<TargetHealthReply>(targetHealthKey(target), `/targets/${target}/health`, readHealth);
 
 /**
  * Clearing a tamper finding by adopting the head that produced it.
@@ -433,7 +436,7 @@ export function useRetryFunction(target: string) {
     onSettled: () => {
       invalidateAfter(client, "target", { target });
       // Waited on: the answer is placed by what the read after it shows still standing.
-      return client.refetchQueries({ queryKey: ["targets", target, "health"], type: "active" }, { cancelRefetch: false });
+      return client.refetchQueries({ queryKey: targetHealthKey(target), type: "active" }, { cancelRefetch: false });
     },
   });
 }

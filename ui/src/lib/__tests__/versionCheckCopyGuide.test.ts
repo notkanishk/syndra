@@ -217,6 +217,29 @@ describe("section 19's block for a function stopped after it misbehaved", () => 
     expect(said("unproved", false, { versionChanged: true })).toBe(says9j("After Try again, TrueNAS changed version (`unproved` with `version_changed`; either record)"));
   });
 
+  it("takes the why's first sentence by the platform's sentence rules, not by splitting on a full stop", () => {
+    const w = copy.tryAgainSaid({ ending: "unsent", narrowed: false, ...at, why: { reason: "app_unreachable", detail: "TrueNAS refused it, e.g. the pool is busy. Read the log." } });
+    expect(w.text).toBe("TrueNAS refused it, e.g. the pool is busy, so nothing was tested.");
+  });
+
+  it("words a refusal by what the read after it shows, never with a step to read again", () => {
+    const words = (w: copy.RetryWords) => [`**${w.word}**`, w.text, w.step].filter(Boolean).join(" · ");
+    expect(words(copy.retryRefused("changed"))).toBe(says9j("Try again refused (409 `RETRY_REFUSED`), the pressed record still stands, above the records"));
+    expect(words(copy.retryRefused("none"))).toBe(says9j("Try again refused, nothing is stopped any more (the read after it), in the seat"));
+    expect(words(copy.retryRefused("gone"))).toBe(says9j("Try again refused, the add-on has nothing stopped for that account, above the records left"));
+    for (const shown of ["changed", "none", "gone"] as const) expect(Object.values(copy.retryRefused(shown)).join(" ")).not.toMatch(/Read again|\bPress\b/);
+  });
+
+  it("leads any kind of record with the people while revocations wait", () => {
+    const one = copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: true }], ...at, people: 1 });
+    expect(one.tone).toBe("danger");
+    expect(one.title).toBe("1 person whose access was revoked still has it on Ringside NAS.");
+    const plain = copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: true }], ...at });
+    expect(one.body).toBe(`${plain.title} ${plain.body} Their revocations are listed under Unfinished revocations.`);
+    expect(copy.stoppedLede({ records: [{ name: "Rhea Ripley", narrowed: true }], ...at, people: 1 })).toBe(`${one.title} ${plain.title} ${plain.next}`);
+    expect(copy.stoppedNotice({ records: [{ name: "Rhea Ripley", narrowed: true }], ...at, people: 0 }).tone).toBe("warn");
+  });
+
   it("ends every after-Try-again line on its next step", () => {
     const endings: copy.Ending[] = ["took", "other", "same", "untested", "already", "unsent", "no_row", "unproved"];
     const steps = rows9j.filter(([w]) => w.startsWith("After Try again") || w.startsWith("The same, an account")).map(([, c]) => c.replace(/ \(Owner-pending[^)]*\)$/, "").split(" · ").at(-1)!);
@@ -238,8 +261,9 @@ describe("section 19's block for a function stopped after it misbehaved", () => 
     expect(cellOf9j("The list, a stopped function that holds work (the board's \"Held because of it\", in this section's word)")).toBe(
       copy.stoppedBecause(["{the operations' labels as What it can do says them, A to Z}"]),
     );
-    expect(`${copy.seatOf({ stopped: 2, changed: 0, total: 12, accounts: 0 })} · with a changed function too: ${copy.seatOf({ stopped: 1, changed: 1, total: 12, accounts: 0 })} · accounts only: ${copy.seatOf({ stopped: 0, changed: 0, total: 12, accounts: 5 })} (one: ${copy.seatOf({ stopped: 0, changed: 0, total: 12, accounts: 1 })})`).toBe(
-      fill(cellOf9j("The functions row: seat")).replace("{n}", "5"),
+    const seat = (stopped: number, changed: number, accounts: number) => copy.seatOf({ stopped, changed, total: 12, accounts, drift: changed > 0 });
+    expect(`${seat(2, 0, 0)} · with a changed function too: ${seat(1, 1, 0)} · a changed function beside accounts only: ${seat(0, 2, 3)} · accounts only: ${seat(0, 0, 5)} (one: ${seat(0, 0, 1)})`).toBe(
+      fill(cellOf9j("The functions row: seat, in this order")).replace("{n}", "5"),
     );
   });
 

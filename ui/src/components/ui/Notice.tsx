@@ -104,7 +104,7 @@ export function Notice({
   useEffect(() => setArrived(true), []);
   const box = (
     <div
-      role={blocking ? "alert" : "status"}
+      data-notice
       // A Notice is not answered by light (A-25 moment 2): its buttons keep their built hover only.
       data-no-hand=""
       className={`flex items-start gap-3.5 rounded-panel border px-5 py-4 tablet:py-3.5 ${t.box} ${className}`}
@@ -114,13 +114,17 @@ export function Notice({
         className={`mt-[7px] h-2 w-2 flex-none rounded-pill ${t.dot} ${live ? "breathe" : ""}`}
       />
       <div className="flex min-w-0 flex-col gap-1.5">
-        <span className={`font-display text-title ${t.title}`}>{title}</span>
-        <div className="measure text-body text-ink [text-wrap:pretty]">
-          {children}
+        {/* The live region is the words alone: a list under them (`after`), with its own controls and
+            answers, is never read out whole each time one of its lines changes. */}
+        <div role={blocking ? "alert" : "status"} className="flex flex-col gap-1.5">
+          <span className={`font-display text-title ${t.title}`}>{title}</span>
+          <div className="measure text-body text-ink [text-wrap:pretty]">
+            {children}
+          </div>
+          <p data-notice-next className="measure text-body font-semibold text-ink [text-wrap:pretty]">
+            {nothingToDo !== undefined ? `${NOTHING_TO_DO} ${nothingToDo}` : next}
+          </p>
         </div>
-        <p data-notice-next className="measure text-body font-semibold text-ink [text-wrap:pretty]">
-          {nothingToDo !== undefined ? `${NOTHING_TO_DO} ${nothingToDo}` : next}
-        </p>
         {after}
         {(action || reference) && (
           <div className="mt-1.5 flex flex-wrap items-center gap-3">

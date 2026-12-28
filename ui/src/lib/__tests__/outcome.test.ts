@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api-client";
 import {
   NOTHING_TO_DO,
+  failureMessage,
   OUTCOME_LABEL,
   OUTCOME_TONE,
   PLAN_EFFECT_LABEL,
@@ -137,5 +138,14 @@ describe("outcomeFromExtend", () => {
     expect(o).toEqual({ kind: "applied", message: "Extended by 90 days" });
     expect(waitsForSend(o)).toBe(false);
     expect(nextStepOf(o)).toBe(NOTHING_TO_DO);
+  });
+});
+
+describe("an operation the system no longer offers", () => {
+  it("is said in the member refusal's words, never the add-on's raw error, with its step", () => {
+    const error = new ApiError(409, { error: "OPERATION_UNAVAILABLE", message: 'addon truenas: operation "function.retry" is unavailable: not declared' }, "POST");
+    const outcome = outcomeFromError(error);
+    expect(outcome).toMatchObject({ kind: "refused", message: "This system does not offer that.", next: "Reload the page to see what it offers now." });
+    expect(failureMessage(error)).not.toContain("addon truenas");
   });
 });

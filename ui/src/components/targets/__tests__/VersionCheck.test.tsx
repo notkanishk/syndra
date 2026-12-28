@@ -168,7 +168,7 @@ describe("while held", () => {
     state.health = held({ waiting_removals: 3 });
     renderTarget();
     const title = screen.getByText("3 people whose access was revoked still have it on Ringside NAS.");
-    expect(title.closest('[role="status"]')?.className).toMatch(/danger/);
+    expect(title.closest("[data-notice]")?.className).toMatch(/danger/);
   });
 
   it("still draws when the add-on did not answer and revocations wait", () => {
@@ -228,15 +228,16 @@ describe("the dialog", () => {
     const { unmount } = renderTarget();
     fireEvent.click(showTheList()!);
     let dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent?.match(/Checked at \d\d:\d\d/g)).toHaveLength(1);
-    expect(dialog.textContent).toMatch(/Checked at \d\d:\d\d[^.]*today\. Ringside NAS was read just now\./);
+    expect(dialog.textContent?.match(/Checked \d\d:\d\d/g)).toHaveLength(1);
+    // The board's way, today too (9j fix round 1): "Checked 14:05 on 9 Nov."
+    expect(dialog.textContent).toMatch(/Checked \d\d:\d\d on \d+ [A-Z][a-z]+\. Ringside NAS was read just now\./);
     expect(within(dialog).getAllByRole("listitem").some((li) => /\d\d:\d\d/.test(li.textContent ?? ""))).toBe(false);
     unmount();
     state.health = held();
     renderTarget();
     fireEvent.click(showTheList()!);
     dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).not.toMatch(/Checked at/);
+    expect(dialog.textContent).not.toMatch(/Checked \d/);
     expect(dialog.textContent).toMatch(/Ringside NAS was read just now\./);
   });
 

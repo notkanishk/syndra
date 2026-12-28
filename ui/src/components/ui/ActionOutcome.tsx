@@ -89,6 +89,7 @@ export function ActionOutcome({
   word,
   person,
   trail,
+  bare = false,
   className = "",
 }: {
   outcome: Outcome;
@@ -106,6 +107,11 @@ export function ActionOutcome({
    * happened and above what to do next. The card is its light's room (`data-trail-room`). Block only.
    */
   trail?: ReactNode;
+  /**
+   * Block with no box: the answer on a page whose notice it replaces (the version check's Read again and
+   * Try again, 9h and 9j boards). Dot and word at the caller's inset, the lines under them at the word.
+   */
+  bare?: boolean;
   className?: string;
 }) {
   // A refusal inside the add-on's cooldown counts down in its own next step.
@@ -181,11 +187,11 @@ export function ActionOutcome({
       role={grave ? "alert" : "status"}
       data-trail-room={trail ? "" : undefined}
       // With a trail, the card is its light's layer: the pool sits under every line in it (`isolate`).
-      className={`${celebrates ? "lift-in" : "tint-in"} ${trail ? "isolate" : ""} flex flex-col gap-2.5 rounded-inner border px-5 py-4 ${
-        grave ? "border-danger-line bg-surface-1" : "border-line-strong bg-surface-1"
+      className={`${celebrates ? "lift-in" : "tint-in"} ${trail ? "isolate" : ""} flex flex-col ${
+        bare ? "gap-1 [&>:not(:first-child)]:pl-(--dot-indent)" : `gap-2.5 rounded-inner border px-5 py-4 ${grave ? "border-danger-line bg-surface-1" : "border-line-strong bg-surface-1"}`
       } ${className}`}
     >
-      <div className="isolate flex items-center gap-2.5">
+      <div className={`isolate flex items-center ${bare ? "gap-2" : "gap-2.5"}`}>
         <StatusDot tone={dotTone(outcome)} glow={celebrates} />
         <span className="font-display text-title text-ink">
           {word}
