@@ -364,9 +364,10 @@ func (deadWire) Call(string, int64, any) (json.RawMessage, error) {
 }
 func (deadWire) Close() error { return nil }
 
-// A home stat that went out on a session that then died, after the create made
-// its personal group, was sent: the words never say otherwise.
-func TestAStatDroppedAfterTheCreatesGroupNeverSaysNotSent(t *testing.T) {
+// A home stat that dropped after the create made its personal group: a read,
+// so the rest of the change was not sent, said in the plain line, never the
+// raw read error.
+func TestAStatDroppedAfterTheCreatesGroupSaysTheRestWasNotSent(t *testing.T) {
 	s, m := homeServer(t, `[]`, nil, noSuchPath)
 	var seen int
 	watched(t, s, dropsNth{rpc: m, method: "filesystem.stat", n: 1, seen: &seen, wire: deadWire{}})
@@ -374,8 +375,8 @@ func TestAStatDroppedAfterTheCreatesGroupNeverSaysNotSent(t *testing.T) {
 	if rr.Code != http.StatusServiceUnavailable || problemCode(t, rr) != CodeApplyFailed || !slices.Contains(m.calls, "group.create") || seen < 1 {
 		t.Fatalf("want a 503 APPLY_FAILED after group.create, got %d %s (calls %v)", rr.Code, rr.Body.String(), m.calls)
 	}
-	if strings.Contains(rr.Body.String(), "not sent") || strings.Contains(rr.Body.String(), "nothing was sent") {
-		t.Fatalf("the stat was sent, got %s", rr.Body.String())
+	if want := `"detail":"TrueNAS could not be reached, so the rest of this change was not sent."`; !strings.Contains(rr.Body.String(), want) {
+		t.Fatalf("want %s, got %s", want, rr.Body.String())
 	}
 }
 
@@ -402,7 +403,7 @@ func TestALimitSetDroppedAfterAWriteNeverSaysNotSent(t *testing.T) {
 	watched(t, s, dropsNth{rpc: m, method: "pool.dataset.set_quota", n: 1, seen: &seen, wire: deadWire{}})
 	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-9","email":"zoe@example.org","desired":{"enabled":true,"home":["true"],"home_quota":["10737418240"]}}`)
 	out := decodeOutcome(t, rr)
-	if seen < 1 || !strings.Contains(out.Detail, "could not be set yet") || strings.Contains(out.Detail, "not sent") {
+	if seen < 1 || !strings.Contains(out.Detail, "Home folder limit may not be set: it was sent") || strings.Contains(out.Detail, "not sent") {
 		t.Fatalf("got %d %q (calls %v)", seen, out.Detail, m.calls)
 	}
 }

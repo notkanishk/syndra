@@ -1,0 +1,137 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/http"
+	"strings"
+	"testing"
+
+	"syndra/addons/truenas/compat"
+)
+
+var heldCreate = &versionHeld{version: "TrueNAS-25.10.7", functions: []string{"user.create"}, verdict: compat.Changed}
+
+// What acted says of a later call that was not sent, after a write: a held
+// function, a busy NAS (one the check has not answered yet among them), and a
+// NAS that could not be reached, each in its own words.
+func TestActedSaysWhyTheRestWasNotSent(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"held", fmt.Errorf("make the account: %w", heldCreate),
+			"TrueNAS 25.10.7 changed user.create, which this add-on needs, so the rest of this change was not sent. Update the add-on."},
+		{"busy", fmt.Errorf("%w: %w: no time left to ask user.create", ErrNotSent, ErrBusy),
+			"TrueNAS was busy, so the rest of this change was not sent. The next try sends it."},
+		{"not checked yet", notReady{30},
+			"TrueNAS was busy, so the rest of this change was not sent. The next try sends it."},
+		{"not reached", readBeforeWrite(fmt.Errorf("read: %w", ErrTargetUnreachable)),
+			"TrueNAS could not be reached, so the rest of this change was not sent."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, err := acted(tc.err); err.Error() != tc.want {
+				t.Fatalf("got %q, want %q", err.Error(), tc.want)
+			}
+			if got := notReached(tc.err); got != (tc.name == "not reached") {
+				t.Fatalf("notReached = %v", got)
+			}
+		})
+	}
+}
+
+// What an applied outcome says of a home folder limit that failed after the
+// account's write: the first that matches, in the owner's order.
+func TestALimitNotSetSaysWhy(t *testing.T) {
+	const notKnown = "Home folder limit may not be set: it was sent and no answer this add-on could read came back, so whether TrueNAS set it is not known. The account change above was made. The next apply reads the limit and sets it if it is still not set."
+	held := &versionHeld{version: "TrueNAS-25.10.7", functions: []string{"pool.dataset.set_quota"}, verdict: compat.Changed}
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"held", fmt.Errorf("set the home folder limit: %w", held),
+			"Home folder limit not set: TrueNAS 25.10.7 changed pool.dataset.set_quota, which this add-on needs, so the limit was not sent. The account change above was made. Update the add-on; the next apply after that sets the limit."},
+		{"busy", fmt.Errorf("%w: %w: no session within the request's time", ErrNotSent, ErrBusy),
+			"Home folder limit not set: TrueNAS was busy, so the limit was not sent. The account change above was made. The next apply sets the limit."},
+		{"not reached", fmt.Errorf("set the home folder limit: %w", ErrNotSent), limitLine},
+		{"its read failed", limitUnread{fmt.Errorf("read the home folder limit: %w", ErrTargetRefused)},
+			"Home folder limit not set: its current value could not be read from TrueNAS, so the limit was not sent. The account change above was made. The next apply tries again."},
+		{"refused", fmt.Errorf("set the home folder limit: %w", ErrTargetRefused),
+			"Home folder limit not set: TrueNAS refused it. The account change above was made. Check the home folders' dataset on TrueNAS, then apply again."},
+		{"sent, dropped", fmt.Errorf("set the home folder limit: %w", ErrTargetUnreachable), notKnown},
+		{"sent, answered busy", fmt.Errorf("%w: %w", ErrTargetUnreachable, ErrBusy), notKnown},
+		{"sent, answer unreadable", fmt.Errorf("%w: bad", errAnswerUnusable), notKnown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := limitNotSet(tc.err); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// The limit's own read failing after the account's write, and its set
+// refused, each reach the outcome in their words: convergeQuota marks its
+// read failures.
+func TestALimitReadFailureOrRefusalAfterAWriteSaysWhich(t *testing.T) {
+	const body = `{"call_id":"c1","subject":"sub-9","email":"zoe@example.org","desired":{"enabled":true,"home":["true"],"home_quota":["10737418240"]}}`
+	for method, want := range map[string]string{
+		"pool.dataset.get_quota": "its current value could not be read from TrueNAS",
+		"pool.dataset.set_quota": "TrueNAS refused it.",
+	} {
+		t.Run(method, func(t *testing.T) {
+			refuse := maps.Clone(noSuchPath)
+			refuse[method] = "[EFAULT] the dataset is locked"
+			s, m := postWriteServer(t, `[]`, refuse)
+			if method == "pool.dataset.set_quota" { // a write: the fake answers its own
+				watched(t, s, refusing{rpc: m, method: method})
+			}
+			rr := postApply(t, s, body)
+			if out := decodeOutcome(t, rr); rr.Code != http.StatusOK || !strings.Contains(out.Detail, want) {
+				t.Fatalf("want 200 with %q, got %d %s (calls %v)", want, rr.Code, rr.Body.String(), m.calls)
+			}
+		})
+	}
+}
+
+// refusing answers method with TrueNAS's refusal.
+type refusing struct {
+	rpc
+	method string
+}
+
+func (r refusing) Call(method string, timeout int64, params any) (json.RawMessage, error) {
+	if method == r.method {
+		return errorEnvelope("[EFAULT] the dataset is locked"), nil
+	}
+	return r.rpc.Call(method, timeout, params)
+}
+
+// nullGroup answers group.create with null, a reply this add-on cannot read:
+// the group may have been made.
+type nullGroup struct{ rpc }
+
+func (n nullGroup) Call(method string, timeout int64, params any) (json.RawMessage, error) {
+	if method == "group.create" {
+		return json.RawMessage(`null`), nil
+	}
+	return n.rpc.Call(method, timeout, params)
+}
+
+// A personal group adopted after this attempt's own group.create got no usable
+// answer may be this attempt's write: a home check dropped after it is acted's
+// (APPLY_FAILED, the rest not sent), never TARGET_UNREACHABLE, nothing sent.
+func TestAnAdoptedGroupThisCreateMayHaveMadeIsActedOn(t *testing.T) {
+	s, m := homeServer(t, `[]`, nil, noSuchPath)
+	m.fakeRPC.groups = `[{"id":93,"gid":250000,"group":"zoe","builtin":false,"users":[]}]`
+	var seen int
+	watched(t, s, nullGroup{dropsNth{rpc: m, method: "filesystem.stat", n: 1, seen: &seen, wire: deadWire{}}})
+	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-9","email":"zoe@example.org","desired":{"enabled":true,"home":["true"]}}`)
+	want := `"detail":"TrueNAS could not be reached, so the rest of this change was not sent."`
+	if problemCode(t, rr) != CodeApplyFailed || !strings.Contains(rr.Body.String(), want) || seen < 1 {
+		t.Fatalf("want APPLY_FAILED with %s, got %d %s (calls %v)", want, rr.Code, rr.Body.String(), m.calls)
+	}
+}

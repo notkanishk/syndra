@@ -128,13 +128,17 @@ type versionHeld struct {
 	verdict   compat.State
 }
 
-func (h *versionHeld) Error() string {
-	what := " changed "
+func (h *versionHeld) Error() string { return h.notSent("nothing was sent") + " Update the add-on." }
+
+// notSent is the hold in words, with what it kept from being sent:
+// "TrueNAS 25.10.7 changed user.create, which this add-on needs, so " + what + ".".
+func (h *versionHeld) notSent(what string) string {
+	how := " changed "
 	if h.verdict == compat.Missing {
-		what = " does not offer this add-on "
+		how = " does not offer this add-on "
 	}
-	return "TrueNAS " + strings.TrimPrefix(h.version, "TrueNAS-") + what + strings.Join(h.functions, ", ") +
-		", which this needs, so nothing was sent. Update the add-on."
+	return "TrueNAS " + strings.TrimPrefix(h.version, "TrueNAS-") + how + strings.Join(h.functions, ", ") +
+		", which this add-on needs, so " + what + "."
 }
 
 // Unwrap says nothing was sent, for a caller that asks no more than that.

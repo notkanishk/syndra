@@ -149,7 +149,10 @@ func (s *server) convergeQuota(ctx context.Context, who caller, desired desiredS
 	dataset, want, owed, err := s.quotaOwed(ctx, desired, home, uid)
 	if err != nil || !owed {
 		// Only the limit's reads so far: the limit itself was not sent.
-		return "", readBeforeWrite(err)
+		if err != nil {
+			err = limitUnread{readBeforeWrite(err)}
+		}
+		return "", err
 	}
 	if err := s.send(ctx, who, "pool.dataset.set_quota", []any{dataset, []any{map[string]any{
 		"quota_type": "USER", "id": strconv.FormatInt(uid, 10), "quota_value": want,
