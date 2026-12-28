@@ -565,7 +565,7 @@ describe("Try again", () => {
     expect(screen.queryByRole("button", { name: "Send one change" })).toBeNull();
   });
 
-  it("never takes focus from where the reader moved it when a later poll empties the records (WCAG 3.2.2)", async () => {
+  it("never takes focus from where the reader moved it when a later poll empties the records (WCAG 2.4.3, 3.2.5)", async () => {
     state.health = withRecords([ownRec, narrowRec]);
     state.answer = { ending: "same", narrowed: false, subject: RHEA };
     renderTarget();
@@ -607,6 +607,22 @@ describe("Try again", () => {
     expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(button.getAttribute("aria-disabled")).toBe("true");
     await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
+  it("returns focus to the closed question's own Try again, not the first that can be pressed", async () => {
+    const withSnapshot = (verdict: VersionFunction["verdict"]) => {
+      const h = withRecords([ownRec]);
+      h.version_check!.functions!.push({ name: "zfs.snapshot", effect: "write", verdict, observed: [narrowRec] });
+      return h;
+    };
+    state.health = withSnapshot("unchanged");
+    renderTarget();
+    const asked = tryAgain()[1];
+    fireEvent.click(asked);
+    screen.getByRole("button", { name: "Send one change" }).focus();
+    poll(withSnapshot("changed"));
+    expect(asked.getAttribute("aria-disabled")).toBe("true");
+    await waitFor(() => expect(document.activeElement).toBe(asked));
   });
 
   it("leads one account's stop with the people too, in danger", () => {

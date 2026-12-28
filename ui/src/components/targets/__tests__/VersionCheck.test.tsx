@@ -347,7 +347,59 @@ describe("Read again", () => {
     await waitFor(() => expect((document.activeElement as HTMLElement).dataset.try).toBeDefined());
   });
 
-  it("never takes focus from where the reader moved it while the page's own read was late (WCAG 3.2.2)", async () => {
+  // The same, with the page's own read late: 9j's Try again opens a render after the answer, and is watched for.
+  const onlyStopped = () => {
+    const own = { subject: "289471021834760197", detail: "user.update: asked locked: true, read locked: false", narrowed: false, seen_at: "2026-12-27T08:35:12Z" };
+    const v = held().version_check!;
+    return held({ version_check: { ...v, functions: v.functions!.map((f) => (f.name === "user.update" ? { ...f, observed: [own] } : { ...f, verdict: "unchanged" as const })) } });
+  };
+  const pressLate = async () => {
+    state.health = held();
+    state.next = onlyStopped();
+    state.late = true;
+    const view = renderTarget();
+    const button = screen.getByRole("button", { name: "Read again" });
+    button.focus();
+    await act(async () => fireEvent.click(button));
+    expect(document.querySelector("[data-try]")).toBeNull();
+    return () => {
+      state.health = state.next!;
+      redraw(view.rerender);
+    };
+  };
+
+  it("hands focus to Try again when it opens a render late", async () => {
+    const land = await pressLate();
+    land();
+    await waitFor(() => expect((document.activeElement as HTMLElement).dataset.try).toBeDefined());
+  });
+
+  it("never takes focus the reader moved before Try again opened a render late (WCAG 2.4.3, 3.2.5)", async () => {
+    const land = await pressLate();
+    const elsewhere = document.body.appendChild(document.createElement("button"));
+    elsewhere.focus();
+    land();
+    await screen.findAllByRole("button", { name: /Try again/ });
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+
+  it("stops watching for Try again after a second: a later click on blank <body> is the reader's own", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let land: () => void;
+    try {
+      land = await pressLate();
+      (document.activeElement as HTMLElement).blur();
+      act(() => vi.advanceTimersByTime(1000));
+    } finally {
+      vi.useRealTimers();
+    }
+    land();
+    await screen.findAllByRole("button", { name: /Try again/ });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("never takes focus from where the reader moved it while the page's own read was late (WCAG 2.4.3, 3.2.5)", async () => {
     state.health = held();
     state.next = atRest();
     state.late = true;

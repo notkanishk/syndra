@@ -931,6 +931,17 @@ the held row's, whole.
   the add-on. Both: check the account, update the add-on, then Try again;
   the update first, since a trial through a function the add-on still holds
   for its schema tests nothing. The words are §9's rows.
+  A refusal's own `details` (one `addons.VersionHold`) are read in the same
+  function (`holdNeeds`), and whenever one came (`Refused`, its details
+  decoded), verdict or none, the refusal alone decides: it is newer than
+  any report Syndra kept, which may predate a stop the add-on stored since
+  its last poll, or keep a record Try again has since cleared. The refusal says when it is a stop: `details.stopped: true`
+  (contract 2, no back-compat; owner, 29 Dec 2026). Absent is no stop,
+  whatever the verdict and whatever the report, since the add-on also
+  refuses `unchanged` when a reply fails its strict decode (§7). The update
+  is asked when the verdict is `changed`, `missing` or absent, or when the
+  refusal is no stop. The report decides only when there is no refusal. Never
+  `unchanged` alone read as a stop.
 - **The report is re-run at once.** Storing, rewriting, narrowing or
   deleting a record re-runs `Check` with the records as they now stand, in
   the same `s.mutate` that writes the record, so no `health` answer between
@@ -1148,7 +1159,14 @@ be deleted or narrowed: the record stays, failing closed.
   row is not sent before the reply, so it has no `held_by`, and Syndra
   cannot know before sending which functions a removal uses (§14), so the
   reply says it "may wait on its add-on" and what to do if it does (owner,
-  28 Dec 2026; PR 307 fix round 4).
+  28 Dec 2026; PR 307 fix round 4). The reply carries that finding too,
+  `holds: {stopped, update}` (both false while the monitor holds the system
+  down), and the dialog picks its step from it, never from the page's
+  cached health: one reading of one fact (9j follow-ups).
+- **A malformed record is dropped once.** An observed record with no
+  `subject` or no `seen_at` breaks the contract and is never a real stop:
+  it is dropped where `health` is decoded (`healthWire.view`), so the
+  emitter, `Stopped`, `Halts` and the narrowed subjects all agree.
 
 Only an observed record can be tried again. A schema change has no button:
 the add-on does not know the new shape, and one more try would be sending

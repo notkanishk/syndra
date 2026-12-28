@@ -151,10 +151,10 @@ type PlanResult struct {
 	// re-plan is held for the app's version on TARGET_VERSION_UNSUPPORTED,
 	// whatever functions it names.
 	Code string `json:"-"`
-	// HeldBy is a TARGET_VERSION_UNSUPPORTED refusal's details.functions, as
-	// ApplyResponse.HeldBy: what a held re-plan records (held_by,
-	// design-version-check §14). Nil on any other reply.
-	HeldBy []string `json:"-"`
+	// Held is a TARGET_VERSION_UNSUPPORTED refusal's details, as
+	// ApplyResponse.Held: what a held re-plan records (held_by,
+	// design-version-check §14). Zero on any other reply.
+	Held VersionHold `json:"-"`
 }
 
 // Read is the plan's `read`, or NotRead when no plan may be issued from it:
@@ -357,7 +357,7 @@ func planChunk(ctx context.Context, a *Addon, target string, subjects []PlanSubj
 		LifecycleRefusal: resp.LifecycleRefusal, Code: resp.Code,
 	}
 	if resp.Code == CodeTargetVersionUnsupported {
-		out.HeldBy = heldFunctions(resp.Body)
+		out.Held = heldDetails(resp.Body)
 	}
 	if resp.Outcome == OutcomeSucceeded {
 		var decoded planWire
@@ -1077,6 +1077,12 @@ type healthWire struct {
 
 func (w healthWire) view(target string, status int, c Clock) TargetHealth {
 	w.VersionCheck.CheckedAt = dated(target, w.VersionCheck.CheckedAt, c)
+	// A record with no subject or no seen_at breaks the contract and is never
+	// a real stop: dropped here, once, so every reader of the report agrees.
+	for i := range w.VersionCheck.Functions {
+		f := &w.VersionCheck.Functions[i]
+		f.Observed = slices.DeleteFunc(f.Observed, func(r ObservedRecord) bool { return r.Subject == "" || r.SeenAt == "" })
+	}
 	var why Why
 	if !w.Reachable {
 		// Answered, and a miss all the same: the add-on cannot read its app.
@@ -1102,15 +1108,11 @@ func (c VersionCheck) Stopped() bool {
 }
 
 // records is every observed record of the report, as the emitter keys them.
-// A record with no subject or no seen_at breaks the contract and is never a
-// real stop, so it is skipped.
+// Malformed ones never got this far (healthWire.view drops them).
 func (c VersionCheck) records() []db.FunctionHold {
 	var out []db.FunctionHold
 	for _, f := range c.Functions {
 		for _, r := range f.Observed {
-			if r.Subject == "" || r.SeenAt == "" {
-				continue
-			}
 			out = append(out, db.FunctionHold{Function: f.Name, Subject: r.Subject, SeenAt: r.SeenAt, Detail: r.Detail, Narrowed: r.Narrowed})
 		}
 	}

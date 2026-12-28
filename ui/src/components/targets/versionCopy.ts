@@ -281,9 +281,11 @@ export function tryAgainSaid({ ending, narrowed, name, product, system, why, ver
     case "unsent":
       // The owner's words (28 Dec 2026); the step is the next-step rule's.
       if (why?.reason === "row_settled") return { word: NOT_SENT, text: "That change was settled before it went out.", step: NOTHING_TO_DO };
-      // Owner-pending (9j.5, 28 Dec 2026): the drain row's words.
       if (why?.reason === "drain_in_progress")
         return { word: NOT_SENT, text: "Another send was running, so nothing was tested.", step: "Press Try again in a moment." };
+      // Owner-approved (28 Dec 2026): another Try again's check held the lock.
+      if (why?.reason === "check_in_progress")
+        return { word: NOT_SENT, text: "Another check was running, so nothing was tested.", step: "Press Try again in a moment." };
       return { word: NOT_SENT, text: `${whyFirst(why, system, product)}, so nothing was tested.`, step: `Press Try again when ${system} answers.` };
     case "no_row":
       return { word: NOT_SENT, text: `${whyFirst(why, system, product)}. Nothing was tested.`, step: `Press Try again once ${system} answers.` };
