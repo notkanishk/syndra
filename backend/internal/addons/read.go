@@ -478,8 +478,9 @@ type SubjectsResult struct {
 	// Stale is why the read is not current, as the add-on said it (present
 	// exactly when Current is false on a reply that kept the invariant).
 	Stale *Stale
-	// RetryAfter is the add-on's Retry-After on a refusal, as sent (as
-	// ReadReply's); CooledDown reads it with Code through Unread.
+	// RetryAfter is the add-on's Retry-After on a refusal, as ReadReply's (a
+	// cooldown with no header carries the declared one); CooledDown returns it
+	// when Unread says cooldown.
 	RetryAfter int
 	// Code and Detail are the add-on's own answer to a read it refused (a
 	// problem's `code` and `detail`, RFC 9457 §3.1): STORE_UNREADABLE says the
@@ -610,8 +611,10 @@ func Attribution(ctx context.Context, target string) (outdated bool, why string)
 
 // CooledDown reports a fresh read the add-on would not make yet, inside its
 // cooldown: refused with nothing to serve, or answered with its last read
-// (stale.reason cooldown). retryAfter is the seconds until it may, 0 when the
-// add-on did not say (CooldownWait is what a person is told then). Never for
+// (stale.reason cooldown). retryAfter is the seconds until it may, 0 only
+// when a stale body has no retry_after (CooldownWait is what a person is told
+// then; a refusal with no Retry-After already carries the declared cooldown,
+// Addon.send). Never for
 // an outdated add-on: no wait helps it.
 func (r SubjectsResult) CooledDown() (retryAfter int, ok bool) {
 	if r.Outdated {

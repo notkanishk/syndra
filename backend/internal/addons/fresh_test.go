@@ -224,17 +224,17 @@ func TestAReplyBreakingTheStaleInvariantIsNotAReading(t *testing.T) {
 func TestACooldownWithNothingToServeReachesEveryView(t *testing.T) {
 	addonServingStatus(t, http.StatusTooManyRequests, contractFixture(t, "error_fresh_read_cooldown.json"))
 	declare(t, "freshness")
-	// No Retry-After header from this server: still a cooldown, at least 1 s.
-	if r := ReadReach(context.Background(), "truenas", true); r.Read.RetryAfter != 1 || !r.Read.None() {
+	// No Retry-After header from this server: still a cooldown, the declared one (30 s).
+	if r := ReadReach(context.Background(), "truenas", true); r.Read.RetryAfter != 30 || !r.Read.None() {
 		t.Errorf("reach: %+v", r)
 	}
-	if h := ReadHomes(context.Background(), "truenas", true); h.Read.RetryAfter != 1 || !h.Read.None() {
+	if h := ReadHomes(context.Background(), "truenas", true); h.Read.RetryAfter != 30 || !h.Read.None() {
 		t.Errorf("homes: %+v", h)
 	}
-	if v := Read(context.Background(), "truenas", "storage.status", "s", "s", nil, true).View(); v.Read.RetryAfter != 1 || !v.Read.None() {
+	if v := Read(context.Background(), "truenas", "storage.status", "s", "s", nil, true).View(); v.Read.RetryAfter != 30 || !v.Read.None() {
 		t.Errorf("read view: %+v", v)
 	}
-	if a := Activity(context.Background(), "truenas", "s", "s", "", true); a.Read.RetryAfter != 1 {
+	if a := Activity(context.Background(), "truenas", "s", "s", "", true); a.Read.RetryAfter != 30 {
 		t.Errorf("activity: %+v", a)
 	}
 	// Any other refusal is not a cooldown.

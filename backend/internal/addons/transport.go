@@ -188,7 +188,8 @@ type CallResponse struct {
 	// RetryAfter is the reply's Retry-After in seconds (RFC 9110 §10.2.3,
 	// delay-seconds only, as registry/errors.json has it): 0 when absent or
 	// not an integer, at most maxRetryAfter. A cooldown's countdown
-	// (FRESH_READ_COOLDOWN, 429).
+	// (FRESH_READ_COOLDOWN, 429); a cooldown with no header gets the declared
+	// cooldown (Addon.send).
 	RetryAfter int
 	// Refusal is what a refusal says beyond its code, for the person who
 	// asked: which parameter, which limit. Zero on a 2xx.

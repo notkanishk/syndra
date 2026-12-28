@@ -106,6 +106,10 @@ func (a *Addon) send(ctx context.Context, s sendSpec) (CallResponse, error) {
 		}
 	}
 	resp := doAuthenticated(ctx, cred, s.Method, a.Registration.BaseURL+s.Path, s.Body, callTimeout)
+	if resp.Code == CodeFreshReadCooldown && resp.RetryAfter == 0 {
+		// No Retry-After: the wait is the declared cooldown, the one fallback (CooldownWait).
+		resp.RetryAfter = CooldownWait(a.Registration.Target, 0)
+	}
 	if resp.Status == http.StatusNotFound && featureRoute(s.Path) && (resp.Code == "" || resp.Code == codeUnknownRoute) {
 		// A route the backend called because the manifest declared its
 		// feature, answered as no such route: the add-on no longer serves it
