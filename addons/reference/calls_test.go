@@ -130,7 +130,13 @@ func TestAConcurrentPairPassesTheLimitOnce(t *testing.T) {
 				for j, it := range []string{"item-0001", "item-0002"} {
 					wg.Go(func() { got[j] = checkoutAs(a, "rey-mysterio", fmt.Sprintf("c-%d-%d", i, j), it) })
 				}
-				wg.Wait()
+				done := make(chan struct{})
+				go func() { wg.Wait(); close(done) }()
+				select { // a checkout that never reaches the meeting fails here, not at go test's timeout
+				case <-done:
+				case <-time.After(5 * time.Second):
+					t.Fatalf("iteration %d: the pair never met in the reachability check", i)
+				}
 				if a.lent() > 1 {
 					doubled++
 					continue
