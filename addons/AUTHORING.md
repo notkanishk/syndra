@@ -2713,7 +2713,9 @@ Steps, in order; each ends on a check.
    removal disables, so it cannot leave the app as it found it. The kit
    writes only to an account whose `username` begins `conformance-`
    ([The one create](#the-one-create)). Add `-mutate-settings` if you serve
-   `settings` and the instance can have a setting written back. Add
+   `settings` and the instance can have a setting written back; the
+   `lifecycle` check then also sends that write while `read_only` and
+   expects 503 `LIFECYCLE_REFUSAL`. Add
    `-json report.json` for the report.
 
    With `account.adopt` and `account.release` declared available, the

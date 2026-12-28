@@ -55,7 +55,7 @@ var catalogue = []struct {
 	{id: "absent-unmanaged", guide: "what-desired-means", must: "a field absent from desired is not touched", mutate: true},
 	{id: "limit-combine", guide: "what-desired-means", must: "a limit combines by max and unlimited dominates: max(unlimited, 5 GiB) is unlimited", mutate: true},
 	{id: "limit-empty", guide: "what-desired-means", must: "a limit given [] sets nothing: the account keeps the limit it holds", mutate: true},
-	{id: "lifecycle", guide: "9-lifecycle-and-degradation", must: "read_only refuses writes with 503 LIFECYCLE_REFUSAL and Retry-After while reads answer; no reason 400 REASON_REQUIRED; unknown state 422 UNKNOWN_LIFECYCLE_STATE", mutate: true},
+	{id: "lifecycle", guide: "9-lifecycle-and-degradation", must: "read_only refuses writes (a setting PUT too, under -mutate-settings) with 503 LIFECYCLE_REFUSAL and Retry-After while reads answer; no reason 400 REASON_REQUIRED; unknown state 422 UNKNOWN_LIFECYCLE_STATE", mutate: true},
 	{id: "operations", guide: "post-operationsname-feature-operations", must: "an unknown operation is 404; a missing parameter 400; a re-send with another secret is the recorded reply, nothing written", mutate: true},
 	{id: "operations.reads", guide: "every-write-once-per-call_id", must: "an effect: read operation ignores call_id: two reads under one call_id, and a read of another operation under it, all answer 200", mutate: true},
 	{id: "operations.result", guide: "read-operations-and-result", must: "every read operation answers one result valid against the schema the registry names for it; a reply without it fails (reads-only: a member read about a subject with no account is skipped)"},
