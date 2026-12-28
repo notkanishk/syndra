@@ -166,6 +166,7 @@ func TestHumanBytesPicksTheUnitAfterRounding(t *testing.T) {
 		1 << 30:       "1 GiB",
 		50 << 30:      "50 GiB",
 		1<<30 + 1<<29: "1.5 GiB",
+		1<<30 + 1<<28: "1.3 GiB", // half rounds up, as the UI rounds it
 	} {
 		if got := humanBytes(n); got != want {
 			t.Errorf("humanBytes(%d) = %q, want %q", n, got, want)

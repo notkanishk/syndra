@@ -203,7 +203,6 @@ describe("a person's network storage (A-10 Part 1)", () => {
       view({
         health: "addon_unreachable",
         read: { state: "none", why: { reason: "addon_unreachable", cause: "no_answer" } },
-        home: { ...view().home!, used_bytes: undefined, quota_bytes: undefined },
       }),
     );
     expect(screen.getByText("TrueNAS's add-on isn't answering")).toBeInTheDocument();
@@ -211,7 +210,7 @@ describe("a person's network storage (A-10 Part 1)", () => {
     expect(screen.getByText(/Syndra can't reach TrueNAS's add-on\. Check that its container is running\./)).toBeInTheDocument();
     expect(screen.queryByText("Home folder")).toBeNull();
     expect(screen.queryByText("Folders")).toBeNull();
-    expect(screen.queryByText(/GB of/)).toBeNull();
+    expect(screen.queryByText(/ of \d/)).toBeNull();
   });
 
   it("not read while the add-on answers (a refusal): the why once, with no Notice and no rows", () => {
@@ -262,6 +261,17 @@ describe("a person's network storage (A-10 Part 1)", () => {
     show(view({ home: { ...view().home!, used_bytes: 46 * GB } }));
     expect(screen.getByText("nearly full")).toBeInTheDocument();
     expect(screen.getByRole("meter").firstElementChild).toHaveClass("bg-warn");
+  });
+
+  it("says a used amount with one decimal, in the limit's unit beside it", () => {
+    show(view({ home: { ...view().home!, used_bytes: 1536 * GB, quota_bytes: 2048 * GB } }));
+    expect(within(rowOf("Home folder")).getByText("1536.0 GiB of 2048 GiB")).toBeInTheDocument();
+  });
+
+  it("says what was in a folder as a used amount when an own limit ended", () => {
+    const home = { ...view().home!, own: undefined, used_bytes: 34 * GB, own_ended: { bytes: 50 * GB, ended_at: "2026-11-30T12:00:00Z" } };
+    show(view({ home }));
+    expect(within(rowOf("Home folder")).getByText(/ended on .* with 34\.0 GiB in their folder/)).toBeInTheDocument();
   });
 
   it("draws the home folder's month under its meter, before the limit lines (A-23 R1)", () => {

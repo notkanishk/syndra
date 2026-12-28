@@ -26,6 +26,7 @@ import { deviceFrom, type Device } from "@/components/kinds/storage/device";
 import { OWN_READS, PASSWORD_STEP, drawnUsage, isHold, stateOf, storageOf, usageShown, type State } from "@/components/kinds/storage/state";
 import { describeFailure, isNothingSent, nothingSentOutcome, NOTHING_SENT_WORD, sentence } from "@/lib/outcome";
 import { sortByName } from "@/lib/sort";
+import { formatLimit } from "@/lib/fields";
 import { formatAt, formatBytes, formatClock, formatList, formatShortDate } from "@/lib/format";
 import { down } from "@/components/kinds/storage/state";
 import { useCatalogProjects } from "@/lib/queries/useCatalogUsers";
@@ -534,7 +535,7 @@ function PlaceBlock({
       use = !usage.used_bytes
         ? "Nothing saved here yet"
         : quota > 0
-          ? `${formatBytes(usage.used_bytes)} of ${formatBytes(quota, { limit: true })}`
+          ? `${formatBytes(usage.used_bytes, { upToGiB: true })} of ${formatLimit(quota, "bytes")}`
           : `${formatBytes(usage.used_bytes)} used · no limit set`;
     } else if (place.not_counted) use = PLACE_NOT_COUNTED[place.not_counted] ?? null;
   }
@@ -558,7 +559,7 @@ function PlaceBlock({
       </div>
       {can && over && (
         <span className="measure text-body leading-[1.55] text-warn-text [text-wrap:pretty]">
-          Full. You can open and delete files here, but not save new ones until you&apos;re under {formatBytes(quota, { limit: true })}.
+          Full. You can open and delete files here, but not save new ones until you&apos;re under {formatLimit(quota, "bytes")}.
         </span>
       )}
       {homeKept && (

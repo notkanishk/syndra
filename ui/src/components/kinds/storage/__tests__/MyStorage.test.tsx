@@ -486,6 +486,14 @@ describe("what the page hands to the mutation", () => {
 // A-03: a limit set below what someone holds. TrueNAS refuses new writes and
 // keeps every file, and the page says so in the member's terms.
 describe("a folder over its limit", () => {
+  it("says used and limit in one unit above 1 TiB", () => {
+    state.targets = [
+      view({ storage: { ...STORE, places: [place({ path: "main/waddle_share", usage: { used_bytes: 1536 * 2 ** 30, quota_bytes: 2048 * 2 ** 30 } })] } }),
+    ];
+    renderStorage();
+    expect(screen.getByText("1536.0 GiB of 2048 GiB")).toBeTruthy();
+  });
+
   it("says it's full, and that opening and deleting still work", () => {
     state.targets = [
       view({ storage: { ...STORE, places: [place({ path: "main/home_dir/charlotte", home: true, usage: { used_bytes: 34 * 2 ** 30, quota_bytes: 20 * 2 ** 30 } })] } }),

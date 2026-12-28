@@ -329,7 +329,8 @@ func humanBytes(n int64) string {
 	if v == math.Trunc(v) {
 		return fmt.Sprintf("%.0f %s", v, unit)
 	}
-	return fmt.Sprintf("%.1f %s", v, unit)
+	// Half rounds up (as math.Round above and the UI), not to even as %.1f alone does.
+	return fmt.Sprintf("%.1f %s", math.Round(v*10)/10, unit)
 }
 
 // homePlaces are where a role may put home folders: the folders at the top of

@@ -45,7 +45,7 @@ function useRoleLabel() {
     role ? roleName(resolver.resolveRole(role.project_id, role.role_key).value?.display_name, role.role_key) : "";
 }
 
-/** "Home folder up to 20 GB, from Fabrication lead", and what is owed about it. */
+/** "Home folder up to 20 GiB, from Fabrication lead", and what is owed about it. */
 export function HomeLine({ home }: { home: AccountHome }) {
   const roleLabel = useRoleLabel();
   if (!home.gives_home && !home.own) return null;

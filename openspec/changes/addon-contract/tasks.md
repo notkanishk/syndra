@@ -830,7 +830,7 @@ Decided while building (slice 3, 11 Nov 2026), for the owner:
   4. `fields.oneMappedTo`: "one group on TrueNAS" / "something on TrueNAS"
   (no cut plural, no article, no built plural); MappingScreen uses it.
   5. HomeLimit's Save says why it is off (`schemaReason`, then "Say why…",
-  then "Pick the day…", then "Say how large the limit is, in GB."), the chain
+  then "Pick the day…", then "Say how large the limit is, in GiB."), the chain
   MergeFindings uses plus the size it also needs; a test per reason.
   6. `useSchemaSource(isOperator, enabled)`: My access asks for the fields
   only when a hold is in force. (Since 3.10 the member rail reads

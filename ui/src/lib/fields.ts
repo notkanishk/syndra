@@ -1,4 +1,4 @@
-import { formatBytes } from "@/lib/format";
+import { limitBytes } from "@/lib/format";
 import { formatDecimal } from "@/lib/locale";
 
 /**
@@ -69,7 +69,7 @@ export function formatLimit(value: string | number, unit: string | undefined): s
   if (!Number.isFinite(n)) return String(value);
   switch (unit) {
     case "bytes":
-      return formatBytes(n, { limit: true });
+      return limitBytes(n);
     case "seconds":
       if (n >= 3600 && n % 3600 === 0) return `${n / 3600} ${n === 3600 ? "hour" : "hours"}`;
       if (n >= 60 && n % 60 === 0) return `${n / 60} ${n === 60 ? "minute" : "minutes"}`;

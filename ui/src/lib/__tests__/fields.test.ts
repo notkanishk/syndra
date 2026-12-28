@@ -15,6 +15,7 @@ import {
   roleOf,
   type EntitlementField,
 } from "@/lib/fields";
+import { formatBytes } from "@/lib/format";
 
 // A door-access system: names that are nothing like TrueNAS's, same roles.
 const ACCESS: EntitlementField[] = [
@@ -60,6 +61,20 @@ describe("fields are read by role", () => {
   });
 });
 
+describe("formatBytes (a used amount)", () => {
+  it.each([
+    [1023, "1023 B"],
+    [1024 ** 2 - 1, "1.0 MiB"],
+    [1024 ** 3, "1.0 GiB"],
+    [1024 ** 4, "1.0 TiB"],
+  ])("says %d bytes as %s", (bytes, said) => expect(formatBytes(bytes)).toBe(said));
+
+  // Beside a limit it stops at GiB, as the limit does, so the pair reads in one unit.
+  it("stops at GiB beside a limit", () => {
+    expect(formatBytes(1536 * 1024 ** 3, { upToGiB: true })).toBe("1536.0 GiB");
+  });
+});
+
 describe("formatLimit", () => {
   // The add-on's edges (addons/truenas/home.go humanBytes): the plan's detail
   // and this screen say the same limit in the same words.
@@ -75,6 +90,8 @@ describe("formatLimit", () => {
     [MiB, "1 MiB"],
     [GiB - 1, "1.0 GiB"],
     [GiB, "1 GiB"],
+    [1.25 * GiB, "1.3 GiB"],
+    [1023.5 * GiB, "1023.5 GiB"],
     [1.5 * GiB, "1.5 GiB"],
     [50 * GiB, "50 GiB"],
     [50 * GiB + 1, "50.0 GiB"],

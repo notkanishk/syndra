@@ -143,10 +143,10 @@ describe("giving one person their own limit", () => {
     await waitFor(() => expect(screen.getByText("Ended")).toBeTruthy());
   });
 
-  // The GB field arrives beside "Up to a size". Taller than the choice, it
+  // The GiB field arrives beside "Up to a size". Taller than the choice, it
   // re-centred the row and moved the choice you had just clicked (20 Nov 2026);
   // dense, it is never taller than the Segmented, so the choice stays put.
-  it("draws the GB field no taller than the choice beside it", () => {
+  it("draws the GiB field no taller than the choice beside it", () => {
     wrap(<LimitDialog target="truenas" name="Charlotte Flair" home={base} onClose={vi.fn()} />);
     expect(screen.getByLabelText("Limit in GiB").className).toContain(DENSE_FIELD);
   });
