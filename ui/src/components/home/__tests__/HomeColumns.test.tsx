@@ -2,6 +2,7 @@
 import { motionInTests } from "@/test-utils/motion";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Home } from "@/components/home/Home";
@@ -17,7 +18,7 @@ const state = vi.hoisted(() => ({
   advanced: true,
   requests: [] as unknown[],
   accounts: [] as unknown[],
-  indicators: { unconfirmed_revocations: 0, holds_due: 0 },
+  indicators: { unconfirmed_revocations: 0, holds_due: 0 } as Record<string, unknown>,
   indicatorsReal: true,
   governance: {} as Record<string, unknown>,
   onboarding: { welcome_bundle_configured: true, missed: [] as Array<{ user_id: string }> },
@@ -51,6 +52,8 @@ vi.mock("@/lib/queries/useRequests", () => ({
   useDecideRequest: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock("@/lib/queries/usePropagation", () => ({
+  useGaveUpPropagations: () => ({ data: [] }),
+  useMarkGaveUpSeen: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDrainPropagations: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock("@/lib/queries/useUsers", () => ({
@@ -103,6 +106,8 @@ const grant = { id: "g1", user_id: "u3", project_id: "pLaser", role_key: "operat
 function everyBlock() {
   state.requests = [request];
   state.onboarding = { welcome_bundle_configured: true, missed: [{ user_id: "u9" }] };
+  state.accounts = [{ id: "sa1", name: "Laser kiosk", owner_id: "" }];
+  state.indicators = { unconfirmed_revocations: 0, holds_due: 0, retrying: 1, gave_up: 1, auto_retry: true, unconfirmed_operations: { truenas: 2 } };
   state.governance = {
     ...quiet(),
     expiring_grants: [grant],
@@ -125,6 +130,8 @@ beforeEach(() => {
 });
 
 describe("Home's two columns", () => {
+  // Every card Home can draw is drawn here, so the layout guards (test-setup, starvedShares) see each
+  // one's rows. Counted off the source, so a new card is not let past by a fixture that leaves it empty.
   it("puts each block type in its column, in the board's order", () => {
     everyBlock();
     renderHome();
@@ -138,6 +145,7 @@ describe("Home's two columns", () => {
 
     expect(titles(left)).toEqual([
       "Drift",
+      "Sent again on its own",
       "Direct access ending soon",
       "Systems Syndra could not check",
       "Sent, and not seen back yet",
@@ -145,9 +153,13 @@ describe("Home's two columns", () => {
     expect(titles(right)).toEqual([
       "Open requests",
       "New people without a bundle",
+      "Service accounts to look at",
       "Waiting on a decision",
+      "Not confirmed",
       "Pending changes",
     ]);
+    const source = readFileSync("src/components/home/Home.tsx", "utf8");
+    expect(screen.getAllByTestId("card-count")).toHaveLength(source.match(/<CardHeader\b/g)!.length);
   });
 
   it("says what each column is for", () => {
@@ -371,11 +383,4 @@ describe("the calm line when nothing needs you", () => {
     expect(screen.queryByRole("region", { name: "Time-sensitive" })).toBeNull();
     expect(screen.queryByRole("region", { name: "When you're ready" })).toBeNull();
   });
-});
-
-// The one block no other Home test draws: its rows meet the same guard (starvedShares, test-setup).
-it("draws the service accounts nobody answers for", () => {
-  state.accounts = [{ id: "sa1", name: "Laser kiosk", owner_id: "" }];
-  renderHome();
-  expect(screen.getByRole("link", { name: "Laser kiosk" })).toBeTruthy();
 });

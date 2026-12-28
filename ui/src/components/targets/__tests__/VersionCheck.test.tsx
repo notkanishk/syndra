@@ -359,7 +359,17 @@ describe("the functions row's status column", () => {
     state.health = health;
     renderTarget();
     const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
-    expect(within(row).getByText(word).closest('[class~="tablet:w-(--seat-status)"]')).not.toBeNull();
+    const column = within(row).getByText(word).closest('[class~="tablet:w-(--seat-status)"]');
+    expect(column).not.toBeNull();
+    // Left in every state, like the held StatusSeat: the word never jumps sides between states.
+    expect(column!.className).not.toContain("text-right");
+  });
+
+  it("is held, empty, where the report lists no function", () => {
+    state.health = { ...answering, version_check: { state: "unchanged", version: "TrueNAS-26.04.0", functions: [] } };
+    renderTarget();
+    const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
+    expect(row.querySelector('[class~="tablet:w-(--seat-status)"]')?.textContent).toBe("");
   });
 });
 
