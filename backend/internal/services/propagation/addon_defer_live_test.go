@@ -168,7 +168,7 @@ func TestAVersionHoldHoldsOnlyTheChangesThatNeedItLive(t *testing.T) {
 	t.Cleanup(swap(&requeue, db.RequeuePropagation))
 	heldBy := func(fns ...string) addons.ApplyResponse {
 		return addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported,
-			Why: addons.Why{Reason: addons.ReasonAddonOutdated}, Held: addons.VersionHold{Functions: fns}}
+			Why: addons.Why{Reason: addons.ReasonAddonOutdated}, Held: addons.VersionHold{Functions: fns, Refused: true}}
 	}
 	answers := map[string]addons.ApplyResponse{
 		lock:      heldBy("user.update"),

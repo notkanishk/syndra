@@ -357,7 +357,7 @@ func TestAReplanThatGivesNoFingerprintSaysWhy(t *testing.T) {
 		"refused for the app's version": {
 			plan: addons.PlanResult{Outcome: addons.OutcomeUnreached, Status: 503,
 				Code: addons.CodeTargetVersionUnsupported,
-				Why:  addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update", RetryAfter: 3600}, Held: addons.VersionHold{Functions: []string{"user.update"}}},
+				Why:  addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update", RetryAfter: 3600}, Held: addons.VersionHold{Functions: []string{"user.update"}, Refused: true}},
 			settle: deferred, why: "TrueNAS changed something this needs; nothing was sent. Update the add-on.",
 			held: []string{"user.update"}, delay: time.Hour,
 		},

@@ -196,10 +196,11 @@ func (h *versionHeld) words(what string) (cause, step string) {
 	sent := strings.ToUpper(what[:1]) + what[1:] + "."
 	check := "Check the account in " + productName
 	if len(h.functions) == 0 {
-		return "Syndra's add-on stopped " + strings.Join(h.stopped, ", ") + " after " + productName +
+		return "Syndra's add-on stopped " + listed(h.stopped) + " after " + productName +
 			" accepted a change twice and didn't make it. " + sent, check + ", then press Try again on the system's page."
 	}
-	it := strings.Join(h.stopped, ", ") // a function the schema did not hold is named
+	it := listed(h.stopped) // a function the schema did not hold is named
+	// add appends to both lists in one order, so the same functions compare equal.
 	if slices.Equal(h.stopped, h.functions) {
 		it = "it"
 		if len(h.stopped) > 1 {
@@ -217,7 +218,15 @@ func (h *versionHeld) changed() string {
 	if h.verdict == compat.Missing {
 		how = " does not offer "
 	}
-	return productName + " " + strings.TrimPrefix(h.version, "TrueNAS-") + how + strings.Join(h.functions, ", ")
+	return productName + " " + strings.TrimPrefix(h.version, "TrueNAS-") + how + listed(h.functions)
+}
+
+// listed is names as an English list: "a", "a and b", "a, b and c".
+func listed(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
 // Unwrap says nothing was sent, for a caller that asks no more than that.
