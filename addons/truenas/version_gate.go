@@ -49,8 +49,10 @@ func (s *server) applyFunctions(ctx context.Context, current *Subject, desired d
 	if home.path != "" {
 		needs = append(needs, "filesystem.stat") // is the folder free
 	}
-	if desired.wantsHome {
-		needs = append(needs, reachReads...) // decideHome reads where homes may go
+	if desired.wantsHome && desired.offWish() == nil {
+		// A lock is never held by them (owner, Q14: a revocation still
+		// lands): it makes no home (decideHome), a later apply converges it.
+		needs = append(needs, reachReads...)
 	}
 	switch {
 	case current == nil && !noAccountToSwitchOff(current, desired):

@@ -320,12 +320,28 @@ func TestALockIsNotHeldByItsLimit(t *testing.T) {
 
 // A home folder wanted is read from where homes may go (decideHome), so those
 // reads are needs: one changed holds the apply, named, nothing sent, rather
-// than failing on an unjudged read.
+// than failing on an unjudged read. A lock is never held by them (owner, Q14:
+// a revocation still lands): it is sent, and no home is written; a later
+// apply converges the home.
 func TestAWantedHomeNeedsWhereHomesMayGo(t *testing.T) {
-	s, m := homeServer(t, homeUser, nil, nil)
+	s, m := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],"home":"/var/empty"}]`, nil, nil)
 	changing(t, s, "sharing.smb.query")
-	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"enabled":false,"home":["true"]}}`)
+	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"group":["lab_makers"],"home":["true"]}}`)
 	if rr.Code != 503 || !strings.Contains(rr.Body.String(), `"functions":["sharing.smb.query"]`) || len(m.updates) != 0 {
 		t.Fatalf("want held naming sharing.smb.query, nothing sent: %d %s %v", rr.Code, rr.Body.String(), m.updates)
+	}
+}
+
+// A lock with a home wanted and a read of where homes may go changed: the
+// lock is sent, with no home in it.
+func TestALockIsNotHeldByWhereHomesMayGo(t *testing.T) {
+	s, m := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],"home":"/var/empty"}]`, nil, nil)
+	changing(t, s, "sharing.smb.query")
+	rr := postApply(t, s, `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"enabled":false,"home":["true"]}}`)
+	if out := decodeOutcome(t, rr); rr.Code != 200 || out.Effect != EffectApplied || len(m.updates) != 1 || m.updates[0]["locked"] != true {
+		t.Fatalf("the lock must land: %d %s", rr.Code, rr.Body.String())
+	}
+	if _, home := m.updates[0]["home"]; home {
+		t.Fatalf("a lock wrote a home: %v", m.updates[0])
 	}
 }

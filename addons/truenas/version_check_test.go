@@ -397,3 +397,50 @@ func versionUnsupportedNamingVerdict(t *testing.T, rr *httptest.ResponseRecorder
 		t.Fatalf("want 503 %s naming %s %s, got %d %s", CodeTargetVersionUnsupported, function, verdict, rr.Code, rr.Body.String())
 	}
 }
+
+// Q12: a mapping's values and the home folder's places read through a
+// changed function are refused, 503 TARGET_VERSION_UNSUPPORTED naming it,
+// never offered; a PUT that would check its place through one stores nothing.
+func TestValuesAndSettingsThroughAChangedFunctionAreRefused(t *testing.T) {
+	s := testServer(t, &fakeRPC{users: `[]`, groups: groupsWithAdmin})
+	changing(t, s, "group.query")
+	rr, _ := valuesOf(t, s, FieldGroup)
+	versionUnsupportedNaming(t, rr, []string{"group.query"})
+
+	s = testServer(t, reachFake())
+	changing(t, s, "sharing.smb.query")
+	rr = httptest.NewRecorder()
+	s.handleSettings(rr, httptest.NewRequest("GET", "/settings", nil), nil)
+	versionUnsupportedNaming(t, rr, []string{"sharing.smb.query"})
+
+	rr = putHomeRoot(t, s, "/mnt/tank/main/home_dir")
+	versionUnsupportedNaming(t, rr, []string{"sharing.smb.query"})
+	if root, _ := s.homeRoot(); root != "" {
+		t.Fatalf("a refused PUT stored %q", root)
+	}
+}
+
+// A version the NAS failed to answer is asked again at the next try, before
+// the rest is judged: the report is never read against an unknown version.
+func TestAFailedVersionReadIsAskedAgain(t *testing.T) {
+	at := time.Now()
+	f := &fakeRPC{users: fixtureUsers, groups: fixtureGroups, refuse: map[string]string{"system.version": "no"}}
+	s := testServer(t, f)
+	probeAgain(s, &at)
+	if err := s.nas.call(t.Context(), "user.query", []any{}, nil); !errors.Is(err, ErrBusy) {
+		t.Fatalf("no version: want busy, got %v", err)
+	}
+	if count(f, "core.get_methods") != 0 {
+		t.Fatalf("the report was read without a version: %v", f.calls)
+	}
+
+	delete(f.refuse, "system.version")
+	f.calls = nil
+	at = at.Add(probeCooldown)
+	if err := s.nas.call(t.Context(), "user.query", []any{}, nil); err != nil {
+		t.Fatalf("after the wait: %v", err)
+	}
+	if count(f, "system.version") != 1 || s.nas.Version() == "" {
+		t.Fatalf("the version is asked again: %v, version %q", f.calls, s.nas.Version())
+	}
+}
