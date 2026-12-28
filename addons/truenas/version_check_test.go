@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -547,5 +548,55 @@ func TestAFailedVersionReadIsAskedAgain(t *testing.T) {
 	}
 	if count(f, "system.version") != 1 || s.nas.Version() == "" {
 		t.Fatalf("the version is asked again: %v, version %q", f.calls, s.nas.Version())
+	}
+}
+
+// reconnectOnReply answers method, then reconnects the session, and the new
+// connection's check finds every function unchanged, all before the reply is
+// back with its caller: the gap where call used to judge the read on the new
+// connection's report instead of the one it was made on.
+type reconnectOnReply struct {
+	rpc
+	n      *NAS
+	method string
+	once   sync.Once
+}
+
+func (r *reconnectOnReply) Call(method string, timeout int64, params any) (json.RawMessage, error) {
+	out, err := r.rpc.Call(method, timeout, params)
+	if method == r.method {
+		r.once.Do(func() {
+			r.n.drop()
+			if _, err := r.n.session(context.Background()); err != nil {
+				panic(err)
+			}
+			r.n.mu.Lock()
+			r.n.report = compat.Report{}
+			for name := range deps {
+				r.n.report[name] = compat.Verdict{State: compat.Unchanged}
+			}
+			r.n.mu.Unlock()
+		})
+	}
+	return out, err
+}
+
+// Q12, the purge, across a reconnect: the account read through a changed
+// function on one connection stays unchecked when the session reconnects
+// before the read is marked, so the purge is still held (fails closed).
+func TestAPurgeReadAcrossAReconnectIsStillHeld(t *testing.T) {
+	s, _ := opServer(t)
+	changing(t, s, "user.query")
+	inner := s.nas.client
+	s.nas.dial = func() (rpc, error) { return inner, nil }
+	s.nas.client = &reconnectOnReply{rpc: inner, n: s.nas, method: "user.query"}
+	opened := false
+	s.elevated = func(string) (rpc, error) { opened = true; return nil, errors.New("must not open") }
+	req := OperationRequest{CallID: "c1", Operation: "account.purge", Subject: "sub-1", Actor: "op_1",
+		Params: map[string]any{"elevated_key": "k"}}
+	_, status, err := s.purgeAccount(t.Context(), req)
+	held := new(*versionHeld)
+	if status != 503 || !errors.As(err, held) || !slices.Equal((*held).functions, []string{"user.query"}) || opened {
+		t.Fatalf("want held naming user.query, no elevated session: %d %v opened=%v", status, err, opened)
 	}
 }

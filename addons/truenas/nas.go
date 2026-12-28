@@ -723,10 +723,12 @@ func (n *NAS) call(ctx context.Context, method string, params any, out any) erro
 		return err
 	}
 	n.reads.Add(1)
-	err := n.roundTrip(ctx, method, params, out)
-	// A function the check judges changed: the reply is unchecked
-	// (design-version-check §6.1). While unread, nothing was served (ready).
-	if err == nil && n.verdictOf(method) == compat.Changed {
+	conn, err := n.roundTrip(ctx, method, params, out)
+	// A function the check does not judge unchanged: the reply is unchecked
+	// (design-version-check §6.1). Failing closed: a session that reconnected
+	// since the read went out has a report that is not the read's own
+	// connection's, so the read is marked whatever that report says.
+	if err == nil && !checksOwn[method] && (n.reconnectedSince(conn) || n.verdictOf(method) != compat.Unchanged) {
 		noteUnchecked(ctx, method)
 	}
 	return err
@@ -739,7 +741,7 @@ func (n *NAS) call(ctx context.Context, method string, params any, out any) erro
 // write went out, so it is never answered as "nothing was sent"
 // (unexpectedReply), and it may have landed (createAndConverge).
 func (n *NAS) sendWrite(ctx context.Context, method string, params any, out any) error {
-	err := n.roundTrip(ctx, method, params, out)
+	_, err := n.roundTrip(ctx, method, params, out)
 	if undecodable(err) {
 		return fmt.Errorf("%w: %s", errAnswerUnusable, err.Error())
 	}
@@ -773,24 +775,28 @@ var readMethods = map[string]bool{
 	"system.info": true, "system.version": true, "user.query": true,
 }
 
-// roundTrip issues one JSON-RPC method and classifies the failure.
+// roundTrip issues one JSON-RPC method and classifies the failure. It
+// returns the count of the connection it went out on (conns), for call.
 //
 // The classification matters more than it looks: the backend's accounting
 // distinguishes "nothing happened" from "it refused" from "we do not know", and
 // collapsing them here would make that distinction a fiction one layer up.
-func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any) error {
+func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any) (uint64, error) {
 	c, err := n.session(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	n.ensureProbed(ctx)
 	if err := n.ready(method); err != nil {
-		return fmt.Errorf("%s: %w", method, err)
+		return 0, fmt.Errorf("%s: %w", method, err)
 	}
+	n.mu.Lock()
+	conn := n.conns
+	n.mu.Unlock()
 
 	raw, err := n.invoke(ctx, c, method, params)
 	if err != nil {
-		return fmt.Errorf("%s: %w", method, n.classify(err))
+		return conn, fmt.Errorf("%s: %w", method, n.classify(err))
 	}
 	n.mu.Lock()
 	n.lastRead = n.now()
@@ -798,23 +804,23 @@ func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any)
 
 	result, refusal, err := splitEnvelope(raw)
 	if err != nil {
-		return fmt.Errorf("%s: %w: %w", method, errUnreadable, err)
+		return conn, fmt.Errorf("%s: %w: %w", method, errUnreadable, err)
 	}
 	if refusal != nil {
 		// Checked before `out`, and independently of it. Every mutation on this
 		// add-on passes out == nil, so a refusal noticed only when a result was
 		// wanted would be a refusal never noticed at all — and `user.update`
 		// answering "no" would be reported to the backend as applied.
-		return fmt.Errorf("%s: %w (target error code %d)", method, n.classify(refusal), refusal.Code)
+		return conn, fmt.Errorf("%s: %w (target error code %d)", method, n.classify(refusal), refusal.Code)
 	}
 	if out == nil {
-		return nil
+		return conn, nil
 	}
 	if len(result) == 0 || string(bytes.TrimSpace(result)) == "null" {
 		// No answer at all (design-version-check §5), as decodeAnswer reads it.
-		return fmt.Errorf("%s: %w", method, errNoAnswer)
+		return conn, fmt.Errorf("%s: %w", method, errNoAnswer)
 	}
-	return n.require(method, result, out)
+	return conn, n.require(method, result, out)
 }
 
 // require is the strict decode of a reply, also of one read again into a
@@ -853,6 +859,13 @@ func orZero[T any](p *T) T {
 		return zero
 	}
 	return *p
+}
+
+// reconnectedSince is whether the session is no longer connection conn.
+func (n *NAS) reconnectedSince(conn uint64) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.conns != conn
 }
 
 // verdictOf is a method's verdict in the report: unread while there is none,
