@@ -669,7 +669,7 @@ func (s *server) handleSubjects(w http.ResponseWriter, r *http.Request, _ []byte
 				log.Printf("[STORE] could not persist snapshot: %v", putErr)
 			}
 		}
-		read, err := s.attributed(snap.Subjects, s.homeLimits(ctx, snap.Subjects), snap.Truncated)
+		read, err := s.attributed(snap.Subjects, s.homeLimits(ctx, s.readHomeMap(ctx), snap.Subjects), snap.Truncated)
 		return read, snap.TakenAt, err
 	})
 	if writeCooldown(w, err) {

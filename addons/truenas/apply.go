@@ -133,7 +133,7 @@ func smbWaiting(current *Subject) string {
 // backend's merge base has the limit straight after an apply; left out when
 // the table could not be read, or the gate skipped its reads (judgedAll):
 // unknown, never "no limit".
-func (srv *server) observedFields(ctx context.Context, desired desiredState, s *Subject) map[string]any {
+func (srv *server) observedFields(ctx context.Context, where homeRead, desired desiredState, s *Subject) map[string]any {
 	state := entitlementState(s)
 	if state == nil {
 		return nil
@@ -145,7 +145,7 @@ func (srv *server) observedFields(ctx context.Context, desired desiredState, s *
 		}
 	}
 	if desired.managed[FieldHomeQuota] && judgedAll(ctx, homeLimitReads...) {
-		if limit, read := srv.homeLimits(ctx, []Subject{*s})[s.UID]; read {
+		if limit, read := srv.homeLimits(ctx, where, []Subject{*s})[s.UID]; read {
 			out[FieldHomeQuota] = []string{limit}
 		}
 	}
@@ -1123,11 +1123,12 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		return strings.TrimSpace(base)
 	}
 
-	limitNote := "" // as the plan says it (planOne)
+	where := s.readHomeMap(ctx) // one read of where the home is, for the limit set and the limit read back
+	limitNote := ""             // as the plan says it (planOne)
 	if !c.writes() {
 		// Nothing for user.update. The limit is its own call, and may still be
 		// owed.
-		quota, err := s.convergeQuota(ctx, who, desired, homeAfter, current.UID)
+		quota, err := s.convergeQuota(ctx, who, where, desired, homeAfter, current.UID)
 		if note := ownDatasetWords(err); note != "" {
 			limitNote, err = note, nil // nothing sent: said last, as the plan says it
 		}
@@ -1249,7 +1250,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 	}
 	applied := sure.account
 
-	quota, err := s.convergeQuota(ctx, who, desired, homeAfter, current.UID)
+	quota, err := s.convergeQuota(ctx, who, where, desired, homeAfter, current.UID)
 	if err != nil {
 		// The account update landed; the limit did not. Said, not swallowed:
 		// the next pass sets it.
@@ -1277,7 +1278,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		AccountID:   accountID(applied.UID),
 		Standing:    desired.standingOf(applied),
 		Fingerprint: fingerprintSubject(applied),
-		Observed:    s.observedFields(ctx, desired, applied),
+		Observed:    s.observedFields(ctx, where, desired, applied),
 	}, http.StatusOK, nil
 }
 
@@ -1452,7 +1453,8 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 	if home.path != "" {
 		detail += " Home folder created at " + home.path + "."
 	}
-	if quota, err := s.convergeQuota(ctx, who, desired, home.path, created.UID); err != nil {
+	where := s.readHomeMap(ctx) // one read of where the home is, for the limit set and the limit read back
+	if quota, err := s.convergeQuota(ctx, who, where, desired, home.path, created.UID); err != nil {
 		detail += " " + limitNotSet(err)
 	} else if quota != "" {
 		detail += " " + quota
@@ -1472,7 +1474,7 @@ func (s *server) createAndConverge(ctx context.Context, req ApplyRequest, desire
 		AccountID:   accountID(created.UID),
 		Standing:    desired.standingOf(created),
 		Fingerprint: fingerprintSubject(created),
-		Observed:    s.observedFields(ctx, desired, created),
+		Observed:    s.observedFields(ctx, where, desired, created),
 	}, http.StatusOK, nil
 }
 

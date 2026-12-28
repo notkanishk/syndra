@@ -146,10 +146,9 @@ func (s *server) storageStatus(ctx context.Context, req OperationRequest) (Opera
 // dataset, other members' homes included (Rey's files in a home that is
 // not his are his), each table read through the shared copy (quotaTable).
 type memberCount struct {
-	uid    int64
-	shares []smbShare
-	mounts datasetMap
-	table  func(string) map[int64]PlaceUsage
+	uid int64
+	homeMap
+	table func(string) map[int64]PlaceUsage
 	// seen is how fresh the tables behind the count are: the least fresh of
 	// them, so the card is dated by its oldest copy, never by now.
 	seen *Observed
@@ -158,15 +157,11 @@ type memberCount struct {
 // countFor makes uid's count. fresh asks for a read of each table now,
 // within its cooldown (fresh.go).
 func (s *server) countFor(ctx context.Context, uid int64, fresh bool) (memberCount, error) {
-	shares, err := s.enabledShares(ctx)
+	m, err := s.homeMap(ctx)
 	if err != nil {
 		return memberCount{}, err
 	}
-	mounts, err := s.datasetMounts(ctx)
-	if err != nil {
-		return memberCount{}, err
-	}
-	c := memberCount{uid: uid, shares: shares, mounts: mounts, seen: &Observed{}}
+	c := memberCount{uid: uid, homeMap: m, seen: &Observed{}}
 	tables := map[string]map[int64]PlaceUsage{} // each at most once per load: a second fresh ask would meet its own cooldown
 	c.table = func(dataset string) map[int64]PlaceUsage {
 		if t, read := tables[dataset]; read {
@@ -265,7 +260,7 @@ func (c memberCount) meters() ([]Meter, error) {
 // only the place that is that dataset says locked.
 func (c memberCount) place(p Place) (*PlaceUsage, string) {
 	if p.Home {
-		u, locked := homeUsage(c.shares, c.mounts, p.Path, c.uid, c.table)
+		u, locked := homeUsage(c.homeMap, p.Path, c.uid, c.table)
 		if locked {
 			return nil, notCountedLocked
 		}
@@ -289,15 +284,15 @@ func (c memberCount) place(p Place) (*PlaceUsage, string) {
 // of the dataset holding its files (homeAt), the bytes saved there and the
 // limit that applies to it. nil when that cannot be read, and locked when a
 // locked dataset is why: never 0.
-func homeUsage(shares []smbShare, m datasetMap, home string, uid int64, table func(string) map[int64]PlaceUsage) (u *PlaceUsage, locked bool) {
-	dataset, _, _, locked := homeAt(shares, m, home)
-	if locked {
+func homeUsage(m homeMap, home string, uid int64, table func(string) map[int64]PlaceUsage) (u *PlaceUsage, locked bool) {
+	at := homeAt(m, home)
+	if at.locked {
 		return nil, true
 	}
-	if dataset == "" {
+	if at.dataset == "" {
 		return nil, false
 	}
-	t := table(dataset)
+	t := table(at.dataset)
 	if t == nil {
 		return nil, false
 	}
@@ -305,19 +300,38 @@ func homeUsage(shares []smbShare, m datasetMap, home string, uid int64, table fu
 	return &row, false
 }
 
+// homeSpot is where a home folder is (homeAt).
+type homeSpot struct {
+	share  smbShare // the share it is reached through
+	inside string   // its path inside that share
+	// inShare is whether it is inside a share, below its root: the only homes
+	// any reader counts.
+	inShare bool
+	// dataset holds its files, the home's own when it is a dataset of its own
+	// (own: made by hand), else the one holding its parent; a user quota there
+	// is the limit that applies to it, whoever set it (tasks 6.10d).
+	dataset string
+	own     bool
+	// inPlace is whether its parent is a home place (homePlaceAt), the only
+	// homes whose limit is written.
+	inPlace bool
+	// locked when its dataset, or the one around it, is: then its files cannot
+	// be read.
+	locked bool
+}
+
 // homeAt is where a home folder is, the one rule every reader (the card,
-// /homes, /subjects, storage.home_bytes) and the writer (quotaOwed) share:
-// dataset holds its files, the home's own when it is a dataset of its own
-// (own: made by hand), else the one holding its parent; a user quota there is
-// the limit that applies to it, whoever set it (tasks 6.10d). inPlace is
-// whether its parent is a home place (homePlaceAt), the only homes whose
-// limit is written. locked when its dataset, or the one around it, is: then
-// its files cannot be read.
-func homeAt(shares []smbShare, m datasetMap, home string) (dataset string, own, inPlace, locked bool) {
+// /homes, /subjects, storage.home_bytes) and the writer (quotaOwed) share,
+// over the clean path: a home written loosely is the same home to all of them.
+func homeAt(m homeMap, home string) homeSpot {
 	home = path.Clean(home)
 	dir := path.Dir(home)
-	dataset = datasetAt(m, home)
-	own = m.at[home] != ""
-	inPlace = homePlaceAt(shares, m, dir)
-	return dataset, own, inPlace, m.locked[dataset] || m.locked[datasetAt(m, dir)]
+	sh, inside, ok := shareAt(m.shares, home)
+	dataset := datasetAt(m.mounts, home)
+	return homeSpot{
+		share: sh, inside: inside, inShare: ok && inside != "",
+		dataset: dataset, own: m.mounts.at[home] != "",
+		inPlace: homePlaceAt(m.shares, m.mounts, dir),
+		locked:  m.mounts.locked[dataset] || m.mounts.locked[datasetAt(m.mounts, dir)],
+	}
 }

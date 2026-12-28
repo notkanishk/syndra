@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"path"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -141,11 +143,11 @@ func homeFields(p string) map[string]any {
 // Within an apply whose gate left any of its functions unjudged (a lock, which
 // its limit never holds: applyFunctions), it is skipped, and the limit stays
 // as TrueNAS holds it.
-func (s *server) convergeQuota(ctx context.Context, who caller, desired desiredState, home string, uid int64) (string, error) {
+func (s *server) convergeQuota(ctx context.Context, who caller, where homeRead, desired desiredState, home string, uid int64) (string, error) {
 	if !judgedAll(ctx, limitFunctions...) {
 		return "", nil
 	}
-	dataset, want, owed, err := s.quotaOwed(ctx, desired, home, uid)
+	dataset, want, owed, err := s.quotaOwed(ctx, where, desired, home, uid)
 	if err != nil || !owed {
 		// Only the limit's reads so far: the limit itself was not sent.
 		if err != nil {
@@ -206,13 +208,14 @@ func quotaWords(want int64) string {
 // Only for a home that sits in one of the home places (homeAt's inPlace). A
 // user quota is per dataset, so on a home made by hand somewhere else (a
 // share's root, say) it would cap everything the person owns in the whole
-// share. Where the home is is read live, as homeLimits reads it.
+// share. Where the home is is read live, once per plan or apply (where), as
+// homeLimits reads it.
 //
 // The limit held is read where it applies (homeAt). A home that is itself a
 // dataset (made by hand: home_create makes a folder) is never written to
 // (owner, 28 Dec 2026: no refquota while homes are folders): a limit wanted
 // there other than the one it holds is homeOwnDataset.
-func (s *server) quotaOwed(ctx context.Context, desired desiredState, home string, uid int64) (dataset string, want int64, owed bool, err error) {
+func (s *server) quotaOwed(ctx context.Context, where homeRead, desired desiredState, home string, uid int64) (dataset string, want int64, owed bool, err error) {
 	if !desired.managed[FieldHomeQuota] || home == "" || (desired.homeQuota == 0 && !desired.homeUnlimited) {
 		return "", 0, false, nil
 	}
@@ -220,18 +223,15 @@ func (s *server) quotaOwed(ctx context.Context, desired desiredState, home strin
 	if desired.homeUnlimited {
 		want = 0 // TrueNAS's "no quota"
 	}
-	shares, err := s.enabledShares(ctx)
+	m, err := where()
 	if err != nil {
 		return "", 0, false, fmt.Errorf("read where home folders may go: %w", err)
 	}
-	mounts, err := s.datasetMounts(ctx)
-	if err != nil {
-		return "", 0, false, fmt.Errorf("read where home folders may go: %w", err)
-	}
-	dataset, own, inPlace, _ := homeAt(shares, mounts, home)
-	if !inPlace {
+	at := homeAt(m, home)
+	if !at.inPlace {
 		return "", 0, false, nil
 	}
+	dataset = at.dataset
 	var rows []quotaRow
 	if err := s.nas.call(ctx, "pool.dataset.get_quota", []any{dataset, "USER", []any{[]any{"id", "=", uid}}}, &rows); err != nil {
 		return "", 0, false, fmt.Errorf("read the home folder limit: %w", err)
@@ -245,7 +245,7 @@ func (s *server) quotaOwed(ctx context.Context, desired desiredState, home strin
 	switch {
 	case held == want:
 		return dataset, want, false, nil
-	case own:
+	case at.own:
 		return "", 0, false, homeOwnDataset{held: held}
 	}
 	return dataset, want, true, nil
@@ -257,26 +257,48 @@ func (s *server) quotaOwed(ctx context.Context, desired desiredState, home strin
 // where it applies, as /homes reads it (homeUsage), for every home in a share.
 // An account with no home in a share, or whose table could not be read, is
 // left out: its limit is unknown, which is never "no limit".
-func (s *server) homeLimits(ctx context.Context, subjects []Subject) map[int64]string {
-	shares, err := s.enabledShares(ctx)
-	if err != nil {
-		return nil
-	}
-	mounts, err := s.datasetMounts(ctx)
+func (s *server) homeLimits(ctx context.Context, where homeRead, subjects []Subject) map[int64]string {
+	m, err := where()
 	if err != nil {
 		return nil
 	}
 	table := s.quotaTables(ctx)
 	out := map[int64]string{}
 	for _, sub := range subjects {
-		if _, inside, ok := shareAt(shares, path.Clean(sub.Home)); !ok || inside == "" {
+		if !homeAt(m, sub.Home).inShare {
 			continue
 		}
-		if u, _ := homeUsage(shares, mounts, sub.Home, sub.UID, table); u != nil {
+		if u, _ := homeUsage(m, sub.Home, sub.UID, table); u != nil {
 			out[sub.UID] = strconv.FormatInt(u.QuotaBytes, 10)
 		}
 	}
 	return out
+}
+
+// homeMap is one read of where homes are: the shares and the datasets, all
+// homeAt needs.
+type homeMap struct {
+	shares []smbShare
+	mounts datasetMap
+}
+
+// homeRead is where homes are, read on first asking and answered from that
+// one read after: one read per plan, per apply or per /subjects (quotaOwed,
+// homeLimits), never one per account. A failed read stays failed for the rest
+// of it.
+type homeRead func() (homeMap, error)
+
+func (s *server) readHomeMap(ctx context.Context) homeRead {
+	return sync.OnceValues(func() (homeMap, error) { return s.homeMap(ctx) })
+}
+
+// homeMap reads where homes are now.
+func (s *server) homeMap(ctx context.Context) (m homeMap, err error) {
+	if m.shares, err = s.enabledShares(ctx); err != nil {
+		return homeMap{}, err
+	}
+	m.mounts, err = s.datasetMounts(ctx)
+	return m, err
 }
 
 // quotaTables reads each dataset's user quota table (userQuotas) once, on
@@ -293,13 +315,21 @@ func (s *server) quotaTables(ctx context.Context) func(string) map[int64]PlaceUs
 	}
 }
 
-// humanBytes says a limit the way a person reads one.
+// humanBytes says a limit the way a person reads one: in the largest unit, up
+// to GiB, in which its rounded figure is under 1024, so a small limit set by
+// hand is never "0.0 GiB" and one a byte short is never "1024.0 MiB".
 func humanBytes(n int64) string {
-	const gib = 1 << 30
-	if n%gib == 0 {
-		return fmt.Sprintf("%d GiB", n/gib)
+	v, unit := float64(n), "B"
+	for _, next := range []string{"KiB", "MiB", "GiB"} {
+		if math.Round(v*10) < 10240 {
+			break
+		}
+		v, unit = v/1024, next
 	}
-	return fmt.Sprintf("%.1f GiB", float64(n)/gib)
+	if v == math.Trunc(v) {
+		return fmt.Sprintf("%.0f %s", v, unit)
+	}
+	return fmt.Sprintf("%.1f %s", v, unit)
 }
 
 // homePlaces are where a role may put home folders: the folders at the top of
@@ -408,7 +438,7 @@ func (s *server) readHomes(ctx context.Context) (HomesResponse, error) {
 	if err != nil {
 		return HomesResponse{}, err
 	}
-	shares, err := s.enabledShares(ctx)
+	m, err := s.homeMap(ctx)
 	if err != nil {
 		return HomesResponse{}, err
 	}
@@ -417,21 +447,17 @@ func (s *server) readHomes(ctx context.Context) (HomesResponse, error) {
 	if err != nil {
 		return HomesResponse{}, unreadable(err)
 	}
-	mounts, err := s.datasetMounts(ctx)
-	if err != nil {
-		return HomesResponse{}, err
-	}
 	out := HomesResponse{Homes: []HomeUsage{}, QuotaRead: true}
 	tableOf := s.quotaTables(ctx)
 	for _, sub := range snap.Subjects {
-		if _, inside, ok := shareAt(shares, sub.Home); !ok || inside == "" {
+		if !homeAt(m, sub.Home).inShare {
 			continue
 		}
 		h := HomeUsage{Username: sub.Username, AccountID: accountID(sub.UID), Subject: at.subjectOf[rowOf(&sub)], Home: sub.Home}
 		// Read as the member's card reads it (homeUsage). One not read makes
 		// the list partial; a locked one is that home's alone (owner, 21 Nov
 		// 2026): never a 0.
-		if u, locked := homeUsage(shares, mounts, sub.Home, sub.UID, tableOf); locked {
+		if u, locked := homeUsage(m, sub.Home, sub.UID, tableOf); locked {
 			h.NotCounted = notCountedLocked
 		} else if u == nil {
 			out.QuotaRead = false
