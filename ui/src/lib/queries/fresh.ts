@@ -25,7 +25,7 @@ export interface Stale {
  * (`common/stale.json`). Named here, never written as a
  * quoted value after `reason:`, which the repo guard reads as a fixed reason Syndra writes.
  */
-export const STALE = { cached: "cached", cooldown: "cooldown", unreachable: "unreachable" } as const;
+export const STALE = { cached: "cached", cooldown: "cooldown", unreachable: "unreachable", unchecked: "unchecked" } as const;
 
 /** The same path, asking the target itself. Only the literal `true` is read by the backend. */
 export function withFresh(path: string): string {
@@ -43,7 +43,9 @@ export function cooldownOf(error: unknown, since?: number): Stale | undefined {
  * One "Read again" for one card: the card's own GET, with `fresh=true`, whose
  * answer replaces what is cached under the card's key. It throws what the
  * backend refused (a 429 cooldown is `cooldownOf`), and keeps it in `error`
- * until the next press.
+ * until the next press. It answers the reply itself: `pending` ends before the
+ * cache's subscribers redraw, so a caller judging what the read found judges
+ * this, never the page's copy.
  */
 export function useReadAgain<T>(queryKey: QueryKey, path: string, read: (path: string) => Promise<T> = (p) => request<T>(p)) {
   // Not `useQueryClient`, which throws without a provider: a page that never presses needs none.
@@ -51,7 +53,7 @@ export function useReadAgain<T>(queryKey: QueryKey, path: string, read: (path: s
   const [error, setError] = useState<unknown>(null);
   const [errorAt, setErrorAt] = useState<number>();
   const [pending, setPending] = useState(false);
-  async function press() {
+  async function press(): Promise<T> {
     setError(null);
     setPending(true);
     try {
@@ -59,7 +61,9 @@ export function useReadAgain<T>(queryKey: QueryKey, path: string, read: (path: s
       // worth protecting: cancelling a first load with nothing cached reverts it to idle, with no data
       // and no error, which a list draws as empty.
       if (client?.getQueryData(queryKey) !== undefined) await client.cancelQueries({ queryKey });
-      client?.setQueryData(queryKey, await read(withFresh(path)));
+      const reply = await read(withFresh(path));
+      client?.setQueryData(queryKey, reply);
+      return reply;
     } catch (e) {
       setError(e);
       setErrorAt(Date.now());

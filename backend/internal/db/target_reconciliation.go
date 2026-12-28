@@ -50,12 +50,17 @@ const (
 	// `conflicts`, add-on contract 7t-3), so nothing it lists may be concluded
 	// from. Waiting does not end it; updating the add-on does.
 	UnreconciledAddonOutdated = "addon_outdated"
+	// UnreconciledAddonHeld — the add-on's app changed a function the read
+	// needs (its version check, design-version-check §6.1, §14): the read was
+	// unchecked, or refused naming the functions. Not an add-on older than
+	// this backend; updating the add-on ends it all the same.
+	UnreconciledAddonHeld = "addon_held"
 )
 
 func validUnreconciledReason(r string) bool {
 	switch r {
 	case UnreconciledUnreachable, UnreconciledAddonUnreachable, UnreconciledAppUnreachable, UnreconciledStaleRead, UnreconciledTruncated,
-		UnreconciledReadRefused, UnreconciledFindingsUnrecorded, UnreconciledAddonOutdated:
+		UnreconciledReadRefused, UnreconciledFindingsUnrecorded, UnreconciledAddonOutdated, UnreconciledAddonHeld:
 		return true
 	default:
 		return false
@@ -66,7 +71,7 @@ func validUnreconciledReason(r string) bool {
 // vocabulary and never the value, so a caller that reached here holding
 // something it should not cannot write it into the error either.
 var ErrUnreconciledReason = errors.New(
-	"unreconciled reason must be one of: target_unreachable, addon_unreachable, app_unreachable, read_stale, read_truncated, read_refused, findings_unrecorded, addon_outdated")
+	"unreconciled reason must be one of: target_unreachable, addon_unreachable, app_unreachable, read_stale, read_truncated, read_refused, findings_unrecorded, addon_outdated, addon_held")
 
 // TargetReconciliation is how current Syndra's picture of a target is.
 //

@@ -122,6 +122,8 @@ type way struct {
 	// notKept is the no-copy reason of a row that may not show a kept copy,
 	// when it is not reason itself.
 	notKept string
+	// notKeptCause is that answer's cause: unchecked says its own sentence (9h).
+	notKeptCause string
 	// wait is the add-on's own Retry-After, which every answer carries as
 	// sent, when it set one.
 	wait string
@@ -173,7 +175,7 @@ func ways() []way {
 		// that can carry a copy shows it, dated and marked unchecked; one that
 		// must conclude (the dormant list) answers no copy as addon_outdated
 		// (design-version-check §6.1). Its other paths answer the app down.
-		{name: "unchecked", reason: addons.ReasonUnchecked, notKept: addons.ReasonAddonOutdated, kept: true,
+		{name: "unchecked", reason: addons.ReasonUnchecked, notKept: addons.ReasonAddonOutdated, notKeptCause: addons.CauseUnchecked, kept: true,
 			serve: func(t *testing.T, secret string) string {
 				return stubServer(t, secret, keptCopiesHandler(t, addons.ReasonUnchecked)).URL
 			},
@@ -350,7 +352,7 @@ func TestEveryReadAnswersOneWay(t *testing.T) {
 					noEmptyValue(t, "", read)
 				case w.notKept != "":
 					// Unchecked: waiting does not end it, so no Retry-After.
-					assertNotRead(t, rr, got, w.notKept, w.cause, false)
+					assertNotRead(t, rr, got, w.notKept, w.notKeptCause, false)
 				default:
 					assertNotRead(t, rr, got, w.reason, w.cause, true)
 					if w.wait != "" && rr.Header().Get("Retry-After") != w.wait {

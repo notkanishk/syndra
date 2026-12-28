@@ -473,7 +473,7 @@ func unmanaged(accounts []addons.TargetAccount) []UnmanagedAccount {
 }
 
 // planHeld is a plan answered and not concluded from (task 9g), with the
-// reconciliation word the pass halts in: addon_outdated for one read through
+// reconciliation word the pass halts in: addon_held for one read through
 // a function the add-on's app changed, read_stale for the add-on's copy.
 type planHeld struct {
 	reason string
@@ -599,7 +599,7 @@ func convergeBound(ctx context.Context, target string, bindings []db.TargetBindi
 	// Unchecked is the only refusal reachable here: planChunk turns a plan
 	// with no read time into a failed outcome, refused above.
 	if _, err := answer.Read(); err != nil {
-		return 0, findings, planHeld{db.UnreconciledAddonOutdated, err}
+		return 0, findings, planHeld{db.UnreconciledAddonHeld, err}
 	}
 	if !answer.Current {
 		return 0, findings, planHeld{db.UnreconciledStaleRead, errors.New("the target's plan was answered from the add-on's copy, not a live read")}

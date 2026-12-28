@@ -41,6 +41,12 @@ export function waitReasonLine(
   }
 }
 
+/**
+ * A change the add-on held for its version check: its row's `held_by` names the functions (design-version-check
+ * §14), which this line never says, so it reads the same in Basic and Advanced. An add-on update lifts it.
+ */
+export const waitsForAddonLine = (system: string) => `Waits for ${system}'s add-on to be updated`;
+
 /** A change Zitadel refused outright when it was sent (`refused:<cause>`, db.WaitReasonRefused). */
 export function isRefused(reason: string | undefined | null): boolean {
   return Boolean(reason?.startsWith("refused:"));

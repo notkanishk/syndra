@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Version check 9h · the notice, the function list, an unchecked read</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="ds/syndra/fonts/fonts.css">
+<link rel="stylesheet" href="ds/syndra/_ds_bundle.container.css">
+<link rel="stylesheet" href="ds/syndra/styles.css">
+<script src="ds/syndra/_ds_bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<style>body{margin:0;container-type:inline-size;container-name:syndra-frame;background:var(--ground);color:var(--ink);font-family:var(--font-sans)} a:not([class]){color:var(--accent-text);text-decoration:none} a:not([class]):hover{color:var(--focus-ring)}
+
+/* ── The board's own chrome (A-24's, renamed). Not product UI. ───────────── */
+.v9b-fig{display:flex;flex-direction:column;gap:12px;margin:0}
+.v9b-cap{display:flex;align-items:baseline;gap:12px}
+.v9b-n{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:26px;padding:0 8px;box-sizing:border-box;border-radius:var(--radius-pill);border:1px solid var(--line-strong);font-size:12.5px;font-weight:700}
+.v9b-n.rec{border-color:var(--accent);background:var(--accent);color:var(--accent-ink)}
+.v9b-t{font-size:16px;font-weight:600}
+.v9b-d{font-size:12.5px;font-weight:600;color:var(--muted);padding:2px 10px;border-radius:var(--radius-pill);border:1px solid var(--line-strong)}
+.v9b-r{font-size:12.5px;font-weight:600;color:var(--accent-text)}
+.v9b-fig figcaption{font-size:14px;line-height:1.6;color:var(--muted);text-wrap:pretty}
+.v9b-note{margin:0;font-size:13.5px;line-height:1.6;color:var(--muted);text-wrap:pretty}
+
+/* ── A frame: the system page's "Whether changes can land" region, at 720 and at 390.
+   The density tokens are D-1's, restated so the frame reads the same whichever copy of the
+   design system the canvas holds. ── */
+.v9{min-height:var(--v9-h);background:var(--canvas);color:var(--ink);
+  --text-page:28px;--text-heading:22px;--text-title:17px;--text-body:14px;--text-small:13px;--text-fine:12.5px;
+  --control-sm:30px;--measure:60ch;--card-x:20px;--row-y:10px;--dot-indent:14px}
+.v9-page{display:flex;flex-direction:column;gap:16px;padding:24px 22px;box-sizing:border-box}
+.v9-page h2{margin:0 0 -2px}
+.v9-cap{margin:8px 0 -6px;padding-left:10px;border-left:1px dashed var(--line-strong);font-family:var(--font-mono);font-size:12.5px;color:var(--faint)}
+
+/* Drawn with inline rules because the system has no exported part for them yet: the reach card's
+   Reading row (local to TargetOverview.tsx), the Read again block (HealthTryAgain, local), the
+   function list (new in 9h), and the read strip's unchecked line (ReadFreshness, new reason). */
+.v9-reading{display:flex;align-items:flex-start;gap:8px;padding:10px 20px;border-top:1px solid var(--divider)}
+.v9-reading.first{border-top:0}
+.v9-reading .w{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font-size:14px;font-weight:600}
+.v9-reading .w small{font-size:13px;font-weight:400;color:var(--faint)}
+.v9-reading.warn .w{color:var(--warn-text)}
+.v9-reading.danger .w{color:var(--danger-text)}
+.v9-reading p{margin:2px 0 0;max-width:60ch;font-size:14px;line-height:1.5;color:var(--muted);text-wrap:pretty}
+.v9-dot{display:inline-flex;flex:none;margin-top:8px}
+.v9-pips{display:inline-flex;gap:3px;align-self:center}
+.v9-pips i{width:5px;height:5px;border-radius:50%;background:var(--healthy)}
+.v9-again{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:10px}
+.v9-again span{flex:1 1 240px;min-width:0;font-size:13px;color:var(--muted)}
+.v9-again.lone{margin:0;padding:12px 20px 14px;border-top:1px solid var(--divider)}
+.v9-k{width:170px;flex:none;font-size:14px;color:var(--muted)}
+.v9-v{min-width:0;flex:1;font-size:14px}
+.v9-grow{min-width:0;flex:1 1 220px;font-size:14px}
+.v9-grow .type-mono{display:block;margin-top:2px;font-size:12.5px;color:var(--muted)}
+.v9-num{width:110px;flex:none;text-align:right;font-size:14px;font-variant-numeric:tabular-nums}
+.v9-seat{display:flex;flex:none;align-items:center;justify-content:flex-end;gap:8px;margin-left:auto}
+.v9-chev{flex:none;color:var(--faint);font-size:13px}
+.v9-fns{margin:0;padding:0;list-style:none}
+.v9-fns li{display:grid;grid-template-columns:minmax(0,1fr) 64px 150px;align-items:baseline;gap:2px 16px;padding:8px 20px;border-top:1px solid var(--divider)}
+.v9-fns .type-mono{font-size:12.5px;overflow-wrap:anywhere}
+.v9-fns .use{font-size:13px;color:var(--faint)}
+.v9-fns .res{display:inline-flex;align-items:flex-start;gap:8px;font-size:13px;color:var(--faint)}
+.v9-fns .res.warn{font-weight:600;color:var(--warn-text)}
+.v9-fns .res .v9-dot{margin-top:7px}
+.v9-fns .more{grid-column:1 / -1;display:flex;flex-direction:column;gap:2px;padding:2px 0 4px;font-size:13px;color:var(--muted)}
+.v9-fns .more i{font-style:normal;color:var(--faint)}
+.v9-fnscap{margin:0;padding:10px 20px 14px;max-width:64ch;font-size:12.5px;color:var(--faint);text-wrap:pretty}
+.v9-outcome{display:flex;align-items:flex-start;gap:10px;padding:2px 20px}
+.v9-outcome h3{margin:0;font-family:var(--font-display);font-size:17px;line-height:1.3;font-weight:600}
+.v9-outcome p{margin:2px 0 0;max-width:60ch;font-size:14px;line-height:1.5;text-wrap:pretty}
+.v9-outcome p + p{font-size:13px;color:var(--faint)}
+.v9-outcome .v9-dot{margin-top:9px}
+.v9-strip{display:flex;align-items:flex-start;gap:8px;padding:0 20px 10px;font-size:12.5px;color:var(--warn-text)}
+.v9-strip.bare{padding:0}
+.v9-strip .v9-dot{margin-top:6px}
+.v9-line{margin:0;padding:10px 20px 14px;max-width:64ch;font-size:13px;color:var(--muted);text-wrap:pretty}
+.v9-fig{padding:0 20px 10px;font-family:var(--font-display);font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.v9-fig small{font-family:var(--font-sans);font-size:13px;font-weight:400;color:var(--faint)}
+.v9-band{display:flex;align-items:flex-end;gap:2px;height:44px;padding:0 20px}
+.v9-band i{flex:1;min-width:0;border-radius:2px 2px 0 0;background:var(--accent)}
+.v9-band i.gap{height:100%;background:repeating-linear-gradient(135deg,var(--chart-hatch) 0 1.5px,transparent 1.5px 5px)}
+.v9-who{width:170px;flex:none;font-size:14px;font-weight:600}
+.v9-stale{border-radius:var(--radius-card);border:1px solid var(--line-strong);background:var(--canvas)}
+.v9-stale h3{margin:0;padding:16px 20px 8px;font-family:var(--font-display);font-size:17px;line-height:1.3;font-weight:600}
+.v9-stale .r{display:flex;flex-wrap:wrap;gap:4px 16px;padding:10px 20px;border-top:1px solid var(--divider)}
+@container syndra-frame (max-width:600px){.v9-page{padding:20px 16px}.v9-k{width:auto;flex:1 1 100%}.v9-who{width:auto;flex:1 1 100%}.v9-fns li{grid-template-columns:minmax(0,1fr) auto}.v9-fns .use{display:none}}
+</style>
+</helmet>
+
+<sc-if value="{{ isBoard }}" hint-placeholder-val="{{ true }}">
+<div style="padding:80px 72px 110px;display:flex;flex-direction:column;gap:60px;background:var(--ground);min-height:100vh">
+
+  <header data-screen-label="{{ boardLabel }}" style="display:flex;flex-direction:column;gap:16px;max-width:1100px">
+    <span class="type-label" style="color:var(--label)">{{ boardEyebrow }}</span>
+    <h1 class="type-page-title" style="margin:0;font-size:44px;line-height:1.1">{{ boardTitle }}</h1>
+    <p style="margin:0;font-size:17px;line-height:1.65;color:var(--muted);text-wrap:pretty">{{ boardLede }}</p>
+  </header>
+
+  <sc-for list="{{ groups }}" as="g" hint-placeholder-count="4">
+    <section data-screen-label="{{ g.title }}" style="display:flex;flex-direction:column;gap:26px">
+      <div style="display:flex;flex-direction:column;gap:6px;max-width:1100px"><span class="type-label" style="color:var(--label)">{{ g.eyebrow }}</span><h2 class="type-section-title" style="margin:0">{{ g.title }}</h2><p style="margin:0;font-size:15px;line-height:1.6;color:var(--muted);text-wrap:pretty">{{ g.note }}</p></div>
+      <div style="display:flex;flex-wrap:wrap;gap:40px 36px;align-items:flex-start">
+        <sc-for list="{{ g.frames }}" as="f" hint-placeholder-count="2">
+          <figure class="v9b-fig" data-screen-label="{{ f.label }}">
+            <div class="v9b-cap"><span class="v9b-n {{ f.nClass }}">{{ f.n }}</span><span class="v9b-t">{{ f.label }}</span><span class="v9b-d">{{ f.dial }}</span><sc-if value="{{ f.rec }}" hint-placeholder-val="{{ false }}"><span class="v9b-r">Recommended</span></sc-if></div>
+            <div style="width:{{ f.w }}px;height:{{ f.h }}px;overflow:hidden;border-radius:var(--radius-inner);border:{{ f.edge }};background:var(--canvas)"><dc-import name="Frame" frame-src="{{ f.src }}" style="width:100%;height:100%" hint-size="100%,100%"></dc-import></div>
+            <figcaption style="max-width:{{ f.w }}px">{{ f.note }}</figcaption>
+          </figure>
+        </sc-for>
+      </div>
+    </section>
+  </sc-for>
+
+  <section style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px;max-width:1496px">
+    <div class="card" style="padding:22px 24px;display:flex;flex-direction:column;gap:10px">
+      <span class="type-label" style="color:var(--label)">{{ footLeftLabel }}</span>
+      <p class="v9b-note" style="font-size:14px">{{ footLeft }}</p>
+    </div>
+    <div class="card" style="padding:22px 24px;display:flex;flex-direction:column;gap:10px;border-color:var(--accent-line)">
+      <span class="type-label" style="color:var(--label)">{{ footRightLabel }}</span>
+      <p class="v9b-note" style="font-size:14px">{{ footRight }}</p>
+    </div>
+  </section>
+</div>
+</sc-if>
+
+<sc-if value="{{ isFrame }}" hint-placeholder-val="{{ false }}">
+<div class="v9" data-theme="{{ theme }}" style="--v9-h:{{ frameH }}px">
+<x-import component-from-global-scope="Syndra.SyndraRoot" pathname="{{ pathname }}" data="{{ rootData }}" hint-size="100%,100vh">
+
+<sc-if value="{{ isLand }}" hint-placeholder-val="{{ true }}">
+<div class="v9-page">
+  <h2 class="type-section-title">Whether changes can land</h2>
+
+  <sc-if value="{{ showNotice }}" hint-placeholder-val="{{ true }}">
+    <x-import component-from-global-scope="Syndra.Notice" tone="{{ noticeTone }}" title="{{ noticeTitle }}" next="{{ noticeNext }}" hint-size="100%,210px">
+      {{ noticeBody }}
+      <div class="v9-again">
+        <x-import component-from-global-scope="Syndra.Button" variant="outline" size="sm" hint-size="104px,30px">Read again</x-import>
+        <sc-if value="{{ noticeHasList }}" hint-placeholder-val="{{ false }}"><x-import component-from-global-scope="Syndra.Button" variant="outline" size="sm" hint-size="162px,30px">Show what changed</x-import></sc-if>
+        <span></span>
+      </div>
+    </x-import>
+  </sc-if>
+
+  <sc-if value="{{ showOutcome }}" hint-placeholder-val="{{ false }}">
+    <div class="v9-outcome">
+      <span class="v9-dot"><x-import component-from-global-scope="Syndra.StatusDot" tone="healthy" hint-size="6px,6px"></x-import></span>
+      <div><h3>Checked fine</h3><p>TrueNAS 26.04.0 answers every function Syndra uses the way its add-on expects.</p><p>Syndra sends what waited, or it waits for you in Pending changes.</p></div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ showLedger }}" hint-placeholder-val="{{ false }}">
+    <x-import component-from-global-scope="Syndra.Card" hint-size="100%,330px">
+      <x-import component-from-global-scope="Syndra.CardHeader" title="Held for an add-on update" note="TrueNAS 26.04.0. Everything else works. Update the add-on." tone="danger" hint-size="100%,46px"></x-import>
+      <div class="v9-reading danger first">
+        <span class="v9-dot"><x-import component-from-global-scope="Syndra.StatusDot" tone="danger" hint-size="6px,6px"></x-import></span>
+        <div><div class="w">3 people whose access was revoked still have it</div><p>Their revocations wait unsent. They are listed under Withdrawn access.</p></div>
+      </div>
+      <sc-for list="{{ ledger }}" as="l" hint-placeholder-count="3">
+        <x-import component-from-global-scope="Syndra.CardRow" hint-size="100%,56px">
+          <span class="v9-grow">{{ l.label }}<span class="type-mono">{{ l.fn }}</span></span>
+          <span class="v9-seat"><x-import component-from-global-scope="Syndra.StatusSeat" tone="warn" word="{{ l.word }}" hint-size="120px,24px"></x-import></span>
+        </x-import>
+      </sc-for>
+      <div class="v9-again lone"><x-import component-from-global-scope="Syndra.Button" variant="outline" size="sm" hint-size="104px,30px">Read again</x-import><span></span></div>
+    </x-import>
+  </sc-if>
+
+  <x-import component-from-global-scope="Syndra.Card" hint-size="100%,120px">
+    <x-import component-from-global-scope="Syndra.CardHeader" title="Syndra's reach" hint-size="100%,46px"></x-import>
+    <div class="v9-reading first">
+      <span class="v9-dot"><x-import component-from-global-scope="Syndra.StatusDot" tone="healthy" hint-size="6px,6px"></x-import></span>
+      <div>
+        <div class="w">Answering<span class="v9-pips"><i></i><i></i><i></i><i></i><i></i></span><small>Answered 1 min ago</small></div>
+        <sc-if value="{{ reachDetail }}" hint-placeholder-val="{{ true }}"><p>Accepting changes. Nothing is in flight.</p></sc-if>
+      </div>
+    </div>
+    <sc-if value="{{ showUnread }}" hint-placeholder-val="{{ false }}">
+      <div class="v9-reading">
+        <span class="v9-dot"><x-import component-from-global-scope="Syndra.StatusDot" tone="neutral" hint-size="6px,6px"></x-import></span>
+        <div><div class="w">Still checking TrueNAS</div><p>Syndra's add-on hasn't finished checking TrueNAS yet. Changes wait, and it checks again by itself. Nothing for you to do.</p></div>
+      </div>
+    </sc-if>
+    <sc-if value="{{ showDRows }}" hint-placeholder-val="{{ false }}">
+      <div class="v9-reading danger">
+        <span class="v9-dot"><x-import component-from-global-scope="Syndra.StatusDot" tone="danger" hint-size="6px,6px"></x-import></span>
+        <div><div class="w">3 people whose access was revoked still have it</div><p>Their revocations wait unsent until the add-on is updated. They are listed under Withdrawn access.</p></div>
+      </div>
+      <div class="v9-reading warn">
+        <span class="v9-dot"><x-import component-from-global-scope="Syndra.StatusDot" tone="warn" hint-size="6px,6px"></x-import></span>
+        <div>
+          <div class="w">Held for an add-on update</div>
+          <p>TrueNAS 26.04.0 changed 2 functions Syndra uses: <span class="type-mono">audit.query</span> (missing), <span class="type-mono">user.update</span> (changed). They stay off; everything else works. Update the add-on.</p>
+          <div class="v9-again">
+            <x-import component-from-global-scope="Syndra.Button" variant="outline" size="sm" hint-size="104px,30px">Read again</x-import>
+            <x-import component-from-global-scope="Syndra.Button" variant="outline" size="sm" hint-size="170px,30px">Show the 12 functions</x-import>
+            <span></span>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+  </x-import>
+
+  <sc-if value="{{ showReport }}" hint-placeholder-val="{{ true }}">
+  <x-import component-from-global-scope="Syndra.Card" hint-size="100%,220px">
+    <x-import component-from-global-scope="Syndra.CardHeader" title="What TrueNAS reports" hint-size="100%,46px"></x-import>
+    <x-import component-from-global-scope="Syndra.CardRow" first="{{ true }}" hint-size="100%,41px"><span class="v9-k">Version</span><span class="v9-v">TrueNAS 26.04.0</span></x-import>
+    <x-import component-from-global-scope="Syndra.CardRow" hint-size="100%,41px"><span class="v9-k">Storage pools</span><span class="v9-v">1 pool, healthy</span></x-import>
+    <x-import component-from-global-scope="Syndra.CardRow" hint-size="100%,41px"><span class="v9-k">API key</span><span class="v9-v">Expires 14 Mar 2027</span></x-import>
+    <sc-if value="{{ showFnRest }}" hint-placeholder-val="{{ false }}">
+      <x-import component-from-global-scope="Syndra.CardRow" hint-size="100%,41px"><span class="v9-grow">Functions Syndra uses</span><span class="v9-num">12</span><span class="v9-chev">›</span></x-import>
+    </sc-if>
+    <sc-if value="{{ showFnHeld }}" hint-placeholder-val="{{ false }}">
+      <x-import component-from-global-scope="Syndra.CardRow" hint-size="100%,58px"><span class="v9-grow">Functions Syndra uses<span class="type-mono">audit.query, user.update</span></span><span class="v9-seat"><x-import component-from-global-scope="Syndra.StatusSeat" tone="warn" word="2 of 12 changed" hint-size="140px,24px"></x-import></span><span class="v9-chev">›</span></x-import>
+    </sc-if>
+    <sc-if value="{{ showFnUnread }}" hint-placeholder-val="{{ false }}">
+      <x-import component-from-global-scope="Syndra.CardRow" hint-size="100%,41px"><span class="v9-grow">Functions Syndra uses</span><span class="v9-seat" style="font-size:13px;color:var(--faint)">Not checked yet</span></x-import>
+    </sc-if>
+  </x-import>
+  </sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ isList }}" hint-placeholder-val="{{ false }}">
+<div class="v9-page">
+  <x-import component-from-global-scope="Syndra.Card" hint-size="100%,760px">
+    <x-import component-from-global-scope="Syndra.CardHeader" title="What TrueNAS reports" hint-size="100%,46px"></x-import>
+    <x-import component-from-global-scope="Syndra.CardRow" first="{{ true }}" hint-size="100%,41px"><span class="v9-k">Version</span><span class="v9-v">TrueNAS 26.04.0</span></x-import>
+    <x-import component-from-global-scope="Syndra.CardRow" hint-size="100%,58px"><span class="v9-grow">Functions Syndra uses<span class="type-mono">audit.query, user.update</span></span><span class="v9-seat"><x-import component-from-global-scope="Syndra.StatusSeat" tone="warn" word="2 of 12 changed" hint-size="140px,24px"></x-import></span><span class="v9-chev">⌄</span></x-import>
+    <ul class="v9-fns" aria-label="Functions Syndra uses on TrueNAS">
+      <sc-for list="{{ fns }}" as="f" hint-placeholder-count="12">
+        <li>
+          <span class="type-mono">{{ f.name }}</span><span class="use">{{ f.use }}</span>
+          <sc-if value="{{ f.fine }}" hint-placeholder-val="{{ true }}"><span class="res">Checked fine</span></sc-if>
+          <sc-if value="{{ f.changed }}" hint-placeholder-val="{{ false }}">
+            <span class="res warn"><span class="v9-dot"><x-import component-from-global-scope="Syndra.StatusDot" tone="warn" hint-size="6px,6px"></x-import></span>{{ f.word }}</span>
+            <span class="more"><span class="{{ f.detailClass }}">{{ f.detail }}</span><sc-if value="{{ f.hasHolds }}" hint-placeholder-val="{{ false }}"><span><i>Held because of it: </i>{{ f.holds }}</span></sc-if></span>
+          </sc-if>
+        </li>
+      </sc-for>
+    </ul>
+    <p class="v9-fnscap">The add-on compares these with the TrueNAS it was built for, every time it connects.</p>
+  </x-import>
+</div>
+</sc-if>
+
+<sc-if value="{{ isXOp }}" hint-placeholder-val="{{ false }}">
+<div class="v9-page">
+  <p class="v9-cap">1 · a person's storage card, to an operator</p>
+  <div class="v9-stale">
+    <h3>Storage on TrueNAS</h3>
+    <div class="v9-strip"><span class="v9-dot"><x-import component-from-global-scope="Syndra.StatusDot" tone="warn" ring="{{ true }}" hint-size="6px,6px"></x-import></span><span>TrueNAS changed how it answers this. Syndra shows it but doesn't act on it or count it. Update the add-on.</span></div>
+    <div class="r"><span class="v9-k">Home folder</span><span class="v9-v">12.4 GB of 50 GB</span></div>
+    <div class="r"><span class="v9-k">Groups</span><span class="v9-v">laser-lab, wood-shop</span></div>
+  </div>
+  <p class="v9-cap">2 · what has been used</p>
+  <x-import component-from-global-scope="Syndra.Card" hint-size="100%,190px">
+    <x-import component-from-global-scope="Syndra.CardHeader" title="Sessions" note="Last 30 days" hint-size="100%,46px"></x-import>
+    <div class="v9-fig">412 <small>sessions</small></div>
+    <div class="v9-band" role="img" aria-label="Sessions per day, last 30 days; the last 3 days were not counted"><sc-for list="{{ bars }}" as="b" hint-placeholder-count="30"><i class="{{ b.cls }}" style="{{ b.style }}"></i></sc-for></div>
+    <p class="v9-line">Not counted since 23 Dec: TrueNAS changed how it reports this. Update the add-on.</p>
+  </x-import>
+  <p class="v9-cap">3 · a read with nothing to give: Rehearse, the dormant list</p>
+  <div class="v9-strip bare"><span class="v9-dot"><x-import component-from-global-scope="Syndra.StatusDot" tone="warn" ring="{{ true }}" hint-size="6px,6px"></x-import></span><span>TrueNAS changed how it answers this, so Syndra won't use it. Update the add-on.</span></div>
+  <p class="v9-cap">4 · Withdrawn access, a row still on its way</p>
+  <x-import component-from-global-scope="Syndra.Card" hint-size="100%,90px">
+    <x-import component-from-global-scope="Syndra.CardRow" first="{{ true }}" hint-size="100%,80px"><span class="v9-who">Bianca Belair</span><span class="v9-grow" style="color:var(--muted)">Recorded 23 Dec. Not yet applied on TrueNAS: it waits for an add-on update. Until it is, the account there still works. Syndra applies it by itself once the add-on is updated.</span></x-import>
+  </x-import>
+  <p class="v9-cap">5 · Pending changes, after Send</p>
+  <div class="v9-outcome">
+    <span class="v9-dot"><x-import component-from-global-scope="Syndra.StatusDot" tone="warn" hint-size="6px,6px"></x-import></span>
+    <div><h3>Sent 4 of 7.</h3><p>TrueNAS is waiting for an add-on update, so 3 changes were not sent.</p><p>Once the add-on is updated, revocations go on their own; send the rest again.</p></div>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isXMember }}" hint-placeholder-val="{{ false }}">
+<div class="v9-page">
+  <div class="v9-stale">
+    <h3>Your space</h3>
+    <div class="v9-strip"><span class="v9-dot"><x-import component-from-global-scope="Syndra.StatusDot" tone="warn" ring="{{ true }}" hint-size="6px,6px"></x-import></span><span>TrueNAS was updated, so this may be incomplete. Makerspace staff know. Nothing for you to do.</span></div>
+    <div class="r"><span class="v9-k">Used</span><span class="v9-v">12.4 GB of 50 GB</span></div>
+  </div>
+  <p class="v9-cap">a member's own action while it is held</p>
+  <div class="v9-outcome">
+    <span class="v9-dot"><x-import component-from-global-scope="Syndra.StatusDot" tone="warn" hint-size="6px,6px"></x-import></span>
+    <div><h3>Not sent</h3><p>Nothing went out. TrueNAS was updated and makerspace staff need to update Syndra first.</p><p>Ask makerspace staff.</p></div>
+  </div>
+</div>
+</sc-if>
+
+</x-import>
+</div>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1640,"height":7700}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const q = new URLSearchParams(((this.props && this.props.frameQuery) || window.location.search));
+    this.frame = q.get("frame") || "";
+    this.frameH = Number(q.get("h")) || 560;
+    this.rootData = [
+      { key: ["system", "mode"], value: { directory: "zitadel", zitadel_configured: true, degraded: false } },
+      { key: ["governance", "indicators"], value: { pending_requests: 0, expiring_grants: 0, drift: 0, unconfirmed_revocations: 3, holds_due: 0, pending_propagation: 3 } },
+      { key: ["targets"], value: { targets: [{ target: "truenas" }] } },
+      { key: ["name-catalog"], value: { users: [], projects: [], applications: [] } },
+      { key: ["name-bundles"], value: [] },
+    ];
+  }
+
+  // Illustrative: the real list is the add-on's deps table, as health's version_check.functions sends it.
+  functions() {
+    const names = [["audit.query", "Read"], ["filesystem.getacl", "Read"], ["group.create", "Write"], ["group.delete", "Write"], ["group.query", "Read"], ["pool.dataset.query", "Read"], ["pool.dataset.set_quota", "Write"], ["pool.query", "Read"], ["sharing.smb.query", "Read"], ["user.create", "Write"], ["user.query", "Read"], ["user.update", "Write"]];
+    const changed = {
+      "audit.query": { word: "Missing", detail: "TrueNAS no longer lists it for Syndra's key.", detailClass: "", holds: "" },
+      "user.update": { word: "Changed", detail: "smb: was boolean, now string", detailClass: "type-mono", holds: "Lets a member set their own storage password, never logged; Sends account changes." },
+    };
+    return names.map(([name, use]) => {
+      const c = changed[name];
+      return c ? { name, use, fine: false, changed: true, word: c.word, detail: c.detail, detailClass: c.detailClass, holds: c.holds, hasHolds: !!c.holds } : { name, use, fine: true, changed: false };
+    });
+  }
+
+  renderVals() {
+    const f = this.frame;
+    const light = /-light$/.test(f);
+    const base = f.replace(/-light$/, "").replace(/-phone$/, "");
+    // base is one of: rest-basic, rest-adv, a-adv, b-adv, c-adv, d-adv, held-basic, rem-basic,
+    // unread-adv, cleared-basic, list, x-operator, x-member.
+    const isList = base === "list", isXOp = base === "x-operator", isXMember = base === "x-member";
+    const isLand = !!f && !isList && !isXOp && !isXMember;
+    const adv = /-adv$/.test(base);
+    const opt = /^[acd]-/.test(base) ? base[0] : "b";
+    const removals = /^(rem|[abcd])-/.test(base);
+    const heldNoRemovals = base === "held-basic";
+    const held = removals || heldNoRemovals;
+    const unread = base === "unread-adv";
+    const showNotice = held && (opt === "a" || opt === "b");
+    const bars = [];
+    for (let i = 0; i < 30; i++) bars.push(i > 26 ? { cls: "gap", style: "" } : { cls: "", style: "height:" + (24 + ((i * 37) % 60)) + "%" });
+    return {
+      isBoard: !f, isFrame: !!f, isLand, isList, isXOp, isXMember,
+      frameH: this.frameH, theme: light ? "light" : "dark", pathname: "/system/targets/truenas", rootData: this.rootData,
+      showNotice,
+      noticeTone: removals ? "danger" : "warn",
+      noticeTitle: removals ? "3 people whose access was revoked still have it on TrueNAS." : "TrueNAS 26.04.0 changed 2 functions Syndra uses.",
+      noticeBody: removals ? "TrueNAS 26.04.0 changed 2 functions Syndra uses, so their revocations wait unsent. They are listed under Withdrawn access. Everything else works." : "Changes that need them wait unsent. Everything else works.",
+      noticeNext: removals ? "Update the add-on. Syndra then sends their revocations by itself." : "Update the add-on. What waited is then sent, or waits for you in Pending changes.",
+      noticeHasList: opt === "a" && adv,
+      showOutcome: base === "cleared-basic",
+      showLedger: held && opt === "c",
+      ledger: [
+        { label: "Lets a member set their own storage password, never logged", word: "Held", fn: "user.update · smb: was boolean, now string" },
+        { label: "Reads SMB activity", word: "Not available", fn: "audit.query · missing" },
+        { label: "Sends account changes", word: "Held", fn: "user.update · smb: was boolean, now string" },
+      ],
+      // The report card is the same in Basic whatever the state, so the Basic state frames leave it out.
+      showReport: !["rem-basic", "held-basic", "cleared-basic"].includes(base),
+      reachDetail: !held && !unread,
+      showUnread: unread,
+      showDRows: held && opt === "d",
+      showFnRest: opt === "b" && adv && !held && !unread,
+      showFnHeld: opt === "b" && adv && held,
+      showFnUnread: opt === "b" && adv && unread,
+      fns: this.functions(),
+      bars,
+      ...this.board(),
+    };
+  }
+
+  board() {
+    if (this.frame) return {};
+    const src = (frame, h) => "version-check-9h.dc.html?frame=" + frame + "&h=" + h;
+    const fr = (n, frame, label, dial, note, h, rec, w) => ({ n, label, dial, note, h, w: w || 720, rec: !!rec, nClass: rec ? "rec" : "", edge: rec ? "1px solid var(--accent-line)" : "1px solid var(--line-strong)", src: src(frame, h) });
+    return {
+      boardLabel: "Version check 9h",
+      boardEyebrow: "Version check 9h · Proposed, 25 Dec 2026 · not settled; the owner has not seen it",
+      boardTitle: "When TrueNAS changes under its add-on",
+      boardLede: "The add-on now checks the TrueNAS functions it depends on every time it connects. When nothing Syndra uses changed, the system page says nothing, on any version. When something did, staff need three things in this order: who still has access they should have lost, what to do, and, one step away, exactly what changed. Every frame is the system page's Whether changes can land region at 720, cards stacked as they are below the desktop breakpoint; the interactive prototype beside this board shows the whole page at 1440 and 390 in both themes. People are ring names; the function names are illustrative.",
+      groups: [
+        { eyebrow: "1 · At rest", title: "Nothing, on any version", note: "TrueNAS 26.04.0 is a version nobody tested, and nothing Syndra uses changed on it. No notice, no word, no light. Advanced keeps one quiet row in the report the check came from, with its count and nothing else (silence for normal, G17). Basic has no row: function names are the machine's words.", frames: [
+          fr("1", "rest-basic", "At rest, Basic", "Quiet", "As the page is today, minus the old Untested version line (TargetOverview.tsx:1077-1086), which goes.", 400, true),
+          fr("2", "rest-adv", "At rest, Advanced", "Quiet", "One new row, always in its seat in Advanced: structure never moves with data. It opens itself (CardRow onToggle) onto the list in frame 9.", 440, true),
+        ] },
+        { eyebrow: "2 · Held: four ways to say it", title: "The same facts, four structures", note: "Each drawn in Advanced with three revocations waiting, the gravest case. A keeps everything in the Notice. B splits the gist from the evidence. C replaces the Notice with a card of what stopped. D stays where today's line is.", frames: [
+          fr("A", "a-adv", "One Notice, the list folds inside it", "Quiet", "After Carbon's inline notification with a details link (CRAFT §7.5). One place. The cost: a table inside a tinted box, two buttons side by side, and nothing for Advanced to open at rest.", 640),
+          fr("B", "b-adv", "The Notice, and a row of the report", "Quiet", "After Terraform's plan, the gist then the evidence (CRAFT §6.1), and two levels of disclosure (§7.1). The Notice holds one sentence about people, one step and one control. The evidence is the report's own row. The cost: the evidence sits a card away from the sentence.", 660, true),
+          fr("C", "c-adv", "A ledger card, no Notice", "Quiet", "After 1Password Watchtower: problems by cause, one fix each (CRAFT §8.7), the reason beside the surprise (§6.2). The richest read. The cost: a card that appears with data, no Notice for a dysfunction (RULES: every dysfunction is one Notice), and Basic loses its reasons.", 700),
+          fr("D", "d-adv", "In the reach card, where it is today", "Quiet", "After Primer's degraded experiences: said inline, beside the part it affects (CRAFT §7.4). No new part. The cost: people still holding revoked access read at the weight of a missing key date, and these rows only draw while the add-on answers.", 680),
+        ] },
+        { eyebrow: "3 · The recommended, state by state", title: "Option B through every state", note: "The Notice is amber when a step is left and red when someone still has access that was revoked (G25). The reach card stops saying Accepting changes while anything is held: a fact the Notice states is not restated, or contradicted, by the card under it (G7). The Basic frames leave out the report card, which Basic never changes.", frames: [
+          fr("3", "rem-basic", "Held, three revocations wait, Basic", "Quiet", "The people are the title, the strongest line on the page. No function is named in Basic. The count is the health route's waiting_removals, lifted out of the add-on's part so it shows even when the add-on did not answer that read.", 460, true),
+          fr("4", "held-basic", "Held, nothing waiting on a person, Basic", "Quiet", "The same seat, amber. waiting_removals absent or zero: the title is the change itself.", 430, true),
+          fr("9", "list", "The list, open (Advanced)", "Quiet", "Alphabetical, nothing pinned: the two that changed are marked, never moved. Checked fine is quiet text with no dot. A changed function says what changed in the add-on's words and what waits because of it, in the labels What it can do already uses.", 800, true),
+          fr("3p", "rem-basic-phone", "On a phone", "Quiet", "The Notice takes the width; Read again keeps its seat under the sentence with a thumb's height around it.", 560, true, 390),
+          fr("5", "unread-adv", "Still checking, Advanced", "Quiet", "Not a Notice: nothing is wrong. A neutral line in the reach card, ending on Nothing for you to do. The row says Not checked yet and does not open.", 560, true),
+          fr("7", "rem-basic-light", "In daylight", "Quiet", "The same tokens in the light theme.", 460, true),
+          fr("6", "cleared-basic", "After Read again, the add-on updated", "Warm", "The one moment of delight: the Notice's seat becomes the outcome of your own press. It lifts 6px and its dot answers once (the existing success movement), then stays until the page is left. A visit that finds everything fine shows nothing.", 320, true),
+        ] },
+        { eyebrow: "4 · An unchecked read, where reads show", title: "Shown, dated, and not acted on", note: "The backend answers an unchecked read as a kept copy, so it wears what every kept copy wears: the card recedes to the page and the strip's dot is the amber ring of a reading that answered and could not be confirmed. There is no Read again: reading again changes nothing.", frames: [
+          fr("10", "x-operator", "To an operator, five places", "Quiet", "A person's storage card; the usage card, whose uncounted days are hatched and never a zero; a read with nothing to give (Rehearse, the dormant list); Withdrawn access; and the Send summary, which today blames Zitadel for an add-on's held rows.", 900, true),
+          fr("11", "x-member", "To a member", "Quiet", "No function, no add-on, no version. The sentence Makerspace staff know ships only if question 4 is answered yes.", 420, true),
+        ] },
+      ],
+      footLeftLabel: "What this would change",
+      footLeft: "Inside today's tokens and parts: everything. Notice, Card, CardRow with onToggle, StatusSeat, StatusDot, Button, AdvancedOnly, Unfold, ReadFreshness, ActionOutcome. New in code: a VersionNotice and a FunctionsRow beside TargetOverview, one reason (unchecked) in the read strip, waiting_removals lifted out of the add-on's part, and the copy rows in SPEC.md. No new token, no new colour, no dialog, no light but the success dot's own.",
+      footRightLabel: "Your call · SPEC.md, Questions",
+      footRight: "Q1 option B. Q2 the Advanced row at rest. Q3 the revocations line says whose access was revoked, not who left. Q4 Makerspace staff know, to a member. Q5 Read again on the notice. Q6 function names in Advanced only. Q7 the list in A to Z order. Q8 an unchecked read's own sentence. Q9 Update the add-on as the whole next step. I recommend yes to each.",
+    };
+  }
+}
+</script>
+</body>
+</html>

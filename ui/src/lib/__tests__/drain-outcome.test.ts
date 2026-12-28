@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { outcomeFromDrain, describeDrain } from "@/lib/drain-outcome";
-import { waitsForSend } from "@/lib/outcome";
+import { nextStepOf, waitsForSend } from "@/lib/outcome";
 import type { DrainResult } from "@/lib/queries/usePropagation";
 import { truenasName } from "@/lib/__fixtures__/field-schema-mock";
 
@@ -22,13 +22,14 @@ describe("describeDrain", () => {
   // The regression this exists for: a pass that requeued eight changes used to
   // report "0 sent, 0 failed" and read as an idle queue.
   // And, since the background drain retries them (owner, 5 Nov 2026), it
-  // never tells the operator to send again: Syndra does, at each row's next try.
+  // never tells the operator to send again: Syndra does, at each row's next try,
+  // except a change that waits for staff, which each row says (PR 282 fix round 2).
   it("never reports a requeue as success, nor as the operator's to resend", () => {
     const outcome = describeDrain(result({ requeued: 8 }), truenasName);
     expect(outcome.tone).toBe("warning");
     expect(outcome.message).toContain("8 to be sent again");
     expect(outcome.message).not.toMatch(/Send again|waiting for you/);
-    expect(outcome.detail).toMatch(/Syndra sends them again on its own; each change below says when/);
+    expect(outcome.detail).toMatch(/Syndra sends them again on its own, except any change that waits for you; each change below says which\.$/);
     expect(outcome.sendsItself).toBe(true);
     expect(outcomeFromDrain(result({ requeued: 8 }), truenasName)).toMatchObject({ kind: "queued", sendsItself: true });
   });
@@ -243,3 +244,75 @@ describe("a send with more than one connected system", () => {
     expect(out.message).toBe("TrueNAS's add-on is running but can't reach TrueNAS. Nothing was sent.");
   });
 });
+
+// Owed by 9h (PR 269 review): a requeued add-on row was blamed on Zitadel, and a version hold read as
+// a system that didn't answer.
+describe("a send that put an add-on system's changes back", () => {
+  const pass = { applied: 0, failed: 0, errored: 0, abandoned: 0, halted: false };
+  it("names the system whose changes went back, never Zitadel", () => {
+    const out = named(result({ requeued: 2, passes: [{ target: "truenas", ...pass, requeued: 2 }] }));
+    expect(out.detail).toMatch(/^TrueNAS didn't answer for 2 changes\./);
+  });
+
+  // Keyed on the rows' `held_by` (`held`), never a halt: the hold is per change (design-version-check §14).
+  it("says a version hold waits for an add-on update, with who sends next", () => {
+    const r = result({ requeued: 1, held: 1, passes: [{ target: "truenas", ...pass, requeued: 1, held: 1 }] });
+    expect(named(r).detail).toBe(
+      "TrueNAS is waiting for an add-on update, so one change was not sent. Syndra sends it again on its own, unless it waits for you; the change below says whether.",
+    );
+    // With the drain on, a held row sends itself (`not_before`, ClaimDueRetries): PR 282 fix round 3.
+    expect(named(r).sendsItself).toBe(true);
+    expect(named(r, false).sendsItself).toBeUndefined();
+    expect(named(r, false).detail).toBe(
+      "TrueNAS is waiting for an add-on update, so one change was not sent. Once the add-on is updated, press Send on Pending changes to try again.",
+    );
+  });
+
+  it("ends a held send with the add-on update, never nothing to do", () => {
+    const r = result({ requeued: 1, held: 1, passes: [{ target: "truenas", ...pass, requeued: 1, held: 1 }] });
+    const step = "Update the add-on. What waited is then sent, or waits for you in Pending changes.";
+    expect(nextStepOf(outcomeFromDrain(r, truenasName, true))).toBe(step);
+    expect(nextStepOf(outcomeFromDrain({ ...r, errored: 1 }, truenasName, true))).toBe(step);
+  });
+
+  it("leaves a held send with the drain off as the Send link", () => {
+    const r = result({ requeued: 1, held: 1, passes: [{ target: "truenas", ...pass, requeued: 1, held: 1 }] });
+    expect(waitsForSend(outcomeFromDrain(r, truenasName, false))).toBe(true);
+  });
+
+  it("says held and unanswered changes apart, each with its own step", () => {
+    const r = result({ requeued: 3, held: 2, passes: [{ target: "truenas", ...pass, requeued: 3, held: 2 }] });
+    expect(named(r).detail).toBe(
+      "TrueNAS is waiting for an add-on update, so 2 changes were not sent. TrueNAS didn't answer for one change. Syndra sends them again on its own, except any change that waits for you; each change below says which.",
+    );
+  });
+
+  it("keeps the held changes in the summary when one change went unrecorded", () => {
+    const r = result({ requeued: 1, held: 1, errored: 1, passes: [{ target: "truenas", ...pass, requeued: 1, held: 1, errored: 1 }] });
+    expect(named(r).detail).toBe(
+      "Syndra could not record how a change went. It settles it on its own at the next try; each change below says when. TrueNAS is waiting for an add-on update, so one change was not sent. Syndra sends it again on its own, unless it waits for you; the change below says whether.",
+    );
+    expect(named(r, false).detail).toMatch(/TrueNAS is waiting for an add-on update, so one change was not sent\. Once the add-on is updated, press Send on Pending changes to try again\.$/);
+  });
+});
+
+// Fix round 1 on PR 282: a requeue says who sends next through `sendsNext`, so a change that waits for
+// staff (`role_waits`, `manual`) is never promised to go by itself, and no system is guessed.
+describe("a requeue's next step", () => {
+  const pass = { applied: 0, failed: 0, errored: 0, abandoned: 0, halted: false };
+  it("names no system it does not know, never Zitadel", () => {
+    const out = named(result({ requeued: 2 }));
+    expect(out.detail).not.toMatch(/Zitadel/);
+    expect(out.detail).toBe(
+      "The connected system didn't answer for 2 changes. Syndra sends them again on its own, except any change that waits for you; each change below says which.",
+    );
+  });
+
+  it("says who sends next, with the sender on and off", () => {
+    const r = result({ requeued: 1, passes: [{ target: "truenas", ...pass, requeued: 1 }] });
+    expect(named(r).detail).toBe("TrueNAS didn't answer for one change. Syndra sends it again on its own, unless it waits for you; the change below says whether.");
+    expect(named(r).sendsItself).toBe(true);
+    expect(named(r, false).detail).toBe("TrueNAS didn't answer for one change. Once TrueNAS answers, press Send on Pending changes to try again.");
+  });
+});
+
