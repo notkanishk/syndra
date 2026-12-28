@@ -8,7 +8,7 @@ Phase 4 built a bridge plane on LLDAP: the backend emits provisioning intents, a
 
 The two systems that actually need provisioning both expose management APIs that make LDAP unnecessary:
 
-- **TrueNAS SCALE** (lab storage, Samba): JSON-RPC 2.0 over WebSocket, versioned per release. REST was deprecated in 25.04 and removed in 26. An official Go client exists (`github.com/truenas/api_client_golang`). Auth is a user-linked API key via `auth.login_with_api_key`, with an expiry, and roles inherited from the linked user's group privileges.
+- **TrueNAS SCALE** (lab storage, Samba): JSON-RPC 2.0 over WebSocket, versioned per release. REST was deprecated in 25.04 and removed in 26. An official Go client exists (`github.com/truenas/api_client_golang`; archived, its successor is studied in "The TrueNAS client" below). Auth is a user-linked API key via `auth.login_with_api_key`, with an expiry, and roles inherited from the linked user's group privileges.
 - **UniFi Access** (doors): REST on `https://<console>:12445/api/v1/developer/`, `Authorization: Bearer`, self-signed cert. Assignment is declarative — `PUT /users/:id/access_policies` replaces the whole set and `[]` clears it.
 
 Meanwhile Syndra already owns the machinery that a provisioning target needs: outbox-before-mutation (`pending_zitadel_propagations` + `services/propagation`), drift sweep and triage (`services/drift`, `services/drift_triage.go`), cascade (`services/cascade.go`), expiry drain (`services/expiry`), access lineage (`services/views.go`), and versioned policy with rollback. All of it is target-agnostic in everything but naming.
@@ -468,6 +468,125 @@ would write "disable this account", was recorded, rendered in the lineage band a
 in force with an actor and a reason, and suppressed nothing. §6 exists so that
 "why does this person have access to X" has one answer; this was the failure
 where it had a confident wrong one.
+
+## The TrueNAS client: moving to `api-client-go` (28 Dec 2026, blocked)
+
+**Status: designed, not built. Three owner decisions stand in the way (below).
+Nothing in `addons/truenas` changes until he answers.**
+
+### Why
+
+- `github.com/truenas/api_client_golang`, the client this add-on uses, is
+  archived. Its official replacement is `github.com/truenas/api-client-go`
+  (package `truenas`, Go 1.25, gorilla/websocket 1.5.3), pinned for this study
+  at `v0.0.0-20260826180411-ee04e36eeed1`.
+- The old client's `Close` writes on the socket without the writer's lock, so a
+  close racing a call is a concurrent write, and gorilla/websocket panics on
+  that. The new `Close` takes `writeMu` and uses `WriteControl`.
+- The new client's default login is SCRAM-SHA-512 with TLS channel binding
+  (RFC 5929 `tls-server-end-point`), so the key never crosses the wire. Today
+  `auth.login_with_api_key` sends the key itself, protected only by TLS.
+
+### What the new client cannot do for us yet (the blockers)
+
+1. **TrueNAS 25.10.7 has no SCRAM.** Read at the middleware's tag `TS-25.10.7`:
+   `AuthMech` (`middlewared/utils/auth.py`) is `API_KEY_PLAIN`,
+   `PASSWORD_PLAIN`, `TOKEN_PLAIN`, `OTP_TOKEN`, and no API schema from
+   `v25_10_0` to `v25_10_5` names SCRAM. The client says the same: SCRAM is
+   "TrueNAS 26+". The captured catalogue cannot say either way: it holds only
+   the 19 methods this add-on depends on, and no `auth.*`. Its
+   `auth.mechanism_choices` still carries the unauthenticated-call bug the
+   client works around, so on 25.10.7 the client reads "PLAIN only" and its
+   default login fails. The client never falls back to PLAIN by itself, and
+   neither will we.
+2. **It runs a call we did not ask for.** On the first call after login,
+   `CallRawContext` subscribes to `core.get_jobs` (`maybeWatchJobs`): a
+   `core.subscribe` frame with its own 10 s bound, sent in front of our call
+   and outside our budget. 10 s plus `callTimeout` (15 s) is past
+   `requestWithin` (24 s), and a silent NAS holds a request that long before
+   its own call is even written. If the add-on's role may not subscribe, the
+   client tries again before every call, so every call costs two frames on the
+   one rate-limited session. No `Options` field turns it off.
+3. **The elevated purge key needs a username too.** The purge logs in on a key
+   the backend injects for that one call (`elevated_key`, `capabilities.go`).
+   SCRAM and API_KEY_PLAIN both need the key's username, and the contract
+   carries none. That is a new secret param or a fixed rule ("the elevated key
+   belongs to `TRUENAS_API_USER`"), and either is a contract-2 change.
+
+### The owner's decisions
+
+- **D1. How the add-on logs in on 25.10.7.** (a) Wait for TrueNAS 26 and log in
+  with SCRAM only. Or (b) log in with `Mechanism: AuthMechPlain`
+  (`auth.login_ex`, `API_KEY_PLAIN`) now, which sends the key over TLS exactly
+  as today, chosen in configuration and never by what the NAS advertises, and
+  move to SCRAM by configuration once the NAS is on 26. (b) is no worse than
+  today and no better.
+- **D2. The hidden subscription.** (a) Ask upstream for an option that turns
+  job watching off, and move once it ships. Or (b) accept it, and widen the
+  request budget by its 10 s. (a) is recommended: (b) changes the backend's
+  30 s per-call timeout arithmetic for a feature we never use.
+- **D3. The elevated key's username.** (a) A new secret param `elevated_user`
+  beside `elevated_key`. Or (b) the rule that the elevated key belongs to
+  `TRUENAS_API_USER`. (b) adds no param and gives up a separate account for
+  deletion.
+
+### How our semantics map onto the new client, once unblocked
+
+The `rpc` seam stays: `Call(ctx, method, params) (json.RawMessage, error)` and
+`Close`, with `CallRawContext` under it. Only `dialTrueNAS`,
+`classifyNASError` and the `seconds` arithmetic change.
+
+**Replies.** `CallRawContext` returns the `result` member's own bytes. It
+applies no `ejson` decoding, so a `{"$date": …}` reaches `compat.Require`, the
+decoders and `compat.Check` exactly as it does today. `splitEnvelope` and
+`jsonrpcEnvelope` go: the client has already split the envelope.
+
+**Failures.** Today a refusal is the `error` member and everything else is the
+wire. The new client folds both into `*ClientError`, so the line moves to its
+`Errno`:
+
+| What the client returns | Means | Our class |
+|---|---|---|
+| a result | answered | — |
+| `*ValidationErrors` | refused (`-32602`) | `ErrTargetRefused`; field paths from `Errors[].Attribute` |
+| `*ClientError`, `Errno` 103 (`ECONNABORTED`) | the socket went: closed while waiting, the write failed, a global error, or a call on a client already closed | `ErrTargetUnreachable` alone: **may have landed** |
+| `*ClientError`, any other `Errno` | refused; `Errno` 2 is `ENOENT` | `ErrTargetRefused` (`ErrNoSuchPath` for 2; `ErrRateLimited` by `Reason`'s wording) |
+| `*CallTimeoutError` | no answer in time | today's timeout path in `invoke` (busy or silent by `core.ping`) |
+| `context.Canceled`, any other error | unknown | `ErrTargetUnreachable` alone: **may have landed** |
+
+`ErrNotSent` still comes only from our own side: no session, the breaker, the
+cooldown, no time left, not ready. Nothing a call on an open session returns
+is ever `ErrNotSent`, so the never-double-send rule holds as it is. The
+mapping errs one way only: a refusal that happens to carry errno 103 reads as
+"may have landed", never the reverse. A call on an already-closed client is
+in truth not sent, but it is indistinguishable from a close mid-call, so it
+too reads "may have landed".
+
+Two costs. 103 is unexported in the client, so we name it ourselves and a test
+against the real client (a test websocket server that drops mid-call, under
+`-race`) pins the class. And a refusal's JSON-RPC code is lost for every class
+but validation, so "target error code N" becomes the errno.
+
+**Time.** `CallRawContext` takes our context with the call's deadline, which
+replaces the whole-seconds argument. `Options.CallTimeout` is `callTimeout`
+for the login's own calls. `ConnectContext` takes the dial's context.
+`dialBounded` stays as the one bound around connect and login together,
+because `LoginWithAPIKey` takes no context.
+
+**Reconnect.** Unchanged. The client never reconnects by itself. `session()`,
+the breaker, the cooldown and the idle probe stay ours.
+
+**TLS.** `TRUENAS_VERIFY_TLS=false` is `Options.InsecureSkipVerify`. Channel
+binding needs only the peer certificate, not its verification.
+
+**Configuration.** `TRUENAS_API_USER` is new and required: the name of the
+user the key belongs to. There is no default and no guess. In the README's
+table, `docker-compose.yml` and the config test.
+
+### The owner's actions, once D1 to D3 are answered
+
+- Set `TRUENAS_API_USER` in production's and staging's `.env`.
+- For SCRAM: TrueNAS 26 on the NAS.
 
 ## Open Questions
 
