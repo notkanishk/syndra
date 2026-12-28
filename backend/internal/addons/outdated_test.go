@@ -139,10 +139,15 @@ func TestHaltSaysWhatTheReplySaysAheadOfTheCooldown(t *testing.T) {
 	}
 }
 
-// The reconciliation row's addon_held never reaches a read as its own word:
-// it is addon_outdated with the unchecked cause (PR 282 fix round 2).
-func TestAHeldRowReadsAsAnUncheckedRead(t *testing.T) {
-	if got := whyOfUnreconciled(db.UnreconciledAddonHeld); got.Reason != ReasonAddonOutdated || got.Cause != CauseUnchecked {
-		t.Errorf("addon_held as a read: %+v", got)
+// A /subjects the version check refused leaves whose unknown, and /homes says
+// so in the same words /subjects does: addon_outdated with the unchecked
+// cause, never addon_unreachable (PR 282 fix round 3). Reached through
+// Attribution, the one path that stores the reason.
+func TestHomesSaysAVersionRefusalLikeSubjects(t *testing.T) {
+	standUp(t, http.StatusServiceUnavailable,
+		[]byte(`{"type":"urn:syndra:addon:error:TARGET_VERSION_UNSUPPORTED","title":"Version unsupported","status":503,"code":"TARGET_VERSION_UNSUPPORTED","retry":"never","detail":"TrueNAS changed a function this read uses."}`))
+	h := ReadHomes(context.Background(), "truenas", false)
+	if !h.Read.None() || h.Read.Reason != ReasonAddonOutdated || h.Read.Cause != CauseUnchecked || len(h.Homes) != 0 {
+		t.Fatalf("homes behind a version refusal: want addon_outdated, unchecked, got %+v", h.Read)
 	}
 }

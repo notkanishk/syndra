@@ -129,7 +129,7 @@ describe("section 19's block for a system that changed under its add-on", () => 
         (t) => (t === "zitadel" ? "Zitadel" : "Ringside NAS"),
         auto,
       );
-    expect(held(true).detail).toBe(`${says("The send summary, rows held for the hold: the detail").main} ${says("The same: the step, the drain on (`sendsNext`)").main}`);
+    expect(held(true).detail).toBe(`${says("The send summary, rows held for the hold: the detail").main} ${says("The same: the step, the drain on (held rows send themselves at their next try, `not_before`; one sentence after every held and unanswered line of the send)").main}`);
     expect(held(false).detail).toBe(`${says("The send summary, rows held for the hold: the detail").main} ${says("The same: the step, the drain off, or a change held for you").main}`);
     expect(held(true).message).toBe("1 sent · 5 to be sent again.");
   });

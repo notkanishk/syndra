@@ -1057,10 +1057,13 @@ Two outages, never one word: the add-on itself (only Syndra can know it) and the
 | A write sent whose answer was lost (202 `unconfirmed`): the word, then the line, then the step | Not confirmed yet · This may have been applied. · Syndra is checking; don't send it again. |
 | A write where nothing went out (503 `NOTHING_SENT`): the word | Not sent |
 | A revocation, on its reply: the word, then the backend's sentence | Recorded · Recorded. Not yet applied on {system}. Until it is, the account there still works. Syndra applies it by itself when {system} answers. |
-| A revocation, on its reply, during a version hold | Recorded. Not yet applied on {system}: it waits for an add-on update. Until it is, the account there still works. Syndra applies it by itself once the add-on is updated. |
+| A revocation, on its reply, while {system}'s version report is `changed` (the row is not sent yet, so it names no function and says "may"; PR 282 fix round 3) | Recorded. Not yet applied on {system}. {system} changed functions Syndra uses, so this may wait until its add-on is updated. Until it is applied, the account there still works. Syndra applies it by itself once it can. |
 | The credential half of a revocation that may have landed | The credential may have been replaced. Syndra is checking; don't send it again. |
 | Withdrawn access, a row still on its way to a connected system | Recorded {date}. Not yet applied on {system}; until it is, the account there still works. Syndra applies it by itself when {system} answers. |
 | The same, while Syndra's checks hold {system} down (design §13.4) | Recorded {date}. Not yet applied on {system}: {§13.1's sentence} Until it is, the account there still works. Syndra applies it by itself when {system} answers. |
+| The same, a row the add-on held for its version check (`held_by`): the background drain on | Recorded {date}. Not yet applied on {system}: it waits for an add-on update. Until it is, the account there still works. Syndra applies it by itself once the add-on is updated. |
+| The same: the drain off | Recorded {date}. Not yet applied on {system}: it waits for an add-on update. Until it is, the account there still works. Press Send on Pending changes once the add-on is updated. |
+| The same: not known yet whether the drain is on (no promise) | Recorded {date}. Not yet applied on {system}: it waits for an add-on update. Until it is, the account there still works. Once the add-on is updated, open Pending changes to see what still waits. |
 | The same, for Zitadel | Recorded {date}. Not yet applied in Zitadel; until it is, they keep the role there. Syndra applies it by itself. |
 | Audit, a revocation that reached a connected system | A revocation reached {system}: it is in force there now |
 | Audit, a revocation that reached Zitadel | A revocation reached Zitadel: the role no longer signs them in |
@@ -1072,7 +1075,8 @@ Two outages, never one word: the add-on itself (only Syndra can know it) and the
 The busy step names the system or says nothing of it: with no name it is the step alone ("Press Send on Pending changes to try again."), never "once it answers". Busy is not down, so it never says "isn't answering".
 | Home, a system not checked because its add-on did not answer | Its add-on did not answer when Syndra last tried. Check that the add-on is running. |
 | Home, a system not checked because its app did not | Its add-on answered and could not reach the system behind it. Check that the system is on. |
-| Home, a system not checked because of the version hold (`addon_held`) | It changed functions Syndra uses, so Syndra stopped checking it. Update the add-on. |
+| Home, a system not checked because of the version hold (`addon_held`) | It changed functions Syndra uses, so Syndra can't check it until the add-on is updated. Update the add-on. |
+| Check now, a pass stopped on the version hold or an old add-on (`addon_held`, `addon_outdated`): after the check's first line and the reason's own sentence | Check again once the add-on is updated. Never "try again once it is reachable": waiting does not end it. |
 
 `unchecked` (added 28 Dec 2026, slice 9h) is a read the add-on made through a function its app changed: shown, never acted on or counted (design-version-check §6.1). On the wire it is `addon_outdated` with the cause `unchecked`, so every rule for an outdated add-on (no wait of Syndra's own, a member asked to ask staff) holds for it. `functions named` is `addon_outdated` whose detail names the functions the add-on is behind on (`TARGET_VERSION_UNSUPPORTED`'s `details.functions`); Its sentence names no function: Syndra's sentences can reach Basic, and function names appear only in Advanced's list (owner, Q6, 27 Dec 2026).
 
@@ -1085,6 +1089,7 @@ The busy step names the system or says nothing of it: with no name it is the ste
 | The system page, the version check `unchanged` | Nothing. No notice, no word and no dot, on any version. In Advanced, the row Functions Syndra uses with its count, {t}, and its button; no word and no dot beside them. |
 | The notice, nobody waiting: title | {product} {version} changed {m} functions Syndra uses. (One: {product} {version} changed a function Syndra uses.) |
 | The same: body | Changes that need them wait unsent. Everything else works. (One: Changes that need it wait unsent.) |
+| "Everything else works.", its condition | Said only when the report names at least one changed or missing function ({m} > 0): the hold is per change, so with none named there is nothing to say it of. |
 | The same: next | Update the add-on. What waited is then sent, or waits for you in Pending changes. |
 | The notice, revocations waiting: title | {k} people whose access was revoked still have it on {system}. (One: 1 person whose access was revoked still has it on {system}.) |
 | The same: body | {product} {version} changed {m} functions Syndra uses, so their revocations wait unsent. They are listed under Unfinished revocations. Everything else works. (One person: so that revocation waits unsent. It is listed under Unfinished revocations.) |
@@ -1098,7 +1103,7 @@ The busy step names the system or says nothing of it: with no name it is the ste
 | Beside it, refused or failed | Section 13's rows, unchanged: the cooldown line, or **Not read** and the failure's own sentence. |
 | The seat, after Read again found nothing held: word, sentence, step | Checked fine · {product} {version} answers every function Syndra uses the way its add-on expects. · Syndra sends what waited on its own, except any change that waits for you in Pending changes. |
 | The same: step, the drain off | What waited is in Pending changes: press Send to send it. |
-| The same: step, not known yet whether the drain is on | What waited is in Pending changes. |
+| The same: step, not known yet whether the drain is on | What waited is in Pending changes. Open it to see what still waits. |
 | The reach card, `unread`: label, then sentence | Still checking {product} · Syndra's add-on hasn't finished checking {product} yet. Changes wait, and it checks again by itself. Nothing for you to do. |
 | The same, once the send has halted (30 minutes): label, then sentence | Syndra's add-on can't check {product} · It has been trying since {time}, and no change was sent. Read the add-on's log. |
 | The reach card's own sentence while held or `unread` | Nothing: the word, the pips and the faint line only. Never "Accepting changes." |
@@ -1118,5 +1123,6 @@ The busy step names the system or says nothing of it: with no name it is the ste
 | A read marked `unchecked`, to an operator (the read strip; no control) | {product} changed how it answers this. Syndra shows it but doesn't act on it or count it. Update the add-on. |
 | The same, to a member | {system} was updated, so this may be incomplete. Nothing for you to do. |
 | The send summary, rows held for the hold: the detail | {system} is waiting for an add-on update, so {n} changes were not sent. (One: so one change was not sent.) |
-| The same: the step, the drain on (`sendsNext`) | Once the add-on is updated, revocations go on their own; send the rest again. |
+| The same: the step, the drain on (held rows send themselves at their next try, `not_before`; one sentence after every held and unanswered line of the send) | Syndra sends them again on its own, except any change that waits for you; each change below says which. (One: Syndra sends it again on its own, unless it waits for you; the change below says whether.) |
 | The same: the step, the drain off, or a change held for you | Once the add-on is updated, press Send on Pending changes to try again. |
+| Pending changes, a row the add-on held (`held_by`), beside its own wait reason, never over it | Waits for {system}'s add-on to be updated |

@@ -527,9 +527,6 @@ var (
 	addonsLastHealth = addons.LastHealth
 	addonsHealthOf   = addons.HealthOf
 	addonsHeld       = addons.Held
-	// dbPropagationHeldBy is one row's held_by: the functions the add-on named
-	// when it held that change for its version check (design-version-check §14).
-	dbPropagationHeldBy = db.PropagationHeldBy
 	// The held set the unconfirmed-revocation count exempts from escalation.
 	addonsHeldTargets = addons.HeldTargets
 	// How a member reaches a target, for the instructions on their own page.

@@ -708,7 +708,10 @@ function ReconcileControl({ target, addonNotRead }: { target: string; addonNotRe
               {result.reason ? `${whyNotChecked(result.reason)} ` : ""}
               {result.reason === "read_refused"
                 ? `Check ${name}'s add-on, then check again.`
-                : `Nothing was learned about ${name}; try again once it is reachable.`}
+                : result.reason === "addon_held" || result.reason === "addon_outdated"
+                  ? // A version hold or an old add-on is lifted by an update, never by waiting (PR 282 fix round 3).
+                    "Check again once the add-on is updated."
+                  : `Nothing was learned about ${name}; try again once it is reachable.`}
             </span>
           ) : (
             reconcileLine(result.bound, result.queued, result.stale?.length, name)

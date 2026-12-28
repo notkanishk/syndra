@@ -450,7 +450,6 @@ function PendingGroups({
   leave: (id: string) => LeaveProps;
 }) {
   // A batch folds to its band (the board's chevron); a lone change has nothing to fold.
-  const nameOf = useSystemNames();
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string) =>
     setFolded((prev) => {
@@ -470,7 +469,7 @@ function PendingGroups({
         const shown = waiting(group);
         const open = count < 2 || !folded.has(group.key);
         // One reason for the whole batch is said once, in its band, not on every row.
-        const shared = count > 1 ? sharedWait(all.rows, nameOf) : undefined;
+        const shared = count > 1 ? sharedWait(all.rows) : undefined;
         return (
           <div key={group.key}>
             {count > 1 && (
@@ -626,17 +625,16 @@ function SystemChange({ row }: { row: PendingPropagationRow }) {
   );
 }
 
-/** A row held for its add-on's version check says so first (`held_by`), naming its system and no function. */
-function waitLine(row: PendingPropagationRow, nameOf: (target: string) => string): string | undefined {
-  if (row.held_by?.length) return waitsForAddonLine(nameOf(row.target ?? ""));
+/** Why a row waits, from its `wait_reason`. A version hold is its own line beside it (RowStatus). */
+function waitLine(row: PendingPropagationRow): string | undefined {
   const role = (row.role_keys ?? []).map(humanizeKey).join(", ") || "It";
   return waitReasonLine(row.wait_reason, role, row.created_at);
 }
 
 /** The one reason every row of a batch gives, if they all give the same. */
-function sharedWait(rows: PendingPropagationRow[], nameOf: (target: string) => string): string | undefined {
-  const first = waitLine(rows[0], nameOf);
-  return first && rows.every((row) => waitLine(row, nameOf) === first) ? first : undefined;
+function sharedWait(rows: PendingPropagationRow[]): string | undefined {
+  const first = waitLine(rows[0]);
+  return first && rows.every((row) => waitLine(row) === first) ? first : undefined;
 }
 
 /**
@@ -655,11 +653,20 @@ function sharedWait(rows: PendingPropagationRow[], nameOf: (target: string) => s
 function RowStatus({ row, skipWait }: { row: PendingPropagationRow; skipWait?: string }) {
   const nameOf = useSystemNames();
   const auto = useAutoRetry();
-  // A held row is asked again at its own time, but an add-on update is what lifts it: that is its line.
-  if (row.retry && !row.held_by?.length) return <RetryStatus retry={row.retry} system={nameOf(row.target ?? "zitadel")} />;
-  const line = waitLine(row, nameOf);
+  // A held row (`held_by`, design-version-check §14) is asked again at its own time, but an add-on update is
+  // what lifts it: that is its line, over its retry, while it is held. Its wait reason stays beside it, so a
+  // role that always waits for you still says so (PR 282 fix round 3).
+  const held = row.held_by?.length ? waitsForAddonLine(nameOf(row.target ?? "")) : undefined;
+  if (row.retry && !held) return <RetryStatus retry={row.retry} system={nameOf(row.target ?? "zitadel")} />;
+  const line = waitLine(row);
   return (
     <>
+      {held && (
+        <span className="inline-flex items-center gap-2 text-small">
+          <StatusDot tone="warn" />
+          <span className="text-warn-text">{held}</span>
+        </span>
+      )}
       {line &&
         line !== skipWait &&
         (waitIsChosen(row.wait_reason) ? (
@@ -670,7 +677,7 @@ function RowStatus({ row, skipWait }: { row: PendingPropagationRow; skipWait?: s
             <span className="text-warn-text">{line}</span>
           </span>
         ))}
-      {row.sends_on_its_own && !waitIsChosen(row.wait_reason) && !row.held_by?.length && auto && (
+      {row.sends_on_its_own && !waitIsChosen(row.wait_reason) && !held && auto && (
         <span className="text-fine text-faint">
           A revocation: it also sends on its own within a minute.
         </span>

@@ -258,9 +258,11 @@ describe("a send that put an add-on system's changes back", () => {
   it("says a version hold waits for an add-on update, with who sends next", () => {
     const r = result({ requeued: 1, held: 1, passes: [{ target: "truenas", ...pass, requeued: 1, held: 1 }] });
     expect(named(r).detail).toBe(
-      "TrueNAS is waiting for an add-on update, so one change was not sent. Once the add-on is updated, revocations go on their own; send the rest again.",
+      "TrueNAS is waiting for an add-on update, so one change was not sent. Syndra sends it again on its own, unless it waits for you; the change below says whether.",
     );
-    expect(named(r).sendsItself).toBeUndefined();
+    // With the drain on, a held row sends itself (`not_before`, ClaimDueRetries): PR 282 fix round 3.
+    expect(named(r).sendsItself).toBe(true);
+    expect(named(r, false).sendsItself).toBeUndefined();
     expect(named(r, false).detail).toBe(
       "TrueNAS is waiting for an add-on update, so one change was not sent. Once the add-on is updated, press Send on Pending changes to try again.",
     );
@@ -269,8 +271,16 @@ describe("a send that put an add-on system's changes back", () => {
   it("says held and unanswered changes apart, each with its own step", () => {
     const r = result({ requeued: 3, held: 2, passes: [{ target: "truenas", ...pass, requeued: 3, held: 2 }] });
     expect(named(r).detail).toBe(
-      "TrueNAS is waiting for an add-on update, so 2 changes were not sent. Once the add-on is updated, revocations go on their own; send the rest again. TrueNAS didn't answer for one change. Syndra sends it again on its own, unless it waits for you; the change below says whether.",
+      "TrueNAS is waiting for an add-on update, so 2 changes were not sent. TrueNAS didn't answer for one change. Syndra sends them again on its own, except any change that waits for you; each change below says which.",
     );
+  });
+
+  it("keeps the held changes in the summary when one change went unrecorded", () => {
+    const r = result({ requeued: 1, held: 1, errored: 1, passes: [{ target: "truenas", ...pass, requeued: 1, held: 1, errored: 1 }] });
+    expect(named(r).detail).toBe(
+      "Syndra could not record how a change went. It settles it on its own at the next try; each change below says when. TrueNAS is waiting for an add-on update, so one change was not sent. Syndra sends it again on its own, unless it waits for you; the change below says whether.",
+    );
+    expect(named(r, false).detail).toMatch(/TrueNAS is waiting for an add-on update, so one change was not sent\. Once the add-on is updated, press Send on Pending changes to try again\.$/);
   });
 });
 

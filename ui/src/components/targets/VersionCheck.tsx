@@ -59,9 +59,10 @@ const foundIn = (reply: TargetHealthReply) =>
 export function VersionNotice({ name, health, again }: { name: string; health: TargetHealthReply | undefined; again: HealthAgain }) {
   const auto = useAutoRetry();
   // The last check the add-on answered, kept while a read does not answer.
-  const last = useRef<TargetHealth | undefined>(undefined);
-  if (health && !notRead(health.addon)) last.current = dataOf(health.addon);
-  const said = health && !notRead(health.addon) ? dataOf(health.addon) : last.current;
+  const answered = health && !notRead(health.addon) ? dataOf(health.addon) : undefined;
+  const [last, setLast] = useState<TargetHealth | undefined>(answered);
+  if (answered && answered !== last) setLast(answered);
+  const said = answered ?? last;
   const { changed, held } = checkOf(said?.version_check);
   const people = health?.waiting_removals;
   const show = held || (health !== undefined && !said && (people ?? 0) > 0);
@@ -167,15 +168,15 @@ export function FunctionsRow({ name, health, labelOf }: {
   // Once the reader has opened the dialog, a read with no report keeps the last one until the next report:
   // the dialog never unmounts under their focus, and closing it returns focus to its button, never to
   // <body> (PR 282 fix round 2). A row never opened is not drawn without a report.
-  const last = useRef(health);
-  const kept = useRef(false);
+  // Held in state, adjusted while rendering (React's "storing information from previous renders"), never
+  // a ref written during render (PR 282 fix round 3).
   const reported = health && dataOf(health.addon)?.version_check;
-  if (reported) {
-    last.current = health;
-    kept.current = false;
-  }
-  if (open) kept.current = true;
-  const shown = reported ? health : kept.current ? last.current : undefined;
+  const [last, setLast] = useState(health);
+  const [kept, setKept] = useState(open);
+  const keep = reported ? open : kept || open;
+  if (keep !== kept) setKept(keep);
+  if (reported && last !== health) setLast(health);
+  const shown = reported ? health : keep ? last : undefined;
   const check = shown ? dataOf(shown.addon)?.version_check : undefined;
   if (!shown || !check) return null;
   const { functions, changed, held } = checkOf(check);

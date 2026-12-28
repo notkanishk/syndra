@@ -172,7 +172,25 @@ export function describeDrain(
       .map((pass) => nameOf(pass.target))
       .join(" and ");
     const notAnswered = `${who || "The connected system"} didn't answer for ${unanswered === 1 ? "one change" : `${unanswered} changes`}.`;
-    const waitsUpdate = held ? `${heldLine(heldBy.join(" and ") || undefined, held)} ${heldNext(auto)}` : "";
+    const heldSaid = held ? heldLine(heldBy.join(" and ") || undefined, held) : "";
+    // With the background drain on, Syndra sends every requeued change again on its own, held ones
+    // included (`deferUnsent` sets `not_before`, `ClaimDueRetries` takes them), except a change that
+    // waits for staff (`role_waits`, `manual`), which each row says (owner, 5 Nov 2026; PR 282 fix
+    // round 3). Off or unknown, each kind names its own step.
+    const again = requeued === 1
+      ? "Syndra sends it again on its own, unless it waits for you; the change below says whether."
+      : "Syndra sends them again on its own, except any change that waits for you; each change below says which.";
+    const waits = auto
+      ? [heldSaid, unanswered ? notAnswered : "", requeued ? again : ""]
+      : [
+          held ? `${heldSaid} ${heldNext(auto)}` : "",
+          unanswered
+            ? auto === null
+              ? `${notAnswered.slice(0, -1)}, so ${unanswered === 1 ? "it is" : "they are"} still in Pending changes.`
+              : `${notAnswered} ${sendsNext(auto, who && `${who} answers`)}`
+            : "",
+        ];
+    const waitsSaid = waits.filter(Boolean).join(" ");
     if (auto === null) {
       // Not known yet whether the background drain is on (N3): no promise.
       return {
@@ -180,40 +198,38 @@ export function describeDrain(
         sendsItself: true,
         message: `${counts}.`,
         detail: errored
-          ? "Syndra could not record how a change went. It stays in Pending changes until it is settled."
-          : [waitsUpdate, unanswered ? `${notAnswered.slice(0, -1)}, so ${unanswered === 1 ? "it is" : "they are"} still in Pending changes.` : ""]
-              .filter(Boolean)
-              .join(" "),
+          ? ["Syndra could not record how a change went. It stays in Pending changes until it is settled.", waitsSaid].filter(Boolean).join(" ")
+          : waitsSaid,
         next: DRAIN_UNKNOWN_NEXT,
       };
     }
     if (errored) {
+      // The held and unanswered rows of the same send stay in the summary beside the unrecorded one.
       return auto
         ? {
             tone: "warning",
             sendsItself: true,
             message: `${counts}.`,
-            detail: "Syndra could not record how a change went. It settles it on its own at the next try; each change below says when.",
+            detail: ["Syndra could not record how a change went. It settles it on its own at the next try; each change below says when.", waitsSaid]
+              .filter(Boolean)
+              .join(" "),
           }
         : {
             tone: "warning",
             message: `${counts}.`,
-            detail: "Syndra could not record how a change went. This Syndra server doesn't settle it on its own, so press Send on Pending changes to try again.",
+            detail: [
+              "Syndra could not record how a change went. This Syndra server doesn't settle it on its own, so press Send on Pending changes to try again.",
+              waitsSaid,
+            ]
+              .filter(Boolean)
+              .join(" "),
           };
     }
-    if (!unanswered) return { tone: "warning", message: `${counts}.`, detail: waitsUpdate };
-    // With the background drain on, Syndra sends them again on its own (owner, 5 Nov 2026), except a change
-    // that waits for staff (`role_waits`, `manual`), which each row says. Off, every change is the reader's.
-    const again = auto
-      ? unanswered === 1
-        ? "Syndra sends it again on its own, unless it waits for you; the change below says whether."
-        : "Syndra sends them again on its own, except any change that waits for you; each change below says which."
-      : sendsNext(auto, who && `${who} answers`);
     return {
       tone: "warning",
-      ...(auto && !held ? { sendsItself: true } : {}),
+      ...(auto ? { sendsItself: true } : {}),
       message: `${counts}.`,
-      detail: [waitsUpdate, `${notAnswered} ${again}`].filter(Boolean).join(" "),
+      detail: waitsSaid,
     };
   }
 

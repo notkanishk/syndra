@@ -411,3 +411,14 @@ describe("the dialog when a read does not answer", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
+
+// PR 282 fix round 3: what the notice and the row keep between reads is state, never a ref written while
+// rendering (React: refs are not read or written during render). The one ref left is focus, set in an effect.
+describe("what VersionCheck keeps between reads", () => {
+  it("writes no ref while rendering", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const src = readFileSync(resolve(__dirname, "../VersionCheck.tsx"), "utf8");
+    expect(src).not.toMatch(/\.current\s*=[^=]/);
+  });
+});

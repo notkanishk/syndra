@@ -575,7 +575,7 @@ func Attribution(ctx context.Context, target string) (outdated bool, why string)
 	if a.attribution.Load() == attributionUnknown && a.attributionAsk.TryLock() {
 		if last := a.attributionAskedAt.Load(); last == 0 || time.Since(time.Unix(0, last)) >= FreshCooldown(target) {
 			a.attributionAskedAt.Store(time.Now().UnixNano())
-			if reason, _, halted := Subjects(ctx, target, false).Halt(); halted && reason != db.UnreconciledAddonOutdated && reason != db.UnreconciledAddonHeld {
+			if reason, _, halted := Subjects(ctx, target, false).Halt(); halted && reason != db.UnreconciledAddonOutdated {
 				a.attributionWhy.Store(&reason)
 			}
 		}

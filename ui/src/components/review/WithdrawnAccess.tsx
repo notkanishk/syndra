@@ -508,7 +508,12 @@ export function notYetAppliedLine(
   // an add-on update lifts it, not an answer. Names no function.
   if (row.held_by?.length)
     return `Recorded ${at}. Not yet applied on ${system}: it waits for an add-on update. Until it is, the account there still works. ${
-      auto === false ? "Press Send on Pending changes once the add-on is updated." : "Syndra applies it by itself once the add-on is updated."
+      auto === false
+        ? "Press Send on Pending changes once the add-on is updated."
+        : auto === null
+          ? // Not known yet whether the background drain is on: no promise (PR 282 fix round 3).
+            "Once the add-on is updated, open Pending changes to see what still waits."
+          : "Syndra applies it by itself once the add-on is updated."
     }`;
   return `Recorded ${at}. Not yet applied on ${system}; until it is, the account there still works. Syndra applies it by itself when ${system} answers.`;
 }

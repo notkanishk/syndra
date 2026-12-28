@@ -22,7 +22,6 @@ type revokeHarness struct {
 	allowances []db.Allowance
 	converged  []db.SystemConvergence
 	dispatched []addonop.Request
-	heldBy     map[string][]string
 	rotateErr  error
 	createErr  error
 	// rotateOutcome is the ADD-ON answering. Distinct from rotateErr, which is
@@ -39,13 +38,11 @@ var outboxRecordedAt = time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
 func stubRevocation(t *testing.T) *revokeHarness {
 	t.Helper()
 	h := &revokeHarness{}
-	create, record, dispatch, resolve, unfinished, heldBy := dbCreateAllowance, dbRecordSystemConvergence, svcDispatchOperation, svcResolveEntitlementSet, dbUnfinishedConvergence, dbPropagationHeldBy
+	create, record, dispatch, resolve, unfinished := dbCreateAllowance, dbRecordSystemConvergence, svcDispatchOperation, svcResolveEntitlementSet, dbUnfinishedConvergence
 	t.Cleanup(func() {
 		dbCreateAllowance, dbRecordSystemConvergence, svcDispatchOperation, svcResolveEntitlementSet = create, record, dispatch, resolve
-		dbUnfinishedConvergence, dbPropagationHeldBy = unfinished, heldBy
+		dbUnfinishedConvergence = unfinished
 	})
-	// A row the add-on never held: an outage's ending, not a hold's.
-	dbPropagationHeldBy = func(_ context.Context, id string) ([]string, error) { return h.heldBy[id], nil }
 	// What the outbox would say: a convergence queued earlier is still waiting,
 	// with the row's creation, the one recorded time.
 	dbUnfinishedConvergence = func(context.Context, string, string) (string, time.Time, error) {
@@ -445,24 +442,35 @@ func TestTheRecordedTimeComesWithTheRecord(t *testing.T) {
 	}
 }
 
-// A removal the add-on held for its version check waits for an add-on update,
-// not for the system to answer (9h, PR 273 review): "when {system} answers"
-// would promise a landing that answering does not bring. Read from the row's
-// own held_by (§14), so a removal no changed function holds keeps its
-// ordinary ending while another change waits (PR 282 fix round 2).
-func TestARevocationDuringAVersionHoldWaitsForTheAddOn(t *testing.T) {
-	h := stubRevocation(t)
-	if body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String(); strings.Contains(body, "add-on") {
-		t.Errorf("a removal the add-on never held says nothing of an update: %s", body)
+// A removal is never sent before its reply, so it carries no held_by yet: the
+// target's version report is the fact there is (PR 282 fix round 3). While
+// it is changed the reply says the removal may wait for an add-on update,
+// naming no function; an unchanged or unread report keeps the ordinary
+// ending, and "when {system} answers" is never said during a changed report
+// (the promise PR 273 removed).
+func TestARevocationDuringAChangedReportMayWaitForTheAddOn(t *testing.T) {
+	stubRevocation(t)
+	healthOf := addonsHealthOf
+	t.Cleanup(func() { addonsHealthOf = healthOf })
+	for _, state := range []string{"", "unchanged", "unread"} {
+		addonsHealthOf = func(string) addons.HealthState {
+			return addons.HealthState{VersionCheck: addons.VersionCheck{State: state}}
+		}
+		body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
+		if strings.Contains(body, "add-on") || !strings.Contains(body, " answers.") {
+			t.Errorf("report %q keeps the ordinary ending: %s", state, body)
+		}
 	}
 
-	// The same row, once the add-on held it naming a function.
-	h.heldBy = map[string][]string{"outbox_1": {"user.update"}}
-	body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
-	if !strings.Contains(body, ": it waits for an add-on update. Until it is, the account there still works. Syndra applies it by itself once the add-on is updated.") {
-		t.Errorf("want the hold's ending: %s", body)
+	addonsHealthOf = func(string) addons.HealthState {
+		return addons.HealthState{VersionCheck: addons.VersionCheck{State: addons.CheckChanged,
+			Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "changed", Holds: []string{"user.update"}}}}}
 	}
-	if strings.Contains(body, " answers.") {
-		t.Errorf("a version hold is not lifted by the system answering: %s", body)
+	body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
+	if !strings.Contains(body, "Not yet applied on ") || !strings.Contains(body, " changed functions Syndra uses, so this may wait until its add-on is updated. Until it is applied, the account there still works. Syndra applies it by itself once it can.") {
+		t.Errorf("want the changed report's ending: %s", body)
+	}
+	if strings.Contains(body, " answers.") || strings.Contains(body, "user.update") {
+		t.Errorf("no answer lifts a version hold, and no function is named: %s", body)
 	}
 }

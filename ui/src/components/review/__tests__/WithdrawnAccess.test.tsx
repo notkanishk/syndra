@@ -158,6 +158,14 @@ describe("a revocation recorded and not yet applied", () => {
     expect(notYetAppliedLine(row, "TrueNAS")).not.toMatch(/user\.update/);
   });
 
+  // Not known yet whether the background drain is on: no promise, and a next step (PR 282 fix round 3).
+  it("promises nothing for a held removal while the drain is not known", () => {
+    const row = { target: "truenas", recorded_at: "2026-11-20T09:00:00Z", created_at: "", held_by: ["user.update"] };
+    const line = notYetAppliedLine(row, "TrueNAS", undefined, null);
+    expect(line).toMatch(/Once the add-on is updated, open Pending changes to see what still waits\.$/);
+    expect(line).not.toMatch(/by itself/);
+  });
+
   it("says the role is kept in Zitadel until it lands", async () => {
     await renderPage();
     expect(screen.getByText(/Not yet applied in Zitadel; until it is, they keep the role there/)).toBeInTheDocument();

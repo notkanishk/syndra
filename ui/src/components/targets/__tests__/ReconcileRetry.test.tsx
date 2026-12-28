@@ -158,6 +158,16 @@ describe("Check now inside the add-on's cooldown", () => {
     expect(screen.queryByText(/trying again by itself/)).toBeNull();
   });
 
+  // PR 282 fix round 3: a pass stopped by a version hold or an old add-on is lifted by an update, never by
+  // waiting for the system to be reachable.
+  it.each(["addon_held", "addon_outdated"])("ends a pass stopped on %s with the add-on update, never reachability", (reason) => {
+    passes.answers = [{ target: "truenas", bound: 0, queued: 0, halted: true, reason, read: { state: "kept", taken_at: new Date().toISOString() } }];
+    renderTarget();
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect(screen.getByText(/The check stopped before it concluded anything\..*Check again once the add-on is updated\.$/)).toBeInTheDocument();
+    expect(screen.queryByText(/once it is reachable/)).toBeNull();
+  });
+
   it("retries once only: a second skip says when to press again, never the pass's raw reason", () => {
     passes.answers = [skipped(5)];
     renderTarget();

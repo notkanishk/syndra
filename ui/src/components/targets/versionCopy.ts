@@ -97,7 +97,7 @@ export const clearedOutcome = (product: string, version: string | undefined, aut
     ? "Syndra sends what waited on its own, except any change that waits for you in Pending changes."
     : auto === false
       ? "What waited is in Pending changes: press Send to send it."
-      : "What waited is in Pending changes.",
+      : "What waited is in Pending changes. Open it to see what still waits.",
 });
 
 /** The reach card while the add-on has not finished its check, and once the send has halted on it. */

@@ -147,6 +147,21 @@ describe("Pending changes", () => {
     expect(screen.queryByText(/within a minute/)).not.toBeInTheDocument();
   });
 
+  // PR 282 fix round 3: the held line sits beside the wait reason, never over it, so a role that always
+  // waits for you still says so while its add-on is held, and says only that once the hold lifts.
+  it("keeps a held change's own wait reason beside the hold", () => {
+    pending.data = [row({ id: "w1", op_type: "apply", target: "truenas", role_keys: ["printer"], wait_reason: "role_waits", held_by: ["user.update"] })];
+    const { unmount } = renderPending();
+    expect(screen.getByText(/^Waits for .+'s add-on to be updated$/)).toBeInTheDocument();
+    expect(screen.getByText(/always waits for you$/)).toBeInTheDocument();
+    unmount();
+
+    pending.data = [row({ id: "w1", op_type: "apply", target: "truenas", role_keys: ["printer"], wait_reason: "role_waits" })];
+    renderPending();
+    expect(screen.queryByText(/add-on to be updated/)).not.toBeInTheDocument();
+    expect(screen.getByText(/always waits for you$/)).toBeInTheDocument();
+  });
+
   it("says why Zitadel refused a change Syndra stopped sending, and keeps the try count for the ones that ran out", () => {
     gaveUp.data = [
       row({ id: "g1", status: "failed", wait_reason: "refused:not_allowed", last_error: "zitadel api 403" }),
