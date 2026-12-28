@@ -3,6 +3,7 @@ package propagation
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,9 +49,16 @@ func TestSendAddonRowHaltsAsThePassDoes(t *testing.T) {
 		t.Fatal("a halted pass claims nothing")
 		return nil, false, nil
 	}))
+	t.Cleanup(swap(&addonState, func(string) addons.HealthState {
+		return addons.HealthState{State: addons.StateAddonUnreachable, Cause: addons.CauseNoAnswer, RetryAfter: 25}
+	}))
 	res, err := SendAddonRow(context.Background(), "truenas", "trial")
 	if err != nil || !res.Halted || res.Reason != addons.ReasonAddonUnreachable || len(h.dispatched) != 0 {
 		t.Fatalf("got %+v %v, want halted addon_unreachable and nothing sent", res, err)
+	}
+	// The state's why, its wait kept, is what the page words.
+	if want := (addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseNoAnswer, RetryAfter: 25}); res.Unsent == nil || *res.Unsent != want {
+		t.Fatalf("unsent %+v, want %+v", res.Unsent, want)
 	}
 }
 
@@ -102,7 +110,7 @@ func TestSendAddonRowNamesWhyNothingWentOut(t *testing.T) {
 		want     string
 	}{
 		{"halted", true, 0, func(_ *testing.T, h *addonHarness) { h.reachable = false }, addons.ReasonAddonUnreachable},
-		{"not claimable", false, 0, nil, ReasonDrainInProgress},
+		{"not claimable", false, 0, nil, ReasonRowSettled},
 		{"at the retry limit", true, maxRetries, func(_ *testing.T, h *addonHarness) {
 			h.resp = addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Why: shape}
 		}, addons.ReasonAddonOutdated},
@@ -112,6 +120,17 @@ func TestSendAddonRowNamesWhyNothingWentOut(t *testing.T) {
 		}, addons.ReasonAddonOutdated},
 		{"plan re-read failed", true, 0, plan(addons.PlanResult{Outcome: addons.OutcomeRejected, Why: addons.Why{Reason: addons.ReasonReadRefused}}),
 			addons.ReasonReadRefused},
+		{"defer not written", true, 0, func(t *testing.T, h *addonHarness) {
+			h.resp = addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Why: addons.Why{Reason: addons.ReasonBusy, RetryAfter: 30}}
+			t.Cleanup(swap(&deferRow, func(context.Context, string, string, time.Duration, []string) error {
+				return errors.New("connection reset")
+			}))
+		}, addons.ReasonBusy},
+		{"plan answered two outcomes", true, 0, plan(addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: time.Now().UTC(),
+			Outcomes: []addons.SubjectOutcome{{Subject: "sub-1", Effect: "apply", Fingerprint: "fp"}, {Subject: "sub-2", Effect: "apply", Fingerprint: "fp2"}}}),
+			addons.ReasonAddonUnreachable + "/" + addons.CauseFault},
+		{"plan cut at the cap", true, 0, plan(addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, Truncated: true, TakenAt: time.Now().UTC(),
+			Outcomes: []addons.SubjectOutcome{{Subject: "sub-1", Effect: "apply", Fingerprint: "fp"}}}), addons.ReasonReadRefused},
 		{"plan not current", true, 0, plan(addons.PlanResult{Outcome: addons.OutcomeSucceeded, TakenAt: time.Now().UTC(),
 			Outcomes: []addons.SubjectOutcome{{Subject: "sub-1", Effect: "apply", Fingerprint: "fp"}}}), addons.ReasonAppUnreachable},
 	} {
@@ -122,7 +141,8 @@ func TestSendAddonRowNamesWhyNothingWentOut(t *testing.T) {
 				c.set(t, h)
 			}
 			res, err := SendAddonRow(context.Background(), "truenas", "trial")
-			if err != nil || res.Unsent == nil || res.Unsent.Reason != c.want {
+			want, cause, _ := strings.Cut(c.want, "/")
+			if err != nil || res.Unsent == nil || res.Unsent.Reason != want || (cause != "" && res.Unsent.Cause != cause) {
 				t.Fatalf("got %+v (unsent %+v) %v, want unsent %s", res, res.Unsent, err, c.want)
 			}
 		})

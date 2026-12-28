@@ -814,34 +814,65 @@ type TargetHealth struct {
 // ProbeAll every probeInterval) counts toward failureThreshold, as only the
 // kubelet's periodic probe counts toward a Kubernetes probe's: a person
 // pressing Check now, or ten open tabs, never speeds up the three-miss rule.
+// Try again's reads (Recheck) keep an answer, never a miss.
 func Health(ctx context.Context, target string) TargetHealth { return readHealth(ctx, target) }
 
 // probe is the monitor's read: Health, folded into the target's state and
-// kept as its last answer (LastHealth).
+// kept as its last answer (LastHealth), as the target's one writer
+// (healthMonitor.writer). A probe that cannot take the writer within its own
+// budget is skipped, not a miss: a Recheck holding it is reading the add-on.
 func probe(ctx context.Context, target string) {
 	if _, err := Get(target); err != nil {
 		return
 	}
-	releaseIfChanged(ctx, target, monitor.observe(target, readHealth(ctx, target), timeNow().UTC()))
+	unlock, ok := monitor.writer(ctx, target)
+	if !ok {
+		return
+	}
+	defer unlock()
+	h := readHealth(ctx, target)
+	releaseIfChanged(ctx, target, h.VersionCheck, monitor.observe(target, h, timeNow().UTC()))
 }
 
 // Recheck is Health for a read every page must see at once: Try again's
 // (design-version-check §12.5), after which the card's poll (LastHealth)
-// would otherwise draw the record it cleared until the next probe. An
+// would otherwise draw the record it cleared until the next probe. It feeds
+// the monitor as the probe does, as the target's one writer: it waits for a
+// probe in flight (at most that probe's read and release, probeTimeout +
+// releaseTimeout), so a read begun before it never lands after it. An
 // answered read is kept and folded exactly as the probe's (monitor.observe,
 // then releaseIfChanged). A miss is not: it is the probe's alone to count
 // toward failureThreshold, as Health says.
 func Recheck(ctx context.Context, target string) TargetHealth {
-	h := readHealth(ctx, target)
-	if h.Outcome == OutcomeSucceeded && h.Reachable {
-		releaseIfChanged(ctx, target, monitor.observe(target, h, timeNow().UTC()))
+	if _, err := Get(target); err != nil {
+		return TargetHealth{Outcome: OutcomeUnreached, Err: err}
+	}
+	wait, cancel := context.WithTimeout(ctx, probeTimeout+releaseTimeout)
+	defer cancel()
+	unlock, ok := monitor.writer(wait, target)
+	if !ok {
+		// Only the caller giving up gets here: no writer holds it longer.
+		return TargetHealth{Outcome: OutcomeUnreached, Err: wait.Err(), Why: Why{Reason: ReasonAddonUnreachable, Cause: CauseTimeout}}
+	}
+	defer unlock()
+	read, cancelRead := context.WithTimeout(ctx, probeTimeout) // a probe's budget, so the writer is held no longer
+	defer cancelRead()
+	h := readHealth(read, target)
+	if h.Answered() {
+		releaseIfChanged(ctx, target, h.VersionCheck, monitor.observe(target, h, timeNow().UTC()))
 	}
 	return h
 }
 
+// Answered is a read the add-on answered and that says it can read its app:
+// what the monitor counts a success (observe) and Recheck keeps.
+func (h TargetHealth) Answered() bool { return h.Outcome == OutcomeSucceeded && h.Reachable }
+
 // releaseIfChanged is what follows an observed read: a changed version report
-// releases the changes it no longer holds (design-version-check §14).
-func releaseIfChanged(ctx context.Context, target string, changed bool) {
+// releases the changes it no longer holds (design-version-check §14). report
+// is the one observe just stored, so what follows a change reads that report,
+// never the monitor's state again. The caller holds the target's writer.
+func releaseIfChanged(ctx context.Context, target string, report VersionCheck, changed bool) {
 	if !changed {
 		return
 	}
@@ -852,7 +883,7 @@ func releaseIfChanged(ctx context.Context, target string, changed bool) {
 	if err := releaseVersionHolds(ctx, target); err != nil {
 		// Flagged, so the next probe sees a change again and releases them then.
 		monitor.markUnreleased(target)
-		log.Printf("[ADDON-HEALTH] %s's version report changed but its held changes could not be released: %v (tried again at the next probe)", target, err)
+		log.Printf("[ADDON-HEALTH] %s's version report (%s, version %s) changed but its held changes could not be released: %v (tried again at the next probe)", target, report.State, report.Version, err)
 	}
 }
 

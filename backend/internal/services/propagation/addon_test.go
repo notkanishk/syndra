@@ -1241,6 +1241,35 @@ func TestHeldCopySaysWhoSendsItNext(t *testing.T) {
 	}
 }
 
+// A row a stopped function holds (the function's own record stands, §12.2)
+// says to check the account and press Try again, never "Update the add-on",
+// which a misbehaviour does not call for. A function changed by its schema,
+// or a hold naming none, keeps the update sentence. One function says it
+// (versionHeldWhy), whichever reply held the row.
+func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
+	stubAddonDrain(t)
+	report := addons.VersionCheck{State: addons.CheckChanged, Functions: []addons.VersionFunction{
+		{Name: "user.update", Verdict: "changed", Observed: []addons.ObservedRecord{{Subject: "kane", SeenAt: "2026-12-27T08:35:12Z"}}},
+		{Name: "user.create", Verdict: "changed", Observed: []addons.ObservedRecord{{Subject: "mankind", Narrowed: true}}},
+		{Name: "group.update", Verdict: "changed"},
+	}}
+	t.Cleanup(swap(&addonState, func(string) addons.HealthState {
+		return addons.HealthState{State: addons.StateAnswering, VersionCheck: report}
+	}))
+	const stopped = "Syndra's add-on stopped a function this needs after TrueNAS accepted a change twice and didn't make it; nothing was sent. Check the account in TrueNAS, then press Try again on the system's page. Syndra sends it again by itself."
+	const update = "TrueNAS changed something this needs; nothing was sent. Update the add-on. Syndra sends it again by itself."
+	for held, want := range map[string]string{"user.update": stopped, "user.update,group.update": update, "user.create": update, "": update} {
+		var names []string
+		if held != "" {
+			names = strings.Split(held, ",")
+		}
+		resp := addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported, HeldBy: names}
+		if got := unreachedWhy("TrueNAS", addonRow("o1"), resp); got != want {
+			t.Errorf("held by %q: %q, want %q", held, got, want)
+		}
+	}
+}
+
 // A revocation the add-on held for its app's version (503
 // TARGET_VERSION_UNSUPPORTED) sent nothing: the row is pending again with
 // no attempt spent, due after the add-on's Retry-After, across as many

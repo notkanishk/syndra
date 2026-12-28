@@ -15,6 +15,7 @@ import (
 
 // tryHarness answers Try again's reads and records what it did.
 type tryHarness struct {
+	unknown  bool                  // the target is not registered
 	locked   bool                  // another send holds the drain lock
 	halt     string                // the reason the pass would halt
 	reads    []addons.TargetHealth // the before read, then the after read
@@ -36,10 +37,10 @@ func stubTryAgain(t *testing.T) *tryHarness {
 	h := &tryHarness{retry: addonop.Result{OperationID: "op-1", Outcome: addons.OutcomeSucceeded}}
 	restore := []func(){}
 	swapIn := func(f func()) { restore = append(restore, f) }
-	origLock, origHealth, origFirst, origDispatch, origSend, origHalt := tryDrainLock, readAddonHealth, firstWaitingRow, dispatchOperation, sendAddonRow, addonHaltReason
+	origRegistered, origLock, origHealth, origFirst, origDispatch, origSend, origHalt := addonRegistered, tryDrainLock, readAddonHealth, firstWaitingRow, dispatchOperation, sendAddonRow, addonHaltReason
 	origTx, origResolve, origRecord := svcInTxLockingAccess, svcResolveEntitlements, dbRecordSystemConvergence
 	swapIn(func() {
-		tryDrainLock, readAddonHealth, firstWaitingRow, dispatchOperation, sendAddonRow, addonHaltReason = origLock, origHealth, origFirst, origDispatch, origSend, origHalt
+		addonRegistered, tryDrainLock, readAddonHealth, firstWaitingRow, dispatchOperation, sendAddonRow, addonHaltReason = origRegistered, origLock, origHealth, origFirst, origDispatch, origSend, origHalt
 		svcInTxLockingAccess, svcResolveEntitlements, dbRecordSystemConvergence = origTx, origResolve, origRecord
 	})
 	t.Cleanup(func() {
@@ -47,6 +48,12 @@ func stubTryAgain(t *testing.T) *tryHarness {
 			f()
 		}
 	})
+	addonRegistered = func(string) (*addons.Addon, error) {
+		if h.unknown {
+			return nil, addons.ErrNotRegistered
+		}
+		return nil, nil
+	}
 	tryDrainLock = func(context.Context) (func(), bool, error) {
 		if h.locked {
 			return nil, false, nil
@@ -291,6 +298,8 @@ func TestTryAgainEndings(t *testing.T) {
 	}{
 		{"nothing sent", own("kane", seen), addons.TargetHealth{}, propagation.DrainResult{Unsent: &busy},
 			TryAgainAnswer{Ending: EndingUnsent, Subject: "kane", Why: &busy}},
+		{"row settled", own("kane", seen), addons.TargetHealth{}, propagation.DrainResult{Unsent: &addons.Why{Reason: propagation.ReasonRowSettled}},
+			TryAgainAnswer{Ending: EndingUnsent, Subject: "kane", Why: &addons.Why{Reason: propagation.ReasonRowSettled}}},
 		{"halted", own("kane", seen), addons.TargetHealth{}, propagation.DrainResult{Halted: true, Reason: "read_only", Unsent: &addons.Why{Reason: "read_only"}},
 			TryAgainAnswer{Ending: EndingUnsent, Subject: "kane", Why: &addons.Why{Reason: "read_only"}}},
 		{"took for another", own("kane", seen), held("26.04", narrowed("kane", seen)), applied,
@@ -342,12 +351,24 @@ func TestTryAgainOnAHaltedTargetDoesNothing(t *testing.T) {
 	}
 }
 
-// A target not registered is the route's 404, not an ending.
+// A target not registered is the route's 404, not an ending, even while
+// another send holds the drain lock: asked before the lock, nothing read.
 func TestTryAgainOnAnUnregisteredTargetIsAnError(t *testing.T) {
 	h := stubTryAgain(t)
-	h.reads = []addons.TargetHealth{{Outcome: addons.OutcomeUnreached, Err: addons.ErrNotRegistered}}
-	if _, err := tryAgain(t); !errors.Is(err, addons.ErrNotRegistered) {
-		t.Fatalf("got %v, want ErrNotRegistered", err)
+	h.unknown, h.locked = true, true
+	if _, err := tryAgain(t); !errors.Is(err, addons.ErrNotRegistered) || h.read != 0 {
+		t.Fatalf("got %v after %d reads, want ErrNotRegistered and none", err, h.read)
+	}
+}
+
+// Try again's reads are Recheck's, so the page's poll serves what it found
+// (§12.5 step 5); the registry is the one every route asks.
+func TestTryAgainReadsThroughRecheck(t *testing.T) {
+	if reflect.ValueOf(readAddonHealth).Pointer() != reflect.ValueOf(addons.Recheck).Pointer() {
+		t.Fatal("readAddonHealth is not addons.Recheck")
+	}
+	if reflect.ValueOf(addonRegistered).Pointer() != reflect.ValueOf(addons.Get).Pointer() {
+		t.Fatal("addonRegistered is not addons.Get")
 	}
 }
 
@@ -362,6 +383,20 @@ func TestTryAgainAuditsTheFunctionTheRowAndTheVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(h.retried) != 1 || !reflect.DeepEqual(h.retried[0].Audit, map[string]any{"function": "user.update", "trial_call_id": "row-1", "version": "26.04"}) {
+		t.Fatalf("audited %+v", h.retried)
+	}
+}
+
+// A report that names no TrueNAS version audits none, never an empty one.
+func TestTryAgainAuditsNoVersionItWasNotTold(t *testing.T) {
+	h := stubTryAgain(t)
+	h.reads = []addons.TargetHealth{held("", own("kane", seen)), held("")}
+	h.waiting = map[string]string{"row-1": "mankind"}
+	h.send = applied
+	if _, err := tryAgain(t); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.retried) != 1 || !reflect.DeepEqual(h.retried[0].Audit, map[string]any{"function": "user.update", "trial_call_id": "row-1"}) {
 		t.Fatalf("audited %+v", h.retried)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -743,19 +744,48 @@ func TestAResultCarriesWhyItDidNotLand(t *testing.T) {
 	}
 }
 
-// The audit details a caller names reach the record's audit line as given,
-// and a call that names none adds nothing (design-version-check §12.4 step 2).
-func TestTheAuditDetailsReachTheRecord(t *testing.T) {
+// The audit details reach the record only for an operation allowed them
+// (auditOperations): function.retry's, as given. Any other operation's are
+// dropped, so a password operation's record never carries what a caller put
+// there (design-version-check §12.4 step 2).
+func TestTheAuditDetailsReachTheRecordOnlyForFunctionRetry(t *testing.T) {
 	h := newHarness(t)
-	req := passwordSet()
-	req.Audit = map[string]any{"function": "user.update", "trial_call_id": "row-1", "version": "26.04"}
-	if _, err := Dispatch(context.Background(), req); err != nil {
+	passwordOp := h.op
+	h.op = addons.EffectiveOperation{ID: "function.retry", Scope: addons.ScopeAdmin, Available: true,
+		Params: []addons.ParamSpec{{Name: "function", Type: "string", Required: true}, {Name: "trial_call_id", Type: "string", Required: true}}}
+	audit := map[string]any{"function": "user.update", "trial_call_id": "row-1", "version": "26.04"}
+	retry := Request{Target: "truenas", Operation: "function.retry", ActorID: "operator-1", SubjectID: "kane", Confirmed: true,
+		Params: map[string]any{"function": "user.update", "trial_call_id": "row-1"}, Audit: audit}
+	if _, err := Dispatch(context.Background(), retry); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Dispatch(context.Background(), passwordSet()); err != nil {
+
+	h.op = passwordOp
+	set := passwordSet()
+	set.Audit = map[string]any{"password": theSecret}
+	if _, err := Dispatch(context.Background(), set); err != nil {
 		t.Fatal(err)
 	}
-	if len(h.begun) != 2 || !reflect.DeepEqual(h.begun[0].Audit, req.Audit) || h.begun[1].Audit != nil {
-		t.Fatalf("begun %+v, want the details on the first and none on the second", h.begun)
+	if len(h.begun) != 2 || !reflect.DeepEqual(h.begun[0].Audit, audit) || h.begun[1].Audit != nil {
+		t.Fatalf("begun %+v, want the details on function.retry and none on password.set", h.begun)
+	}
+}
+
+// The add-on refusing function.retry (409 OPERATION_FAILED: nothing stopped
+// to try) is a rejected outcome with no error and its sentence, so Try again
+// answers 409 RETRY_REFUSED in the add-on's words, never unsent.
+func TestAnAddonsRefusalOfFunctionRetryIsRejected(t *testing.T) {
+	h := newHarness(t)
+	h.op = addons.EffectiveOperation{ID: "function.retry", Scope: addons.ScopeAdmin, Available: true,
+		Params: []addons.ParamSpec{{Name: "function", Type: "string", Required: true}, {Name: "trial_call_id", Type: "string", Required: true}}}
+	body := []byte(`{"type":"urn:syndra:addon:error:OPERATION_FAILED","title":"Not done","status":409,"code":"OPERATION_FAILED","detail":"Nothing is stopped for this account, so there was nothing to try."}`)
+	// As the transport reads it: a 4xx with a code is rejected (classifyStatus,
+	// its row "the add-on refusing function.retry").
+	h.resp = addons.CallResponse{Outcome: addons.OutcomeRejected, Status: http.StatusConflict, Code: "OPERATION_FAILED", Body: body,
+		Err: errors.New("addon returned 409")}
+	res, err := Dispatch(context.Background(), Request{Target: "truenas", Operation: "function.retry", ActorID: "operator-1", SubjectID: "kane", Confirmed: true,
+		Params: map[string]any{"function": "user.update", "trial_call_id": "row-1"}})
+	if err != nil || res.Outcome != addons.OutcomeRejected || res.Why.Detail != "Nothing is stopped for this account, so there was nothing to try." {
+		t.Fatalf("got %+v %v, want rejected with the add-on's sentence and no error", res, err)
 	}
 }

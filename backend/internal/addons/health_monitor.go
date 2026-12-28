@@ -99,17 +99,40 @@ type healthRecord struct {
 type healthMonitor struct {
 	mu        sync.Mutex
 	records   map[string]*healthRecord
+	writers   map[string]chan struct{} // writer's one slot per target
 	startedAt time.Time
 }
 
 func newHealthMonitor() *healthMonitor {
-	return &healthMonitor{records: map[string]*healthRecord{}, startedAt: time.Now().UTC()}
+	return &healthMonitor{records: map[string]*healthRecord{}, writers: map[string]chan struct{}{}, startedAt: time.Now().UTC()}
 }
 
-// monitor is fed by the probe (probe, from ProbeAll) and by one write:
-// SetLifecycle's answered switch (setLifecycle), so the switch is in force at
-// once rather than after the next probe.
+// monitor is fed by the probe (probe, from ProbeAll), by Try again's answered
+// reads (Recheck), and by one write: SetLifecycle's answered switch
+// (setLifecycle), so the switch is in force at once rather than after the
+// next probe.
 var monitor = newHealthMonitor()
+
+// writer takes target's one writer: the read, observe and releaseIfChanged
+// run under it as one step, in probe and Recheck alike, so an older read
+// never lands after a newer one and what follows a changed report runs once
+// per change. A one-slot channel, not a mutex, so the wait ends with ctx;
+// false when it does.
+func (m *healthMonitor) writer(ctx context.Context, target string) (unlock func(), ok bool) {
+	m.mu.Lock()
+	slot := m.writers[target]
+	if slot == nil {
+		slot = make(chan struct{}, 1)
+		m.writers[target] = slot
+	}
+	m.mu.Unlock()
+	select {
+	case slot <- struct{}{}:
+		return func() { <-slot }, true
+	case <-ctx.Done():
+		return nil, false
+	}
+}
 
 // observe folds one probe into the target's state. A probe answered with
 // reachable true is a success; answered with false is app_unreachable; any
@@ -129,7 +152,7 @@ func (m *healthMonitor) observe(target string, h TargetHealth, at time.Time) (re
 		m.records[target] = r
 	}
 	r.checkedAt, r.last = at, h
-	ok := h.Outcome == OutcomeSucceeded && h.Reachable
+	ok := h.Answered()
 	result := "missed"
 	if ok {
 		result = "answered"

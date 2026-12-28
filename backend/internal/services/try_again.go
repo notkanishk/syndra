@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"syndra/internal/addons"
@@ -11,14 +10,14 @@ import (
 	"syndra/internal/services/propagation"
 )
 
-// Try again's seams: the drain lock, the add-on's /health, the pick, the arm
-// and the one-row pass (design-version-check §12.4, §12.5).
+// Try again's seams: the registry, the drain lock, the add-on's /health, the
+// pick, the arm and the one-row pass (design-version-check §12.4, §12.5).
 var (
+	addonRegistered   = addons.Get
 	tryDrainLock      = db.TryAcquireDrainLock
 	readAddonHealth   = addons.Recheck
 	addonHaltReason   = propagation.HaltReason
 	firstWaitingRow   = db.FirstWaitingRow
-	queueTrial        = convergeSubjectOn
 	dispatchOperation = addonop.Dispatch
 	sendAddonRow      = propagation.SendAddonRow
 )
@@ -60,8 +59,13 @@ func (e *RetryRefused) Error() string { return "try again refused: " + e.Detail 
 // to see if it works now (design-version-check §12.4, §12.5), under the drain
 // lock, taken once with no wait: the before read, the pick, function.retry,
 // that one row, the after read. Every ending is an answer; the only errors
-// are a RetryRefused and a fault. The caller has the person's confirmation.
+// are a target not registered (addons.ErrNotRegistered), a RetryRefused and
+// a fault. The caller has the person's confirmation.
 func TryAgain(ctx context.Context, target, function, subject, seenAt, actor string) (TryAgainAnswer, error) {
+	// 404 as every add-on route answers it, whoever holds the lock.
+	if _, err := addonRegistered(target); err != nil {
+		return TryAgainAnswer{}, err
+	}
 	release, acquired, err := tryDrainLock(ctx)
 	if err != nil {
 		return TryAgainAnswer{}, fmt.Errorf("acquire drain lock: %w", err)
@@ -72,9 +76,6 @@ func TryAgain(ctx context.Context, target, function, subject, seenAt, actor stri
 	defer release()
 
 	before := readAddonHealth(ctx, target)
-	if errors.Is(before.Err, addons.ErrNotRegistered) {
-		return TryAgainAnswer{}, before.Err // 404, as every add-on route answers it
-	}
 	if before.Outcome != addons.OutcomeSucceeded {
 		return TryAgainAnswer{Ending: EndingUnsent, Subject: subject, Why: &before.Why}, nil
 	}
@@ -99,12 +100,16 @@ func TryAgain(ctx context.Context, target, function, subject, seenAt, actor stri
 		return answer, nil
 	}
 
+	// The generic dispatch line's details: which function, which row, which
+	// TrueNAS version when the report names one (design-version-check §12.4
+	// step 2).
+	audit := map[string]any{"function": function, "trial_call_id": id}
+	if v := before.VersionCheck.Version; v != "" {
+		audit["version"] = v
+	}
 	armed, err := dispatchOperation(ctx, addonop.Request{
 		Target: target, Operation: "function.retry", ActorID: actor, SubjectID: trialSubject, Confirmed: true,
-		Params: map[string]any{"function": function, "trial_call_id": id},
-		// The generic dispatch line's details: which function, which row,
-		// which TrueNAS version (design-version-check §12.4 step 2).
-		Audit: map[string]any{"function": function, "trial_call_id": id, "version": before.VersionCheck.Version},
+		Params: map[string]any{"function": function, "trial_call_id": id}, Audit: audit,
 	})
 	switch {
 	case err != nil && armed.OperationID == "":
@@ -144,7 +149,7 @@ func pickTrial(ctx context.Context, target, actor string, r addons.ObservedRecor
 			return id, subject, err
 		}
 	}
-	id, err = queueTrial(ctx, actor, r.Subject, target, tryAgainReason)
+	id, err = convergeSubjectOn(ctx, actor, r.Subject, target, tryAgainReason)
 	return id, r.Subject, err
 }
 

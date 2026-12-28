@@ -588,6 +588,7 @@ the system's name, `{n}`/`{m}`/`{k}` counts.
 | Operator, a read marked `unchecked` | {product} changed how it answers this. Syndra shows it but doesn't act on it or count it. Update the add-on. |
 | Operator, a read that failed its decode | {product} answers {function} differently from what {system}'s add-on expects. Nothing was read. Update the add-on. |
 | Operator, a write held (the row's `last_error`) | {system} changed something this needs; nothing was sent. Update the add-on. Syndra sends it again by itself. With the background drain off, or a row that waits for you (`role_waits`, `manual`), the last sentence is: Then press Send on Pending changes. (One ending with busy's, `sendsAgain`.) |
+| Operator, a write a stopped function holds (the row's `last_error`, every held function has its own record, §12.2) | Syndra's add-on stopped a function this needs after {system} accepted a change twice and didn't make it; nothing was sent. Check the account in {system}, then press Try again on the system's page. Then `sendsAgain`'s ending, as above. (Owner-pending, 9j fix round 2, 28 Dec 2026.) |
 | Member, a read marked `unchecked` | {system} was updated, so this may be incomplete. Makerspace staff know. Nothing for you to do. |
 | Member, a write held | Nothing went out. {system} was updated and makerspace staff need to update Syndra first. Ask makerspace staff. |
 | Usage, not counted | Not counted since {date}: {product} changed how it reports this. Update the add-on. |
@@ -1241,8 +1242,10 @@ One call, in this order. The first step that ends the call answers.
    S, `narrowed`, `seen_at`), is what the endings below compare against.
    A target not registered is 404, as on every add-on route. Then the
    pass's own halt check (`propagation.HaltReason`, the one `SendAddonRow`
-   also asks): halted (unreachable, `read_only`, `draining`, busy), ending
-   `unsent` with that reason, before anything is queued or armed.
+   also asks): halted (unreachable, `read_only`, `draining`), ending
+   `unsent` with that reason, before anything is queued or armed. A target
+   not registered is asked first, before the lock, so it is 404 even while
+   another send holds the lock.
 4. **§12.4's steps 1 to 3**, still under the lock: pick the row (none:
    ending `no_row`), `function.retry` (refused: 409 `RETRY_REFUSED`; not
    landed, whether unreached or sent and unanswered, as `handleReleaseBinding`
@@ -1252,7 +1255,11 @@ One call, in this order. The first step that ends the call answers.
    out (a halt, the row no longer claimable, a reply that sent nothing, the
    row at its retry limit or its requeue unwritten, the plan re-read failing
    or kept) it carries the reason the page words, and the ending is
-   `unsent`; a row no longer claimable says `drain_in_progress`. A row
+   `unsent`; a halt carries the monitor's why, its wait kept. A row no
+   longer claimable says `row_settled`, never `drain_in_progress`: Try
+   again holds the drain lock, so no other send can be running, and the row
+   was superseded by a newer plan, settled outside the lock, or its target
+   is no longer active. A row
    settled before the send (its plan `blocked`, or citing nothing) is row
    8. A fault of Syndra's own after the row was queued and before anything
    was sent (the arm's record not written, the row's intent unread) is
@@ -1262,7 +1269,13 @@ One call, in this order. The first step that ends the call answers.
    the monitor's own `observe` and the release a changed report makes), so
    the card's next poll shows what Try again found, not the probe before
    it. A read that misses is not kept and counts toward nothing: misses
-   are the probe's alone.
+   are the probe's alone. Each target has one writer: the probe and
+   `Recheck` each hold it across the read, `observe` and the release, and
+   the release takes the report `observe` just stored. `Recheck` waits for
+   a probe in flight (at most `probeTimeout` + `releaseTimeout`), so a probe
+   read begun before the trial never lands after it, and what follows a
+   changed report runs once per change. A probe that cannot take the
+   writer within its own budget is skipped, not a miss.
 
 **Every ending is 200**, the body below. **The only refusals are 422
 `CONFIRMATION_REQUIRED` and 409 `RETRY_REFUSED`**, as Syndra's error body,
@@ -1305,7 +1318,7 @@ wins.
 | # | What happened | `ending` | Copy guide §19 row (9j) |
 |---|---|---|---|
 | 1 | Step 1 found no row and `convergeOn` made none (no accepted manifest) | `no_row`, `why` = `WhyNoManifest` | After Try again, no change could be made |
-| 2 | Nothing went out: the drain lock was held (`why` `drain_in_progress`), the before read failed, `function.retry` did not land (unreached, or sent and unanswered; the row is not sent), or the row's apply answered "nothing was sent" (busy, unreachable, `TARGET_CHANGED`, `ErrNotSent`; the row stays queued and the arm stands) | `unsent`, `why` = that step's | After Try again, nothing was sent (the lock held: After Try again, another send was running) |
+| 2 | Nothing went out: the drain lock was held (`why` `drain_in_progress`), the row was settled before it went out (`why` `row_settled`), the before read failed, `function.retry` did not land (unreached, or sent and unanswered; the row is not sent), or the row's apply answered "nothing was sent" (busy, unreachable, `TARGET_CHANGED`, `ErrNotSent`; the row stays queued and the arm stands) | `unsent`, `why` = that step's | After Try again, nothing was sent (the lock held: After Try again, another send was running; `row_settled`: After Try again, that change was settled) |
 | 3 | After, R's key is gone and the version is the before read's. R was the function's own, and a narrowed record for S stands with R's `seen_at` | `other` | After Try again, it took for another account |
 | 4 | After, R's key is gone and the version is the before read's | `took` | After Try again, it took (narrowed: the same, an account's own) |
 | 5 | After, R's key stands with a new `seen_at` | `same` | After Try again, it didn't |

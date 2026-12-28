@@ -26,7 +26,9 @@ type tryAgainRequest struct {
 // handleTryAgain is Try again on a function the add-on stopped after it
 // misbehaved (design-version-check §12.5): confirmation first, then
 // services.TryAgain. Every ending is 200; the only refusals are 422
-// CONFIRMATION_REQUIRED and 409 RETRY_REFUSED.
+// CONFIRMATION_REQUIRED and 409 RETRY_REFUSED, beside what every route
+// answers: 400 at strict decoding (or no subject or seen_at), 404 for a
+// target not registered, and 500 RETRY_FAILED for a fault of Syndra's own.
 func handleTryAgain(w http.ResponseWriter, r *http.Request) {
 	var req tryAgainRequest
 	if err := decodeJSONStrict(r.Body, &req); err != nil {

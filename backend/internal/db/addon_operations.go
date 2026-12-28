@@ -65,8 +65,9 @@ type AddonOperationParams struct {
 	// RetryOf names the first send when this is the page's one automatic
 	// resend of the same value. The insert checks it describes the same call.
 	RetryOf string
-	// Audit is the first send's audit details (addonop.Request.Audit). A
-	// resend carries the resend mark instead.
+	// Audit is the first send's audit details (addonop.Request.Audit),
+	// function.retry's only: addonop drops it for every other operation
+	// (auditOperations). A resend carries the resend mark instead.
 	Audit map[string]any
 	// Physical refuses the record while an earlier one of this operation on
 	// this subject is open (CALL_UNSETTLED, design §4 physical rule 2): the
