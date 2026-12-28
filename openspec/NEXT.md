@@ -15,15 +15,25 @@ Four buckets, in the order they actually unblock each other:
 
 ---
 
+## Cut line for the add-on contract (owner, 28 Dec 2026)
+
+Tasks are in [`changes/addon-contract/tasks.md`](changes/addon-contract/tasks.md).
+
+**Before main:** 9j (PRs 301 and 302, plus the add-on build), 9k (PR 296), sync PR 300, the settings-lifecycle half of 7n.1, 6.10d (the owner is deciding). Then the gates: 6.10 (48 h of statistics on staging), 9i, 4.5, 4.6, 2.6, the Fable final security review, and 1.10 (rehearse on staging, then deploy).
+
+**After cutover** (marked `P3`): 9l, 10a, 1.7b, 4.4b, 6.10t, 7u, 7w.
+
+*29 Dec 2026:* every build before main is merged (9j: PRs 301, 302, 304, 307, 309; 9k: 296; sync: 300; 7n.1: 305; 6.10d: 306, 310; follow-ups 311 to 313). What is left is the gates, each the owner's.
+
+---
+
 ## Tracker sweep, 27 Dec 2026
 
 For the owner to decide. Nothing here has been closed or merged. `ready-for-human`
 
-**Close candidates (17).** Each reads as already decided, built or declined.
+**Close candidates (15).** Each reads as already decided, built or declined.
 
 - `addon-contract:5.3a`: Its only listed difference moved to 5.3b, which is done; the reference's adopt and release, the other open line, are served (`addons/reference/reference.go`, checked 29 Dec 2026).
-- `addon-contract:6.3`: Built: the Go half, 6.3r and the UI half are ticked, and every header requirement is in the code (checked 29 Dec 2026). The one deferral, redacting a remembered `/calls` reply, is now its own ticket, 6.3s.
-- `addon-contract:7t`: Built: 7t-1 to 7t-8 are ticked; the header's three defects are gone (drift no longer matches on `account_id`, checked 29 Dec 2026).
 - `addon-platform:9.11`: Built; the plan step is left out on purpose.
 - `addon-transport-derived-keys:9.11`: Proposed separately as the reconciliation-as-merge change.
 - `architecture-deepening:6`: Taken up as the addon-contract change.
