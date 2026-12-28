@@ -232,6 +232,72 @@ func TestSettingsAreWrittenOnlyWithMutateSettings(t *testing.T) {
 	}
 }
 
+// A value the add-on no longer offers is one it may refuse back, and an add-on
+// may hold no setting at all: nothing is written, and every check that would
+// have written says which of the two it was.
+func TestASettingNotWritableIsNotedEverywhere(t *testing.T) {
+	for why, rewrite := range map[string]func([]byte) []byte{
+		"no setting read holds a value it still offers": func(reply []byte) []byte {
+			return bytes.ReplaceAll(reply, []byte(`"value":"mk4-a"`), []byte(`"value":"retired"`))
+		},
+		"no setting was read": func([]byte) []byte { return []byte(`{"settings":[]}`) },
+	} {
+		t.Run(why, func(t *testing.T) {
+			url, seen := serveRewriting(t, testSecret, nil, func(r *http.Request, reply []byte) []byte {
+				if r.URL.Path != "/settings" {
+					return reply
+				}
+				return rewrite(reply)
+			}, nil)
+			cfg := config(url, true)
+			cfg.MutateSettings = true
+			r := run(t, cfg)
+			// Each check keeps its pass for what it did do.
+			for id, note := range map[string]string{
+				"settings":             why + ": nothing written back",
+				"lifecycle":            why + ": no setting write sent while read_only",
+				"strict-requests":      why + ": no setting PUT probe sent",
+				"requests.exact-names": why + ": no setting PUT probe sent",
+			} {
+				if !slices.ContainsFunc(r.Results, func(res Result) bool {
+					return res.ID == id && res.Status == "pass" && slices.Contains(res.Detail, note)
+				}) {
+					t.Errorf("%s: no pass noting %q in %+v", id, note, r.Results)
+				}
+			}
+			if slices.ContainsFunc(seen(), func(s string) bool { return strings.HasPrefix(s, "PUT /settings") }) {
+				t.Errorf("requests %v", writes(seen()))
+			}
+		})
+	}
+}
+
+// The setting written is the first whose value is offered, not the first listed.
+func TestAnOfferedSettingBehindARetiredOneIsWritten(t *testing.T) {
+	url, seen := serveRewriting(t, testSecret, nil, func(r *http.Request, reply []byte) []byte {
+		if r.Method != http.MethodGet || r.URL.Path != "/settings" {
+			return reply
+		}
+		var doc map[string][]map[string]any
+		if err := json.Unmarshal(reply, &doc); err != nil {
+			t.Error(err)
+			return reply
+		}
+		old := maps.Clone(doc["settings"][0])
+		old["name"], old["value"] = "old_printer", "retired"
+		doc["settings"] = append([]map[string]any{old}, doc["settings"]...)
+		out, _ := json.Marshal(doc)
+		return out
+	}, nil)
+	cfg := config(url, true)
+	cfg.MutateSettings = true
+	r := run(t, cfg)
+	if r.Status("settings") != "pass" || !slices.Contains(seen(), "PUT /settings/home_printer") ||
+		slices.Contains(seen(), "PUT /settings/old_printer") {
+		t.Errorf("settings %s, requests %v", r.Status("settings"), writes(seen()))
+	}
+}
+
 // Under -mutate-settings, requests.exact-names also probes the setting write,
 // each probe carrying the value the setting already holds, so an add-on that
 // took one would write back what it has.
@@ -391,6 +457,8 @@ func TestEveryDefectFailsTheCheckThatCatchesIt(t *testing.T) {
 		reference.RebindsQuietly:            "(TestNoWriteFollowsAPlanThatNamesNoAccount)",
 		reference.CreateOmitsAccount:        "(TestACreateNamingNoAccountIsListed)",
 		reference.IgnoresReadOnly:           "lifecycle",
+		reference.SettingIgnoresLifecycle:   "lifecycle",
+		reference.SettingOmitsRetryAfter:    "lifecycle",
 		reference.LimitEmptyClears:          "limit-empty",
 		reference.LogHeadEmpty:              "health",
 		reference.ReadsTakeCallID:           "operations.reads",
@@ -453,6 +521,7 @@ func TestEveryDefectFailsTheCheckThatCatchesIt(t *testing.T) {
 			t.Parallel()
 			url, _ := serveRewriting(t, testSecret, nil, nil, features[d], d)
 			cfg := config(url, true)
+			cfg.MutateSettings = d == reference.SettingIgnoresLifecycle || d == reference.SettingOmitsRetryAfter // the probe writes a setting
 			if slices.Contains(features[d], "calls") {
 				cfg.Item = "item-0001"
 			}

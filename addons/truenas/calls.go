@@ -107,9 +107,9 @@ func (l *subjectLocks) lock(subject string) (unlock func()) {
 
 // once runs one write under the rules above. subject is whose account the
 // write touches (an apply, an operation), empty for a write that touches none
-// (lifecycle, a setting); a subject's write is also the one the lifecycle
-// gates. run writes its reply as any handler does; once records it when it is
-// a 2xx and passes it on.
+// (lifecycle, a setting); every write but a lifecycle change passes the
+// lifecycle gate. run writes its reply as any handler does; once records it
+// when it is a 2xx and passes it on.
 func (s *server) once(w http.ResponseWriter, callID, kind, subject string, identity any, run func(http.ResponseWriter)) {
 	digest := identityDigest(identity)
 	// The kind is part of what is leased: an apply and an operation under one
@@ -153,13 +153,17 @@ func (s *server) once(w http.ResponseWriter, callID, kind, subject string, ident
 	}
 
 	if subject != "" {
-		// A mutation of a subject's account: run alone for its subject (rule
-		// 5), then refused if the add-on is no longer taking mutations, and
-		// counted in flight once admitted so a drain waits for it. Gated after
-		// it waits, so a write whose turn comes in a drain or read_only is
-		// refused with nothing done, and what a drain waits for is only ever
-		// writes already running, never a queue behind them.
+		// A mutation of a subject's account runs alone for its subject (rule 5).
 		defer s.subjects.lock(subject)()
+	}
+	if kind != kindLifecycle {
+		// Every write but the lifecycle change itself (AUTHORING §9: accepted
+		// in every state) is refused if the add-on is no longer taking
+		// mutations, and counted in flight once admitted so a drain waits for
+		// it. Gated after a subject's write waits its turn, so a write whose
+		// turn comes in a drain or read_only is refused with nothing done, and
+		// what a drain waits for is only ever writes already running, never a
+		// queue behind them.
 		done, err := s.life.Begin()
 		if err != nil {
 			state, _ := s.life.State()

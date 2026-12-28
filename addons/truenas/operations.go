@@ -130,9 +130,10 @@ func (s *server) handleOperation(w http.ResponseWriter, r *http.Request, body []
 		return
 	}
 	if strings.TrimSpace(req.Subject) == "" {
-		// Every write acts on a subject's account, and once gates a write by
-		// its subject: refused here, so no write, today's or a later one, can
-		// reach once without the lifecycle gate and the subject lock.
+		// Every write operation acts on a subject's account, and once takes its
+		// lock by that subject: refused here, so no write, today's or a later
+		// one, can reach once without the lock. The lifecycle gate does not
+		// depend on the subject.
 		// BAD_REQUEST is the registry's "a required field is missing
 		// (call_id, subject)", as the reference answers it.
 		writeError(w, http.StatusBadRequest, CodeBadRequest, "A write operation needs a subject.", nil)
