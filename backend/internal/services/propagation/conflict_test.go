@@ -298,3 +298,138 @@ func TestAnUncheckedReplanIsHeldOnTheFunctionsItNames(t *testing.T) {
 		})
 	}
 }
+
+// A re-read the add-on answered from its mirror (the NAS is down) is a send
+// where nothing went out, as an apply's outage is: deferred once, no attempt
+// spent, a version hold's line cleared, and not asked again before the
+// monitor's next probe. Left in flight it was asked every tick and kept the
+// last hold's sentence (design-version-check §14).
+func TestAReplanFromTheMirrorIsDeferredAndClearsTheHold(t *testing.T) {
+	h := stubAddonDrain(t, addonRow("o1"))
+	h.intent.OutboxID, h.intent.Surface = "o1", db.SystemConvergenceSurface
+	var why string
+	var delay time.Duration
+	heldBy := []string{"a hold's functions"}
+	t.Cleanup(swap(&deferRow, func(_ context.Context, id, w string, d time.Duration, held []string) error {
+		h.released, why, delay, heldBy = append(h.released, id), w, d, held
+		return nil
+	}))
+	t.Cleanup(swap(&subjectEmail, func(context.Context, string) string { return "" }))
+	t.Cleanup(swap(&planOne, func(context.Context, string, []addons.PlanSubject) addons.PlanResult {
+		return addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: false, TakenAt: time.Now().UTC(),
+			Outcomes: []addons.SubjectOutcome{{Subject: "sub-1", Effect: db.PlanEffectApply, Fingerprint: "fp-kept"}}}
+	}))
+
+	res, err := DrainAddon(context.Background(), "truenas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.dispatched) != 0 || res.Errored != 0 || res.Deferred != 1 || res.Held != 0 || h.attempts != 0 {
+		t.Fatalf("a re-read from the mirror is deferred, unsent, no attempt spent: sent %d, %+v, attempts %d", len(h.dispatched), res, h.attempts)
+	}
+	if !slices.Equal(h.released, []string{"o1"}) || heldBy != nil || delay != addons.ProbeInterval() {
+		t.Fatalf("deferred once, hold cleared, at the next probe: released %v, held by %v, after %s", h.released, heldBy, delay)
+	}
+	if !strings.HasPrefix(why, "TrueNAS could not be reached") {
+		t.Fatalf("an outage's sentence: %q", why)
+	}
+}
+
+// Every re-plan that yields no fingerprint sends nothing, and says why in the
+// words of what happened (design-version-check §14): a version refusal holds
+// the row on the functions it names, as an apply's; an outage or a busy app
+// defers it with an apply's sentence, the hold's line cleared; a capped read
+// defers it as capped, the refusal's code the test, not the functions it
+// names. A refusal or a broken reply (a wrong outcome count among them) has
+// no sentence of Syndra's: errored in flight by decision, and the next pass
+// asks again.
+func TestAReplanThatGivesNoFingerprintSaysWhy(t *testing.T) {
+	now := time.Now().UTC()
+	one := []addons.SubjectOutcome{{Subject: "sub-1", Effect: db.PlanEffectApply, Fingerprint: "fp"}}
+	const deferred, errored = "deferred", "errored"
+	for name, c := range map[string]struct {
+		plan   addons.PlanResult
+		settle string
+		why    string
+		held   []string
+		delay  time.Duration
+	}{
+		"refused for the app's version": {
+			plan: addons.PlanResult{Outcome: addons.OutcomeUnreached, Status: 503,
+				Code: addons.CodeTargetVersionUnsupported,
+				Why:  addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update", RetryAfter: 3600}, HeldBy: []string{"user.update"}},
+			settle: deferred, why: "TrueNAS changed something this needs; nothing was sent. Update the add-on.",
+			held: []string{"user.update"}, delay: time.Hour,
+		},
+		"refused for the app's version, naming no function": {
+			plan: addons.PlanResult{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported,
+				Why: addons.Why{Reason: addons.ReasonAddonOutdated, RetryAfter: 3600}},
+			settle: deferred, why: "TrueNAS changed something this needs; nothing was sent. Update the add-on.",
+			delay: time.Hour,
+		},
+		"the app unreachable": {
+			plan:   addons.PlanResult{Outcome: addons.OutcomeUnreached, Status: 503, Why: addons.Why{Reason: addons.ReasonAppUnreachable}},
+			settle: deferred, why: "TrueNAS could not be reached", delay: addons.ProbeInterval(),
+		},
+		"busy": {
+			plan:   addons.PlanResult{Outcome: addons.OutcomeUnreached, Status: 503, Why: addons.Why{Reason: addons.ReasonBusy, RetryAfter: 1}},
+			settle: deferred, why: "TrueNAS was busy; nothing was sent.", delay: addons.ProbeInterval(),
+		},
+		"capped": {
+			plan:   addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, Truncated: true, TakenAt: now, Outcomes: one},
+			settle: deferred, why: "TrueNAS could not be read in full, so nothing was sent.", delay: addons.ProbeInterval(),
+		},
+		"refused": {
+			plan:   addons.PlanResult{Outcome: addons.OutcomeRejected, Status: 400, Why: addons.Why{Reason: addons.ReasonReadRefused, Detail: "No."}},
+			settle: errored,
+		},
+		"a broken reply": {
+			plan:   addons.PlanResult{Outcome: addons.OutcomeIndeterminate, Status: 200, Why: addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseFault}},
+			settle: errored,
+		},
+		"a wrong outcome count": {
+			plan:   addons.PlanResult{Outcome: addons.OutcomeSucceeded, Current: true, TakenAt: now, Outcomes: append(slices.Clone(one), one...)},
+			settle: errored,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := stubAddonDrain(t, addonRow("o1"))
+			h.intent.OutboxID, h.intent.Surface = "o1", db.SystemConvergenceSurface
+			var why string
+			var delay time.Duration
+			held := []string{"a hold's functions"}
+			t.Cleanup(swap(&deferRow, func(_ context.Context, id, w string, d time.Duration, heldBy []string) error {
+				h.released, why, delay, held = append(h.released, id), w, d, heldBy
+				return nil
+			}))
+			t.Cleanup(swap(&subjectEmail, func(context.Context, string) string { return "" }))
+			t.Cleanup(swap(&planOne, func(context.Context, string, []addons.PlanSubject) addons.PlanResult { return c.plan }))
+
+			res, err := DrainAddon(context.Background(), "truenas")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(h.dispatched) != 0 || h.attempts != 0 {
+				t.Fatalf("nothing is sent and no attempt spent: sent %d, attempts %d", len(h.dispatched), h.attempts)
+			}
+			if c.settle == errored {
+				if res.Errored != 1 || res.Deferred != 0 || len(h.released) != 0 {
+					t.Fatalf("left in flight and errored, never deferred: %+v released %v", res, h.released)
+				}
+				return
+			}
+			if res.Errored != 0 || res.Deferred != 1 || !slices.Equal(h.released, []string{"o1"}) {
+				t.Fatalf("deferred once: %+v released %v", res, h.released)
+			}
+			if !strings.HasPrefix(why, c.why) {
+				t.Fatalf("got %q, want it to begin %q", why, c.why)
+			}
+			if !slices.Equal(held, c.held) || (res.Held == 1) != (c.held != nil) {
+				t.Fatalf("held by %v (Held %d), want %v", held, res.Held, c.held)
+			}
+			if delay != c.delay {
+				t.Fatalf("deferred %s, want %s", delay, c.delay)
+			}
+		})
+	}
+}
