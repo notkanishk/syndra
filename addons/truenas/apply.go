@@ -1725,6 +1725,10 @@ func acted(err error) (ApplyOutcome, int, error) {
 	case busyNotSent(err):
 		log.Printf("[NAS] not sent after a write: %v", err)
 		err = errors.New("TrueNAS was busy, so the rest of this change was not sent. The next try sends it.")
+	case errors.Is(err, errStoreUnreadable):
+		// The add-on's own records, never the NAS: applyNow answers it
+		// STORE_UNREADABLE, a 500 Syndra reads as possibly acted.
+		return ApplyOutcome{}, http.StatusInternalServerError, err
 	case notReached(err):
 		log.Printf("[NAS] not sent after a write: %v", err)
 		err = errors.New("TrueNAS could not be reached, so the rest of this change was not sent.")
@@ -1735,10 +1739,12 @@ func acted(err error) (ApplyOutcome, int, error) {
 }
 
 // notReached is a later call that never went out because TrueNAS could not be
-// had: not a held function (versionHeld) and not a busy NAS (ErrBusy, a check
-// not answered yet among them: notReady), which send nothing for other reasons.
+// had: not a held function (versionHeld), not a busy NAS (ErrBusy, a check
+// not answered yet among them: notReady) and not the add-on's own records
+// failing to read (errStoreUnreadable), which send nothing for other reasons.
 func notReached(err error) bool {
-	return errors.Is(err, ErrNotSent) && !errors.Is(err, ErrBusy) && !errors.As(err, new(*versionHeld))
+	return errors.Is(err, ErrNotSent) && !errors.Is(err, ErrBusy) && !errors.As(err, new(*versionHeld)) &&
+		!errors.Is(err, errStoreUnreadable)
 }
 
 // busyNotSent is a call a busy NAS kept from going out. A busy NAS that left
@@ -1766,9 +1772,15 @@ func limitNotSet(err error) string {
 	switch {
 	case errors.As(err, &held):
 		cause, step := held.words("the limit was not sent")
-		return "Home folder limit not set: " + cause + made + " " + strings.TrimSuffix(step, ".") + "; the next apply after that sets the limit."
+		then := "; the next apply after that sets the limit."
+		if len(held.stopped) > 0 { // Try again is an apply too, but maybe another account's
+			then = "; once that works, the next apply sets the limit."
+		}
+		return "Home folder limit not set: " + cause + made + " " + strings.TrimSuffix(step, ".") + then
 	case busyNotSent(err):
 		return "Home folder limit not set: TrueNAS was busy, so the limit was not sent." + made + " The next apply sets the limit."
+	case errors.Is(err, errStoreUnreadable):
+		return "Home folder limit not set: the add-on's own records could not be read, so the limit was not sent." + made + " Check the add-on's storage, then apply again."
 	case notReached(err):
 		return "Home folder limit not set: TrueNAS could not be reached, so the limit was not sent." + made + " The next apply sets the limit."
 	case errors.As(err, new(limitUnread)):

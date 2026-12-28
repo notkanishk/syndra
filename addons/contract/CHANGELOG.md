@@ -3,6 +3,16 @@
 One entry per major or feature: what it is, the schema files it touches, and the
 fixture that changed. This file lives above both majors because it spans them.
 
+## A refusal says when it is a stop (slice 9j, 29 Dec 2026)
+
+The owner's decision, 29 Dec 2026. `details.stopped`, optional, a boolean:
+true when the add-on refused because it stopped a function it needs after
+that function misbehaved in use (its own record), stop only or with a
+schema hold. Absent or false for a schema hold alone and for a reply that
+failed its decode. Syndra's backend reads it as a boolean. No back-compat
+inside contract 2. Schema: `error.json`. Fixture, new:
+`error_held_stopped.json`.
+
 ## One field, one fact: a stopped function keeps its verdict (slice 9j, 28 Dec 2026)
 
 `design-version-check.md` §12.2, §12.5 (the owner's decision, 28 Dec

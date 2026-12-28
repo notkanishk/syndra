@@ -831,8 +831,8 @@ func TestAHoldForBothReasonsSaysBoth(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	want := "TrueNAS 25.04.2 changed user.create, which this add-on needs, and Syndra's add-on stopped user.update after TrueNAS " +
-		"accepted a change twice and didn't make it, so nothing was sent. Check the account in TrueNAS. Update the add-on, then press Try again on the system's page."
+	want := "TrueNAS 25.04.2 changed user.create, and the add-on stopped user.update after a change didn't take. " +
+		"Nothing was sent. Check the account in TrueNAS, update the add-on, then press Try again on the system's page."
 	if rr.Code != 503 || body.Detail != want || !slices.Equal(body.Details.Functions, []string{"user.create", "user.update"}) || body.Details.Verdict != "changed" {
 		t.Fatalf("want 503 naming both, verdict changed, %q; got %d %s", want, rr.Code, rr.Body.String())
 	}

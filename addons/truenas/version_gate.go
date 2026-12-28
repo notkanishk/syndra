@@ -74,38 +74,33 @@ func (s *server) applyFunctions(ctx context.Context, current *Subject, desired d
 }
 
 // gate checks every function this apply will call against the version check,
-// before its first write, from one snapshot of the report and the records.
-// Any it needs not unchanged, or stopped by its own record: held
-// (versionHeld), nothing sent; busy (notReady) while the check has not
-// answered, which only a reconnect since locate's reads can leave. Else ctx
+// before its first write, from one snapshot of the check (NAS.snapshot): the
+// report and the records it was run with, never a store read of its own
+// (admit reads the store before each write). Any it needs not unchanged, or
+// stopped by its own record: held (versionHeld), nothing sent; while the
+// check has not answered, which only a reconnect since locate's reads can
+// leave, the snapshot's own answer (busy, or the session lost). Else ctx
 // carries the functions judged, and NAS.call and sendWrite refuse any other
 // (unjudged), so no apply calls a function the check did not judge. A stopped
 // function whose schema is unchanged is judged for the one apply Try again
 // armed (admits).
 func (s *server) gate(ctx context.Context, who caller, current *Subject, desired desiredState) (context.Context, error) {
 	needs, optional := s.applyFunctions(ctx, current, desired)
-	report, version := s.nas.snapshot()
-	holds, err := s.store.Holds()
-	if err != nil {
-		return ctx, fmt.Errorf("%w: %w", ErrNotSent, unreadable(err))
-	}
-	held := &versionHeld{version: version, verdict: compat.Unchanged}
+	c := s.nas.snapshot()
+	held := &versionHeld{version: c.version, verdict: compat.Unchanged}
 	judged := make(map[string]bool, len(needs)+len(optional))
 	for _, f := range needs {
-		switch v := verdictIn(report, f); {
+		switch v := verdictIn(c.report, f); {
 		case v.State == compat.Unchanged && !v.Stopped:
 			judged[f] = true
 		case v.State == compat.Unchanged:
-			if h, ok := recordFor(holds, f, who.subject); ok && admits(h, who) {
+			if h, ok := recordFor(c.holds, f, who.subject); ok && admits(h, who) {
 				judged[f] = true
 			} else {
 				held.add(f, v)
 			}
 		case v.State == compat.Unread:
-			if err := s.nas.ready(f); err != nil {
-				return ctx, err
-			}
-			return ctx, notReady{busyRetryAfter} // answered since the snapshot: the next try reads it
+			return ctx, c.unread
 		default:
 			held.add(f, v)
 		}
@@ -114,7 +109,7 @@ func (s *server) gate(ctx context.Context, who caller, current *Subject, desired
 		return ctx, held
 	}
 	for _, f := range optional {
-		if verdictIn(report, f).State == compat.Unchanged {
+		if verdictIn(c.report, f).State == compat.Unchanged {
 			judged[f] = true
 		}
 	}
@@ -191,31 +186,37 @@ func (h *versionHeld) Error() string {
 // words is the one sentence of a hold, with what it kept from being sent, and
 // its next step: the update's (changed), the stopped one's, or both, in the
 // copy guide's order (§9): check the account, update the add-on, then Try
-// again. The 503 (Error), a later call after a write (acted) and a home folder
-// limit (limitNotSet) all say it.
+// again (owner, 29 Dec 2026). The 503 (Error), a later call after a write
+// (acted) and a home folder limit (limitNotSet) all say it.
 func (h *versionHeld) words(what string) (cause, step string) {
-	stopped := "Syndra's add-on stopped " + strings.Join(h.stopped, ", ") + " after " + productName +
-		" accepted a change twice and didn't make it"
-	check := "Check the account in " + productName
-	switch {
-	case len(h.stopped) == 0:
-		return h.changed() + ", so " + what + ".", "Update the add-on."
-	case len(h.functions) == 0:
-		return stopped + ", so " + what + ".", check + ", then press Try again on the system's page."
+	if len(h.stopped) == 0 {
+		return h.changed() + ", which this add-on needs, so " + what + ".", "Update the add-on."
 	}
-	return h.changed() + ", and " + stopped + ", so " + what + ".",
-		check + ". Update the add-on, then press Try again on the system's page."
+	sent := strings.ToUpper(what[:1]) + what[1:] + "."
+	check := "Check the account in " + productName
+	if len(h.functions) == 0 {
+		return "Syndra's add-on stopped " + strings.Join(h.stopped, ", ") + " after " + productName +
+			" accepted a change twice and didn't make it. " + sent, check + ", then press Try again on the system's page."
+	}
+	it := strings.Join(h.stopped, ", ") // a function the schema did not hold is named
+	if slices.Equal(h.stopped, h.functions) {
+		it = "it"
+		if len(h.stopped) > 1 {
+			it = "them"
+		}
+	}
+	return h.changed() + ", and the add-on stopped " + it + " after a change didn't take. " + sent,
+		check + ", update the add-on, then press Try again on the system's page."
 }
 
-// changed is the schema's hold: "TrueNAS 25.10.7 changed user.create, which
-// this add-on needs", or "does not offer" for a missing one.
+// changed is the schema's hold: "TrueNAS 25.10.7 changed user.create", or
+// "does not offer" for a missing one.
 func (h *versionHeld) changed() string {
 	how := " changed "
 	if h.verdict == compat.Missing {
 		how = " does not offer "
 	}
-	return "TrueNAS " + strings.TrimPrefix(h.version, "TrueNAS-") + how + strings.Join(h.functions, ", ") +
-		", which this add-on needs"
+	return productName + " " + strings.TrimPrefix(h.version, "TrueNAS-") + how + strings.Join(h.functions, ", ")
 }
 
 // Unwrap says nothing was sent, for a caller that asks no more than that.

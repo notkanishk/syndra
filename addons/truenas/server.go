@@ -174,8 +174,8 @@ func (s *server) availability(operationID string) (bool, string) {
 // and its reply is marked unchecked (call). Unread holds nothing here: every
 // call answers busy until the check has answered (NAS.ready).
 func (s *server) unavailable(operationID string) *versionHeld {
-	report, version := s.nas.snapshot()
-	return unavailableIn(report, version, operationID)
+	c := s.nas.snapshot()
+	return unavailableIn(c.report, c.version, operationID)
 }
 
 // unavailableIn is unavailable from one snapshot of the report and the
@@ -276,21 +276,11 @@ type ObservedRecord struct {
 // holds or withdraws (unavailable, so health and the manifest cannot
 // disagree).
 // Whether the version is one a capture was recorded on is not said: it
-// changes nothing anyone does.
+// changes nothing anyone does. Every verdict, record and hold it lists is
+// one snapshot's (NAS.snapshot), never a later one's.
 func (s *server) versionCheck() VersionCheck {
-	n := s.nas
-	// The report and the records it was checked with, one snapshot: the
-	// records of functions seen misbehaving (held.go), listed on their
-	// function.
-	n.mu.Lock()
-	report, at, version, holds := n.report, n.checkedAt.UTC(), n.version, n.holds
-	n.mu.Unlock()
-	return versionCheckOf(report, at, version, holds)
-}
-
-// versionCheckOf is versionCheck from one snapshot: every verdict, record and
-// hold it lists is that report's, never a later one's.
-func versionCheckOf(report compat.Report, at time.Time, version string, holds []Hold) VersionCheck {
+	c := s.nas.snapshot()
+	report, at, version, holds := c.report, c.at, c.version, c.holds
 	v := VersionCheck{State: "unread", Version: version, Functions: []VersionFunction{},
 		Note: "The add-on hasn't finished checking TrueNAS yet, and checks again by itself."}
 	if report == nil {

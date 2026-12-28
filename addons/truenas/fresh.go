@@ -473,6 +473,9 @@ func writeUnsupported(w http.ResponseWriter, err error, write bool) bool {
 	case errors.As(err, &held) && held.any():
 		// verdict is the schema's own: unchanged for a hold that is only stopped.
 		detail, details = held.Error(), map[string]any{"functions": held.held(), "verdict": held.verdict}
+		if len(held.stopped) > 0 { // a stop says so (details.stopped); a schema hold and a decode never do
+			details["stopped"] = true
+		}
 	case errors.As(err, &u):
 		sent := ""
 		if write {

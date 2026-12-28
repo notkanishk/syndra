@@ -915,15 +915,27 @@ func (n *NAS) verdictOf(method string) compat.State { return n.verdict(method).S
 // verdict is method's whole verdict: unread while there is no report, and
 // unchanged for a method the check does not judge.
 func (n *NAS) verdict(method string) compat.Verdict {
-	report, _ := n.snapshot()
-	return verdictIn(report, method)
+	return verdictIn(n.snapshot().report, method)
 }
 
-// snapshot is the report and the version it was checked on, read together.
-func (n *NAS) snapshot() (compat.Report, string) {
+// snap is one snapshot of the version check (snapshot): the report, the
+// version and time it was checked on, the records it was checked with
+// (observe), and, while there is no report, why a call waits (unread).
+type snap struct {
+	report  compat.Report
+	version string
+	at      time.Time
+	holds   []Hold
+	unread  error
+}
+
+// snapshot is the version check, read together under one lock, so nothing
+// that reads it (gate, unavailable, versionCheck) sees a report and records
+// from two different moments.
+func (n *NAS) snapshot() snap {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.report, n.version
+	return snap{report: n.report, version: n.version, at: n.checkedAt.UTC(), holds: n.holds, unread: n.unread()}
 }
 
 // verdictIn is method's verdict in report (verdict).
@@ -956,17 +968,8 @@ func (n *NAS) ready(method string) error {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.report == nil && n.client == nil {
-		// The check lost the session: the NAS is down, and the outage
-		// answers as it does without a check (design-version-check §8).
-		return fmt.Errorf("%w: the session was lost before the version check answered", ErrNotSent)
-	}
-	if n.report == nil {
-		wait := busyRetryAfter
-		if n.probing == nil {
-			wait = max(1, int(math.Ceil(n.probeDue.Sub(n.now()).Seconds())))
-		}
-		return notReady{wait}
+	if err := n.unread(); err != nil {
+		return err
 	}
 	if v := n.report[method]; !readMethods[method] && v.State != compat.Unchanged {
 		held := &versionHeld{version: n.version, verdict: compat.Unchanged}
@@ -974,6 +977,22 @@ func (n *NAS) ready(method string) error {
 		return held
 	}
 	return nil
+}
+
+// unread is why a call waits while the report is unread, nil once it is
+// read; n.mu held (ready, snapshot). A check that lost the session is the NAS
+// down, and the outage answers as it does without a check (design-version-
+// check §8); else busy (notReady), with the wait until the check's next try.
+func (n *NAS) unread() error {
+	switch {
+	case n.report != nil:
+		return nil
+	case n.client == nil:
+		return fmt.Errorf("%w: the session was lost before the version check answered", ErrNotSent)
+	case n.probing != nil:
+		return notReady{busyRetryAfter}
+	}
+	return notReady{max(1, int(math.Ceil(n.probeDue.Sub(n.now()).Seconds())))}
 }
 
 // notReady is a call made before the version check has answered: busy, and
