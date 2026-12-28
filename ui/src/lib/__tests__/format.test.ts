@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   expiryLabel,
   formatAgoShort,
@@ -8,6 +8,7 @@ import {
   lengthWords,
   formatWhen,
   formatClock,
+  formatClockOn,
   formatRelative,
   humanizeKey,
   moment,
@@ -213,5 +214,27 @@ describe("versionLabel", () => {
     expect(versionLabel("A.B", "A.B-1.0")).toBe("1.0");
     expect(versionLabel("(", "( 1.0")).toBe("1.0");
     expect(versionLabel("(", "(1.0")).toBe("(1.0");
+  });
+});
+
+describe("a moment said with its day", () => {
+  const now = new Date("2026-12-28T12:00:00Z");
+
+  it("says the clock on its day, today too, as the functions dialog's rows and note read (9j)", () => {
+    expect(formatClockOn("2026-12-27T08:35:00Z", now)).toMatch(/^\d\d:\d\d on 27 Dec$/);
+    expect(formatClockOn("2026-12-28T12:00:00Z", now)).toMatch(/^\d\d:\d\d on 28 Dec$/);
+    expect(formatClockOn(null, now)).toBe("—");
+  });
+
+  it("says UTC once, at the end, while the server's zone is unknown", async () => {
+    vi.resetModules();
+    const fresh = await import("@/lib/format");
+    const day = "2026-12-27T08:35:00Z";
+    // A fresh module also forgets the display locale, so only the tag is held here: once, last.
+    for (const said of [fresh.formatClockOn(day, now), fresh.formatWhen(day, now), fresh.formatAt(day, now), fresh.formatWhen("2026-12-28T09:00:00Z", now)]) {
+      expect(said.match(/UTC/g), said).toHaveLength(1);
+      expect(said).toMatch(/ UTC$/);
+    }
+    expect(fresh.formatClockOn(day, now)).toMatch(/^08:35 on /);
   });
 });

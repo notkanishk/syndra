@@ -661,3 +661,23 @@ func TestErrorBodyLands(t *testing.T) {
 		t.Errorf("the problem's code must win over a legacy key: %q", code)
 	}
 }
+
+// A stopped function's records reach the page field for field, seen_at as the
+// add-on wrote it: Try again sends it back as its If-Match (design-version-check
+// §12.5), so it is carried, never re-dated.
+func TestHealthCarriesObservedRecords(t *testing.T) {
+	addonAnswering(t, "health_held.json")
+	h := readHealth(context.Background(), "truenas")
+	want := []ObservedRecord{
+		{Subject: "289471021834760197", Detail: "user.update: asked locked: true, read locked: false", Narrowed: false, SeenAt: "2026-12-27T08:35:12Z"},
+		{Subject: "289471021834760198", Detail: "user.update: asked smb: false, read smb: true", Narrowed: true, SeenAt: "2026-12-28T04:10:47Z"},
+	}
+	if fs := h.VersionCheck.Functions; len(fs) != 2 || !slices.Equal(fs[0].Observed, want) || fs[1].Observed != nil {
+		t.Errorf("observed did not land: %+v", fs)
+	}
+	// One field, one fact (§12.2): the schema is unchanged and the function's
+	// own record alone stops it, which halts the report.
+	if vc := h.VersionCheck; vc.State != "unchanged" || vc.Functions[0].Verdict != VerdictUnchanged || !vc.Halts() {
+		t.Errorf("a stopped function's report: state %q, verdict %q, halts %t; want unchanged, unchanged, true", vc.State, vc.Functions[0].Verdict, vc.Halts())
+	}
+}

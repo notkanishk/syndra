@@ -83,12 +83,30 @@ function nextLine(outcome: Outcome, shown: (string | undefined)[]): string | nul
   return shown.some((text) => text?.includes(next)) ? null : next;
 }
 
+/**
+ * The lines an outcome says under its word, composed once for every form that says them in full (the block
+ * here, the version check's answer on its line): what happened, with "Nothing was changed." where a refusal
+ * has not already said so (in its sentence or its word), the detail, then the step. An empty `next` is no step:
+ * its sentence already says where to look.
+ */
+export function outcomeLines(outcome: Outcome, word = ""): { said: string; detail?: string; next: string | null } {
+  // Said once: a refusal whose own words already say it is not told twice (re-audit R20). A refusal Syndra
+  // already recorded changed Syndra, so it is never "Nothing was changed." (N1).
+  const told = statesNothingChanged(outcome.kind) && !outcome.partial && !outcome.recorded && !/nothing (was (changed|sent)|went out)/i.test(`${word} ${outcome.message}`);
+  return {
+    said: `${sentence(outcome.message)}${told ? ` ${NOTHING_CHANGED}` : ""}`,
+    detail: outcome.detail,
+    next: outcome.next === "" ? null : nextLine(outcome, [outcome.message, outcome.detail]),
+  };
+}
+
 export function ActionOutcome({
   outcome: given,
   placement = "block",
   word,
   person,
   trail,
+  bare = false,
   className = "",
 }: {
   outcome: Outcome;
@@ -106,6 +124,11 @@ export function ActionOutcome({
    * happened and above what to do next. The card is its light's room (`data-trail-room`). Block only.
    */
   trail?: ReactNode;
+  /**
+   * Block with no box: the answer on a page whose notice it replaces (the version check's Read again and
+   * Try again, 9h and 9j boards). Dot and word at the caller's inset, the lines under them at the word.
+   */
+  bare?: boolean;
   className?: string;
 }) {
   // A refusal inside the add-on's cooldown counts down in its own next step.
@@ -175,38 +198,27 @@ export function ActionOutcome({
   const celebrates = outcome.kind === "applied";
   // It opens its own space as it arrives, so what is below settles instead of being pushed (D-1 M6).
   const Opens = inOpening ? Fragment : UnfoldOnArrival;
+  const lines = outcomeLines(outcome);
   return (
     <Opens>
     <div
       role={grave ? "alert" : "status"}
       data-trail-room={trail ? "" : undefined}
       // With a trail, the card is its light's layer: the pool sits under every line in it (`isolate`).
-      className={`${celebrates ? "lift-in" : "tint-in"} ${trail ? "isolate" : ""} flex flex-col gap-2.5 rounded-inner border px-5 py-4 ${
-        grave ? "border-danger-line bg-surface-1" : "border-line-strong bg-surface-1"
+      className={`${celebrates ? "lift-in" : "tint-in"} ${trail ? "isolate" : ""} flex flex-col ${
+        bare ? "gap-1 [&>:not(:first-child)]:pl-(--dot-indent)" : `gap-2.5 rounded-inner border px-5 py-4 ${grave ? "border-danger-line bg-surface-1" : "border-line-strong bg-surface-1"}`
       } ${className}`}
     >
-      <div className="isolate flex items-center gap-2.5">
+      <div className={`isolate flex items-center ${bare ? "gap-2" : "gap-2.5"}`}>
         <StatusDot tone={dotTone(outcome)} glow={celebrates} />
         <span className="font-display text-title text-ink">
           {word}
         </span>
       </div>
-      <p className="text-body leading-[1.55] text-ink">
-        {sentence(outcome.message)}
-        {/* Said once: a refusal whose own sentence already says it is not told twice (re-audit R20). */}
-        {/* A refusal Syndra already recorded changed Syndra, so it is never "Nothing was changed." (N1). */}
-        {statesNothingChanged(outcome.kind) && !outcome.partial && !outcome.recorded && !/nothing (was (changed|sent)|went out)/i.test(outcome.message)
-          ? ` ${NOTHING_CHANGED}`
-          : ""}
-      </p>
-      {outcome.detail && (
-        <p className="text-small leading-[1.5] text-faint">{outcome.detail}</p>
-      )}
+      <p className="text-body leading-[1.55] text-ink">{lines.said}</p>
+      {lines.detail && <p className="text-small leading-[1.5] text-faint">{lines.detail}</p>}
       {trail}
-      {(() => {
-        const next = nextLine(outcome, [outcome.message, outcome.detail]);
-        return next && <p className="text-small leading-[1.5] text-faint">{next}</p>;
-      })()}
+      {lines.next && <p className="text-small leading-[1.5] text-faint">{lines.next}</p>}
       {waitsForSend(outcome) && <NextStep dot={false} person={person} />}
       {outcome.sessionEnded && <SignInAgain />}
       {outcome.requestId && <QuoteThis id={outcome.requestId} />}

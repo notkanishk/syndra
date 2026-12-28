@@ -137,15 +137,20 @@ func triggerTargetConvergence(ctx context.Context, actor, userID string, changed
 		return err
 	}
 	for _, target := range targets {
-		if err := convergeOn(ctx, actor, userID, target); err != nil {
+		if _, err := convergeOn(ctx, actor, userID, target, rolesChanged); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// convergeOn queues one subject's convergence on one target.
-func convergeOn(ctx context.Context, actor, userID, target string) error {
+// rolesChanged is the reason a role change's convergence carries, and every
+// ConvergeSubjectOn's.
+const rolesChanged = "Their roles changed."
+
+// convergeOn queues one subject's convergence on one target, with reason,
+// and answers the queued row's id: empty when nothing was queued.
+func convergeOn(ctx context.Context, actor, userID, target, reason string) (string, error) {
 	// Resolved fresh, inside the lock, after the source write — which is what
 	// the deferral above buys, and the whole reason the flush is not at the
 	// chokepoint. What the target needs is the state that follows from the
@@ -159,15 +164,16 @@ func convergeOn(ctx context.Context, actor, userID, target string) error {
 		// target that has not spoken. The drift sweep converges this person once
 		// the target's manifest is accepted.
 		log.Printf("[CASCADE] %s on %s skipped: %v; the drift sweep converges it once the manifest is accepted", userID, target, err)
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return fmt.Errorf("resolve %s on %s: %w", userID, target, err)
+		return "", fmt.Errorf("resolve %s on %s: %w", userID, target, err)
 	}
-	if _, _, _, err := dbRecordSystemConvergence(ctx, set.Convergence(target, userID, actor, "Their roles changed.")); err != nil {
-		return fmt.Errorf("queue convergence for %s on %s: %w", userID, target, err)
+	_, id, _, err := dbRecordSystemConvergence(ctx, set.Convergence(target, userID, actor, reason))
+	if err != nil {
+		return "", fmt.Errorf("queue convergence for %s on %s: %w", userID, target, err)
 	}
-	return nil
+	return id, nil
 }
 
 // targetsReachedBy is the union of the targets each changed role is mapped to.
@@ -225,7 +231,17 @@ func ConvergeProjectChange(ctx context.Context, actor, userID, projectID string)
 // access lock: a hold created or lifted takes effect on the next send rather
 // than at the next reconcile, up to six hours later.
 func ConvergeSubjectOn(ctx context.Context, actor, userID, target string) error {
-	return withLockedAccess(ctx, func(ctx context.Context) error {
-		return convergeOn(ctx, actor, userID, target)
+	_, err := convergeSubjectOn(ctx, actor, userID, target, rolesChanged)
+	return err
+}
+
+// convergeSubjectOn is ConvergeSubjectOn with the row's reason, answering the
+// queued row's id (empty: none queued). Try again's pick queues its trial
+// through it (pickTrial), so there is one way to make a row.
+func convergeSubjectOn(ctx context.Context, actor, userID, target, reason string) (id string, err error) {
+	err = withLockedAccess(ctx, func(ctx context.Context) (err error) {
+		id, err = convergeOn(ctx, actor, userID, target, reason)
+		return err
 	})
+	return id, err
 }

@@ -81,6 +81,8 @@ vi.mock("@/lib/queries/useTargets", async () => {
     useResolveLogFinding: inert,
   };
 });
+const auto = vi.hoisted(() => ({ on: null as boolean | null }));
+vi.mock("@/lib/queries/useIndicators", async (orig) => ({ ...(await orig<typeof import("@/lib/queries/useIndicators")>()), useAutoRetry: () => auto.on }));
 vi.mock("@/components/targets/MergeFindings", () => ({ MergeFindings: () => null }));
 vi.mock("@/components/targets/DormantAccounts", () => ({ DormantAccounts: () => null }));
 vi.mock("@/components/targets/PeopleOnTarget", () => ({ PeopleOnTarget: () => null }));
@@ -164,11 +166,18 @@ describe("while held", () => {
     expect(screen.queryByText(/Accepting changes/)).toBeNull();
   });
 
+  // Fails safe: a held check whose functions all read unchanged still draws the notice.
+  it("still draws while the check is held though no listed function is changed", () => {
+    state.health = held({ version_check: { state: "changed", version: "TrueNAS-26.04.0", functions: [fn("Pool.query", "read")] } });
+    renderTarget();
+    expect(notice()).not.toBeNull();
+  });
+
   it("leads with the people when revocations wait, and is danger", () => {
     state.health = held({ waiting_removals: 3 });
     renderTarget();
     const title = screen.getByText("3 people whose access was revoked still have it on Ringside NAS.");
-    expect(title.closest('[role="status"]')?.className).toMatch(/danger/);
+    expect(title.closest("[data-notice]")?.className).toMatch(/danger/);
   });
 
   it("still draws when the add-on did not answer and revocations wait", () => {
@@ -228,15 +237,16 @@ describe("the dialog", () => {
     const { unmount } = renderTarget();
     fireEvent.click(showTheList()!);
     let dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent?.match(/Checked at \d\d:\d\d/g)).toHaveLength(1);
-    expect(dialog.textContent).toMatch(/Checked at \d\d:\d\d[^.]*today\. Ringside NAS was read just now\./);
+    expect(dialog.textContent?.match(/Checked \d\d:\d\d/g)).toHaveLength(1);
+    // The board's way, today too (9j fix round 1): "Checked 14:05 on 9 Nov."
+    expect(dialog.textContent).toMatch(/Checked \d\d:\d\d on \d+ [A-Z][a-z]+\. Ringside NAS was read just now\./);
     expect(within(dialog).getAllByRole("listitem").some((li) => /\d\d:\d\d/.test(li.textContent ?? ""))).toBe(false);
     unmount();
     state.health = held();
     renderTarget();
     fireEvent.click(showTheList()!);
     dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).not.toMatch(/Checked at/);
+    expect(dialog.textContent).not.toMatch(/Checked \d/);
     expect(dialog.textContent).toMatch(/Ringside NAS was read just now\./);
   });
 
@@ -302,6 +312,54 @@ describe("Read again", () => {
     expect(screen.getByText("Checked fine")).toBeTruthy();
     expect(screen.getByText(/^(Syndra sends what waited on its own, except any change that waits for you in Pending changes|What waited is in Pending changes)/)).toBeTruthy();
     await waitFor(() => expect(outcome.closest("[tabindex='-1']")).toBe(document.activeElement));
+  });
+
+  it("promises nothing of what waited while a stopped record stands (9j): its step only points at Pending changes", async () => {
+    state.health = held();
+    const rest = atRest();
+    const own = { subject: "289471021834760197", detail: "user.update: asked locked: true, read locked: false", narrowed: false, seen_at: "2026-12-27T08:35:12Z" };
+    state.next = { ...rest, version_check: { ...rest.version_check!, version: "TrueNAS-26.04.0", functions: rest.version_check!.functions!.map((f) => (f.name === "user.update" ? { ...f, observed: [own] } : f)) } };
+    // The drain on: without the record this would promise Syndra sends what waited.
+    auto.on = true;
+    renderTarget();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Read again" })));
+    await screen.findByText("TrueNAS 26.04.0 answers every function Syndra uses the way its add-on expects.");
+    auto.on = null;
+    expect(screen.getByText("What waited is in Pending changes. Open it to see what still waits.")).toBeTruthy();
+    expect(screen.queryByText(/Syndra sends what waited on its own|press Send to send it/)).toBeNull();
+  });
+
+  // Owner, 28 Dec 2026: a read that leaves only a function both changed and stopped closes 9h's notice with no
+  // answer of its own; 9j's notice says what to do, and focus goes to its Try again.
+  it("says nothing when it leaves only a function both changed and stopped, and hands focus to Try again", async () => {
+    state.health = held();
+    const own = { subject: "289471021834760197", detail: "user.update: asked locked: true, read locked: false", narrowed: false, seen_at: "2026-12-27T08:35:12Z" };
+    const v = held().version_check!;
+    state.next = held({ version_check: { ...v, functions: v.functions!.map((f) => (f.name === "user.update" ? { ...f, observed: [own] } : { ...f, verdict: "unchanged" as const })) } });
+    renderTarget();
+    const button = screen.getByRole("button", { name: "Read again" });
+    button.focus();
+    await act(async () => fireEvent.click(button));
+    await waitFor(() => expect(notice()).toBeNull());
+    expect(screen.queryByText("Checked fine")).toBeNull();
+    expect(screen.queryByText(/^Read just now/)).toBeNull();
+    expect(document.querySelector("[data-answer]")).toBeNull();
+    await waitFor(() => expect((document.activeElement as HTMLElement).dataset.try).toBeDefined());
+  });
+
+  it("never takes focus from where the reader moved it while the page's own read was late (WCAG 3.2.2)", async () => {
+    state.health = held();
+    state.next = atRest();
+    state.late = true;
+    const { rerender } = renderTarget();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Read again" })));
+    const elsewhere = screen.getByRole("button", { name: "Show the list" });
+    elsewhere.focus();
+    // The page's own read lands now: the answer shows, and focus stays where the reader put it.
+    state.health = state.next;
+    redraw(rerender);
+    await screen.findByText("Checked fine");
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   it("never shows the outcome to a visit that found nothing held by itself", () => {

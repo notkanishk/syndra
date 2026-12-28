@@ -262,7 +262,7 @@ function TargetActivityCard({
 }
 
 function ActivityRow({ entry, userId }: { entry: AuditEntry; userId: string }) {
-  const { verb, passive, destructive } = describeAction(entry.action, useSystemNames(), entry.details as Record<string, unknown> | undefined);
+  const { verb, passive, destructive } = describeAction(entry.action, useSystemNames(), entry.details as Record<string, unknown> | undefined, entry.resource_id);
   const direction = actedOn(entry, userId);
 
   return (

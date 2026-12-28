@@ -16,7 +16,7 @@ import (
 // A row as PoolDatasetUserGroupQuota declares it at TS-27.0.1.
 const quotaRow27 = `{"quota_type":"USER","id":3001,"name":"charlotte","used_bytes":10,"quota":53687091200,"obj_used":2,"obj_quota":0}`
 
-const homeDataset = "pool/main/home_dir"
+const homePlaceDataset = "pool/main/home_dir"
 
 // getQuota27 answers get_quota with result, as written, and reads it at both
 // call sites. It also holds what each one sends to TrueNAS.
@@ -33,7 +33,7 @@ func getQuota27(t *testing.T, result string) (table map[int64]PlaceUsage, owed b
 			t.Fatalf("get_quota sent %d arguments, want %d and no query options: %v", len(args), n, args)
 		}
 	}
-	table = s.userQuotas(t.Context(), homeDataset)
+	table = s.userQuotas(t.Context(), homePlaceDataset)
 	sent(2)
 	desired := desiredState{managed: map[string]bool{FieldHomeQuota: true}, homeQuota: 53687091200}
 	_, _, owed, owedErr = s.quotaOwed(t.Context(), desired, homePlace+"/charlotte", 3001)

@@ -229,3 +229,35 @@ func TestASettingWriteThatReachedNothingSaysSo(t *testing.T) {
 		t.Fatalf("the setting changed to %q", v.Value)
 	}
 }
+
+// A setting write passes the lifecycle gate every write passes (AUTHORING §9:
+// every write refused for the lifecycle is 503 LIFECYCLE_REFUSAL): draining
+// and read_only refuse it with nothing stored and nothing counted in flight.
+func TestASettingWriteIsRefusedOutsideActive(t *testing.T) {
+	for _, state := range []string{LifecycleDraining, LifecycleReadOnly} {
+		s := testServer(t, reachFake())
+		_ = s.life.Set(state, "maintenance")
+		rr := putHomeRoot(t, s, "/mnt/tank/main/home_dir")
+		if rr.Code != http.StatusServiceUnavailable || problemCode(t, rr) != CodeLifecycleRefusal {
+			t.Fatalf("%s: want 503 LIFECYCLE_REFUSAL, got %d %s", state, rr.Code, rr.Body)
+		}
+		if v, found, _ := s.store.GetSetting(settingHomeRoot); found && v.Value != "" {
+			t.Fatalf("%s: the setting changed to %q", state, v.Value)
+		}
+		if s.life.InFlight() != 0 {
+			t.Fatalf("%s: a refused write counted in flight", state)
+		}
+	}
+}
+
+// A call already recorded is answered from the record before the lifecycle
+// gate: the replay writes nothing, so read_only does not refuse it.
+func TestARecordedSettingWriteIsReplayedWhileReadOnly(t *testing.T) {
+	s := testServer(t, reachFake())
+	first := putHomeRootKeyed(t, s, "/mnt/tank/main/home_dir", "op-replayed")
+	_ = s.life.Set(LifecycleReadOnly, "maintenance")
+	again := putHomeRootKeyed(t, s, "/mnt/tank/main/home_dir", "op-replayed")
+	if first.Code != http.StatusOK || again.Code != http.StatusOK || again.Body.String() != first.Body.String() {
+		t.Fatalf("first %d %s, replayed %d %s", first.Code, first.Body, again.Code, again.Body)
+	}
+}

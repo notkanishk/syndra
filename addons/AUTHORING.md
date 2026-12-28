@@ -136,17 +136,19 @@ Four steps, in order. Each ends on something you can check.
    one an operation is withdrawn in the manifest. An apply is judged on the
    functions *that* apply will call, decided at each attempt from what it
    will do, its reads and read-back included, and checked before its first
-   write: one that needs a function that is not `unchanged` is held and
-   names the ones it needs; every other is sent. Syndra records the names
-   on the change and counts them per function. `/health` MUST report the
+   write: one that needs a function that is not `unchanged`, or one you
+   stopped (below), is held and names the ones it needs; every other is
+   sent. Syndra records the names on the change and counts them per
+   function. `/health` MUST report the
    check in `version_check`: `state` (`unread` until the check has
    answered), `checked_at` (when it finished, once for the whole report),
    and per function its `verdict` and the operations it `holds` (never
    `apply`), from the same source as the manifest's `available`, so no
    write offered is one held.
    A function you stop after seeing it misbehave in use lists each record
-   under its `observed`, with when it was seen (`seen_at`, UTC); a function
-   with its own record is not `unchanged`.
+   under its `observed`, with when it was seen (`seen_at`, UTC). One field,
+   one fact: `verdict` and `state` stay the schema's alone, so a function
+   with its own record may be `unchanged`; its record is what stops it.
    The add-on MUST go on answering reads, `/plan` included.
    `/lifecycle` changes only the add-on and is accepted in every
    state ([`POST /lifecycle`](#post-lifecycle)). An app with no description
@@ -2711,7 +2713,9 @@ Steps, in order; each ends on a check.
    removal disables, so it cannot leave the app as it found it. The kit
    writes only to an account whose `username` begins `conformance-`
    ([The one create](#the-one-create)). Add `-mutate-settings` if you serve
-   `settings` and the instance can have a setting written back. Add
+   `settings` and the instance can have a setting written back; the
+   `lifecycle` check then also sends that write while `read_only` and
+   expects 503 `LIFECYCLE_REFUSAL`. Add
    `-json report.json` for the report.
 
    With `account.adopt` and `account.release` declared available, the
