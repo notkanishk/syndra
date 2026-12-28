@@ -330,6 +330,49 @@ func TestALockIsNotHeldByItsLimit(t *testing.T) {
 	}
 }
 
+// A lock that really owes a limit: its home is in a home place TrueNAS
+// serves (the share read for real, since the lock's write drops every kept
+// copy) and its limit table holds another value. On an unchanged version the
+// limit is sent; with its read or its write changed it is skipped, never tried
+// (convergeQuota's judgedAll); with the lock's own write changed nothing is.
+func TestALockThatOwesALimitSendsItOnlyOnAnUnchangedVersion(t *testing.T) {
+	const body = `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"enabled":false,"home_quota":["10737418240"]}}`
+	for _, f := range []string{"", "pool.dataset.get_quota", "pool.dataset.set_quota", "user.update"} {
+		s, m := homeServer(t, homeUser, map[string]string{
+			"pool.dataset.get_quota": `[{"id":3001,"quota":5368709120}]`,
+			"pool.dataset.query": `[{"name":"pool/main","mountpoint":"/mnt/pool/main"},
+				{"name":"pool/main/home_dir","mountpoint":"` + homePlace + `"}]`,
+			"filesystem.listdir /mnt/pool/main": `[{"name":"home_dir","path":"` + homePlace + `"}]`,
+			"filesystem.getacl /mnt/pool/main":  aclJSON(0),
+			"filesystem.getacl " + homePlace:    aclJSON(0),
+		}, nil)
+		m.fakeRPC.shares = `[{"name":"main","path":"/mnt/pool/main","enabled":true}]`
+		if f == "" {
+			report := compat.Report{}
+			for name := range deps {
+				report[name] = compat.Verdict{State: compat.Unchanged}
+			}
+			connect(t, s.nas)
+			s.nas.report, s.nas.probeDue = report, s.nas.now()
+		} else {
+			changing(t, s, f)
+		}
+		rr := postApply(t, s, body)
+		sent := lastCallParams(m, "pool.dataset.set_quota") != nil
+		if sent != (f == "") {
+			t.Fatalf("%q changed: limit sent %v, want it sent only on an unchanged version: %d %s %v", f, sent, rr.Code, rr.Body.String(), m.fakeRPC.calls)
+		}
+		if lands := len(m.updates) == 1 && m.updates[0]["locked"] == true; lands != (f != "user.update") {
+			t.Fatalf("%q changed: lock landed %v, want it held only by its own write: %d %s", f, lands, rr.Code, rr.Body.String())
+		}
+		// Skipped, not tried: a changed limit function leaves the limit as
+		// TrueNAS holds it and the outcome says nothing about it.
+		if f != "" && f != "user.update" && strings.Contains(decodeOutcome(t, rr).Detail, "limit") {
+			t.Fatalf("%q changed: the limit was tried: %s", f, rr.Body.String())
+		}
+	}
+}
+
 // A home folder wanted reads only whether its folder is free (decideHome:
 // filesystem.stat), never where homes may go: those reads are a limit's
 // (limitFunctions), so with one of them changed an apply that makes a home and

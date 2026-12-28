@@ -1,6 +1,6 @@
 import type { StatusTone } from "@/components/ui/Badge";
 import { formatList } from "@/lib/format";
-import { DRAIN_UNKNOWN_NEXT, NOTHING_TO_DO, SENDS_ITSELF_NEXT, type ActionOutcome, type AutoRetry } from "@/lib/outcome";
+import { drainUnknownNext, NOTHING_TO_DO, SENDS_ITSELF_NEXT, type ActionOutcome, type AutoRetry } from "@/lib/outcome";
 import type { BulkOutcome, BulkPlan } from "@/lib/queries/useBulkGrants";
 import { RETRYING, refusedNext, retryLine, retryNextStep, type RetryState } from "@/lib/retry";
 import { sortByName, sortNames } from "@/lib/sort";
@@ -378,7 +378,7 @@ export function resultOutcome(
   if (unanswered.length > 0) {
     const retry = firstRetry(unanswered);
     const it = unanswered.length === 1 ? "it" : "them";
-    const next = unsureRows ? DRAIN_UNKNOWN_NEXT : retry ? retryNextStep(retry, { it }) : SENDS_ITSELF_NEXT;
+    const next = unsureRows ? drainUnknownNext(system) : retry ? retryNextStep(retry, { it }) : SENDS_ITSELF_NEXT;
     return { outcome: { kind: "queued", message, sendsItself: true, next }, word };
   }
   return { outcome: { kind: "applied", message, next: NOTHING_TO_DO }, word: word ?? (written === 0 ? "Done" : undefined) };

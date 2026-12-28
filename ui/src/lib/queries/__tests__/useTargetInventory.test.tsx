@@ -33,7 +33,7 @@ const notRead = () =>
   new Response(
     JSON.stringify({
       error: "TARGET_NOT_READ",
-      message: "Syndra can't reach TrueNAS's add-on. Check that its container is running. Syndra keeps trying.",
+      message: "Syndra can't reach TrueNAS's add-on. Check that its container is running. Syndra keeps trying to reach it.",
       details: { reason: "addon_unreachable", cause: "no_answer" },
     }),
     { status: 503, headers: { "Retry-After": "30" } },

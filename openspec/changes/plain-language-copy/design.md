@@ -464,7 +464,7 @@ What the rules add, what waits ("Giving Trained in Laser Lab waits for you to
 send.") and what it cancels follow, in that order. Role names, never keys; no
 arrows.
 
-**The drain switch is said only once it is read.** Until the indicators answer (or when they can't), nothing says "on its own" or "until you press Send": the sentence says what is known and ends on "Open Pending changes to see what has not reached Zitadel yet." The rail pill says "Syndra stopped sending N changes", the same words as Home and Pending changes.
+**The drain switch is said only once it is read.** Until the indicators answer (or when they can't), nothing says "on its own" or "until you press Send": the sentence says what is known and ends on "Open Pending changes to see what has not reached {system} yet.", where {system} is Zitadel or the connected system the change is for. The rail pill says "Syndra stopped sending N changes", the same words as Home and Pending changes.
 
 ## 6. Vocabulary
 
@@ -1028,12 +1028,12 @@ Two outages, never one word: the add-on itself (only Syndra can know it) and the
 
 | Reader | Reason | Cause | Wait | Says |
 |---|---|---|---|---|
-| operator | addon_unreachable | no_answer | — | Syndra can't reach {system}'s add-on. Check that its container is running. Syndra keeps trying. |
+| operator | addon_unreachable | no_answer | — | Syndra can't reach {system}'s add-on. Check that its container is running. Syndra keeps trying to reach it. |
 | operator | addon_unreachable | wrong_host | — | Something answered at {system}'s add-on address, but it isn't the add-on registered here. Check the address and the shared secret, then restart the add-on. |
-| operator | addon_unreachable | timeout | — | {system}'s add-on started answering and stopped. Syndra keeps trying. If it lasts, read the add-on's log. |
+| operator | addon_unreachable | timeout | — | {system}'s add-on started answering and stopped. Syndra keeps trying to reach it. If it lasts, read the add-on's log. |
 | operator | addon_unreachable | fault | — | {system}'s add-on answered with an error it didn't explain. Read the add-on's log. |
 | operator | addon_unreachable | no_key | — | Syndra can't load {system}'s shared secret. Check Syndra's secret file. |
-| operator | addon_unreachable | no_answer | {n} | Syndra can't reach {system}'s add-on. Check that its container is running. Syndra keeps trying. Syndra tries again in {n} s. |
+| operator | addon_unreachable | no_answer | {n} | Syndra can't reach {system}'s add-on. Check that its container is running. Syndra keeps trying to reach it. Syndra tries again in {n} s. |
 | operator | app_unreachable | — | — | {system}'s add-on is running but can't reach {product}. Check that {product} is on. |
 | operator | app_unreachable | unusable | — | {product} didn't give its add-on an answer it could use. Check {product}, then read again. |
 | operator | read_refused | — | — | {system}'s add-on didn't take this. Read the add-on's log. |
@@ -1059,12 +1059,13 @@ Two outages, never one word: the add-on itself (only Syndra can know it) and the
 | A write sent whose answer was lost (202 `unconfirmed`): the word, then the line, then the step | Not confirmed yet · This may have been applied. · Syndra is checking; don't send it again. |
 | A write where nothing went out (503 `NOTHING_SENT`): the word | Not sent |
 | A revocation, on its reply: the word, then the backend's sentence | Recorded · Recorded. Not yet applied on {system}. Until it is, the account there still works. Syndra applies it by itself when {system} answers. |
+| A revocation, on its reply, while Syndra's checks hold {system} down (design §13.4) | Recorded. Not yet applied on {system}: {§13.1's sentence} Until it is applied, the account there still works. Syndra applies it by itself when {system} answers. |
 | A revocation, on its reply, while {system}'s version report is `changed` (the row is not sent yet, so it names no function and says "may"; PR 282 fix round 3) | Recorded. Not yet applied on {system}. {system} changed functions Syndra uses, so this may wait until its add-on is updated. Until it is applied, the account there still works. Syndra applies it by itself as soon as it can; if it waits, update the add-on. |
-| A revocation, on its reply, the background drain off (either sentence above, with this ending) | … Until it is, the account there still works. (Version report `changed`: Until it is applied, the account there still works.) It waits in Pending changes until you press Send. |
-| A revocation, on its reply: the step once the credential is replaced | Nothing for you to do. (Drain off: Press Send on Pending changes. Version report `changed`: Update the add-on; Syndra then applies it by itself. Changed and drain off: Update the add-on, then press Send on Pending changes. Not known yet whether the drain is on: Open Pending changes to see what has not reached Zitadel yet.; changed: Update the add-on.) |
+| A revocation, on its reply, the background drain off (either sentence above, with this ending) | … Until it is, the account there still works. (Held down by Syndra's checks, or version report `changed`: Until it is applied, the account there still works.) It waits in Pending changes until you press Send. |
+| A revocation, on its reply: the step once the credential is replaced | Nothing for you to do. (Drain off: Press Send on Pending changes. Version report `changed`: Update the add-on; Syndra then applies it by itself. Changed and drain off: Update the add-on, then press Send on Pending changes. Not known yet whether the drain is on: Open Pending changes to see what has not reached {system} yet. Changed: Update the add-on.) |
 | The credential half of a revocation that may have landed | The credential may have been replaced. Syndra is checking; don't send it again. |
 | Withdrawn access, a row still on its way to a connected system | Recorded {date}. Not yet applied on {system}; until it is, the account there still works. Syndra applies it by itself when {system} answers. |
-| The same, while Syndra's checks hold {system} down (design §13.4) | Recorded {date}. Not yet applied on {system}: {§13.1's sentence} Until it is, the account there still works. Syndra applies it by itself when {system} answers. |
+| The same, while Syndra's checks hold {system} down (design §13.4) | Recorded {date}. Not yet applied on {system}: {§13.1's sentence} Until it is applied, the account there still works. Syndra applies it by itself once {system} answers. |
 | The same, a row the add-on held for its version check (`held_by`): the background drain on | Recorded {date}. Not yet applied on {system}: it waits for an add-on update. Until it is, the account there still works. Syndra applies it by itself once the add-on is updated. |
 | The same: the drain off | Recorded {date}. Not yet applied on {system}: it waits for an add-on update. Until it is, the account there still works. Press Send on Pending changes once the add-on is updated. |
 | The same: not known yet whether the drain is on (no promise) | Recorded {date}. Not yet applied on {system}: it waits for an add-on update. Until it is, the account there still works. Once the add-on is updated, open Pending changes to see what still waits. |
