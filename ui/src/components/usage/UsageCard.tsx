@@ -164,7 +164,7 @@ function End({
       action={link ? <ArrowLink href={link}>{copy.OVERVIEW_NEXT_LINK}</ArrowLink> : undefined}
       className="text-small text-muted"
     >
-      <span className="min-w-0 flex-1">{step}</span>
+      <span className="min-w-[180px] flex-1">{step}</span>
       {right && (
         <span className="text-faint">
           <Crossfade id={right} inline>

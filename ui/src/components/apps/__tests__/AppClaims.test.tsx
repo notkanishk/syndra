@@ -431,6 +431,14 @@ describe("one list of claims (A-16)", () => {
     expect(screen.getByRole("button", { name: "Add a claim inside" })).toBeInTheDocument();
   });
 
+  // jsdom has no layout: `flex-none` here ran the buttons past the card at 320.
+  it("lets the template and copy buttons wrap", async () => {
+    renderScreen();
+    const seat = (await screen.findByRole("button", { name: "Copy another app’s shape" })).closest(".ml-auto");
+    expect(seat).toHaveClass("flex-wrap");
+    expect(seat).not.toHaveClass("flex-none");
+  });
+
   it("draws each control as its design-system part: outline sm on its own, danger for Remove", async () => {
     api.view.advanced = true;
     renderScreen();

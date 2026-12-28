@@ -100,7 +100,7 @@ export function VersionBand({ target, history }: { target: string; history?: Map
         }
         detail={!pending ? "Nothing to publish" : undefined}
       >
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex min-w-[180px] flex-1 flex-col gap-1.5 [overflow-wrap:anywhere]">
           <span className="flex items-center gap-2">
             <StatusDot tone={reading.tone} />
             <span className={`text-body font-semibold ${STATUS_TONE[reading.tone].label}`}>
