@@ -151,5 +151,10 @@ export function keysFor(kind: WriteKind, scope: WriteScope = {}): QueryKey[] {
 }
 
 export function invalidateAfter(qc: QueryClient, kind: WriteKind, scope: WriteScope = {}) {
-  for (const queryKey of keysFor(kind, scope)) void qc.invalidateQueries({ queryKey });
+  void invalidated(qc, kind, scope);
+}
+
+/** The same invalidation, resolved once every active query it marks stale has been read again: for a write whose answer waits on that read. */
+export function invalidated(qc: QueryClient, kind: WriteKind, scope: WriteScope = {}) {
+  return Promise.all(keysFor(kind, scope).map((queryKey) => qc.invalidateQueries({ queryKey })));
 }

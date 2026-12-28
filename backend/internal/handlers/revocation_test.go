@@ -484,27 +484,34 @@ func TestARevocationDuringAChangedReportMayWaitForTheAddOn(t *testing.T) {
 	// removed (u1) their row ends at the plan's blocked until Try again
 	// (§12.4), so the certain words, with the update first when the schema
 	// changed too; for anyone else the ordinary ending.
-	own := []addons.ObservedRecord{{Subject: "kane"}}
-	mine := []addons.ObservedRecord{{Subject: "u1", Narrowed: true}}
+	own := []addons.ObservedRecord{{Subject: "kane", SeenAt: "2026-12-28T08:35:12Z"}}
+	mine := []addons.ObservedRecord{{Subject: "u1", Narrowed: true, SeenAt: "2026-12-28T08:35:12Z"}}
 	for name, tc := range map[string]struct {
 		report addons.VersionCheck
 		want   string
+		holds  string // the reply's finding, which the dialog's step reads (never the page's cached health)
 	}{
 		"stopped": {addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged", Observed: own}}},
-			`Not yet applied on \S+; it may wait on its add-on\. If it does, press Try again on \S+'s page\. Until it is applied, the account there still works\.( The credential|")`},
+			`Not yet applied on \S+; it may wait on its add-on\. If it does, press Try again on \S+'s page\. Until it is applied, the account there still works\.( The credential|")`, `{"stopped":true,"update":false}`},
 		"both": {addons.VersionCheck{State: addons.CheckChanged, Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "changed", Observed: own}}},
-			`Not yet applied on \S+; it may wait on its add-on\. If it does, update the add-on, then press Try again on \S+'s page\. Until it is applied, the account there still works\.( The credential|")`},
-		"narrowed": {addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged", Observed: []addons.ObservedRecord{{Subject: "edge", Narrowed: true}}}}},
-			`Not yet applied on \S+\. Until it is, the account there still works\. Syndra applies it by itself when \S+ answers\.( The credential|")`},
+			`Not yet applied on \S+; it may wait on its add-on\. If it does, update the add-on, then press Try again on \S+'s page\. Until it is applied, the account there still works\.( The credential|")`, `{"stopped":true,"update":true}`},
+		"narrowed": {addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged", Observed: []addons.ObservedRecord{{Subject: "edge", Narrowed: true, SeenAt: "2026-12-28T08:35:12Z"}}}}},
+			`Not yet applied on \S+\. Until it is, the account there still works\. Syndra applies it by itself when \S+ answers\.( The credential|")`, `{"stopped":false,"update":false}`},
 		"narrowed for the person removed": {addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged", Observed: mine}}},
-			`Not yet applied on \S+: its add-on stopped a function this needs, so this waits until Try again on \S+'s page works\. Until it is applied, the account there still works\.( The credential|")`},
+			`Not yet applied on \S+: its add-on stopped a function this needs, so this waits until Try again on \S+'s page works\. Until it is applied, the account there still works\.( The credential|")`, `{"stopped":true,"update":false}`},
 		"narrowed for the person removed, schema changed": {addons.VersionCheck{State: addons.CheckChanged, Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "changed", Observed: mine}}},
-			`Not yet applied on \S+: its add-on stopped a function this needs\. Update the add-on, then press Try again on \S+'s page\. Until then, the account there still works\.( The credential|")`},
+			`Not yet applied on \S+: its add-on stopped a function this needs\. Update the add-on, then press Try again on \S+'s page\. Until then, the account there still works\.( The credential|")`, `{"stopped":true,"update":true}`},
+		// Narrowed to the person removed and stopped for everyone: certain wins.
+		"narrowed for the person removed, stopped for everyone": {addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged", Observed: []addons.ObservedRecord{own[0], mine[0]}}}},
+			`Not yet applied on \S+: its add-on stopped a function this needs, so this waits until Try again on \S+'s page works\. Until it is applied, the account there still works\.( The credential|")`, `{"stopped":true,"update":false}`},
 	} {
 		addonsHealthOf = func(string) addons.HealthState { return addons.HealthState{VersionCheck: tc.report} }
 		body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
 		if !regexp.MustCompile(tc.want).MatchString(body) || (name != "narrowed" && strings.Contains(body, " answers.")) {
 			t.Errorf("%s: want %s: %s", name, tc.want, body)
+		}
+		if !strings.Contains(body, `"holds":`+tc.holds) {
+			t.Errorf("%s: want holds %s: %s", name, tc.holds, body)
 		}
 	}
 

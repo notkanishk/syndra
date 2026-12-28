@@ -15,8 +15,8 @@ import (
 func TestAHeldApplyNamesTheFunctionsItNeeds(t *testing.T) {
 	addonServingStatus(t, http.StatusServiceUnavailable, contractFixture(t, "error_target_version_unsupported.json"))
 	out := Apply(context.Background(), ApplyRequest{Target: "truenas", Subject: "s", CallID: "c", Fingerprint: "f", Desired: fixtureDesired})
-	if out.Outcome != OutcomeUnreached || !slices.Equal(out.HeldBy, []string{"user.update"}) {
-		t.Fatalf("got %s held by %v, want unreached held by [user.update]", out.Outcome, out.HeldBy)
+	if out.Outcome != OutcomeUnreached || !slices.Equal(out.HeldBy, []string{"user.update"}) || out.HeldVerdict != "changed" {
+		t.Fatalf("got %s held by %v (%q), want unreached held by [user.update] (changed)", out.Outcome, out.HeldBy, out.HeldVerdict)
 	}
 	addonServingStatus(t, http.StatusServiceUnavailable, []byte(`{"type":"urn:syndra:addon:error:TARGET_BUSY","title":"Target busy","status":503,"code":"TARGET_BUSY","retry":"retry_after","details":{"functions":["user.update"],"verdict":"changed"}}`))
 	if out := Apply(context.Background(), ApplyRequest{Target: "truenas", Subject: "s", CallID: "c2", Fingerprint: "f", Desired: fixtureDesired}); out.HeldBy != nil {
@@ -30,7 +30,7 @@ func TestAHeldApplyNamesTheFunctionsItNeeds(t *testing.T) {
 func TestAHeldPlanNamesTheFunctionsItNeeds(t *testing.T) {
 	addonServingStatus(t, http.StatusServiceUnavailable, contractFixture(t, "error_target_version_unsupported.json"))
 	out := Plan(context.Background(), "truenas", []PlanSubject{{Subject: "s"}})
-	if out.Outcome != OutcomeUnreached || !slices.Equal(out.HeldBy, []string{"user.update"}) || out.Why.Reason != ReasonAddonOutdated ||
+	if out.Outcome != OutcomeUnreached || !slices.Equal(out.HeldBy, []string{"user.update"}) || out.HeldVerdict != "changed" || out.Why.Reason != ReasonAddonOutdated ||
 		out.Code != CodeTargetVersionUnsupported {
 		t.Fatalf("got %s %q held by %v (%s), want unreached %s held by [user.update]", out.Outcome, out.Code, out.HeldBy, out.Why.Reason, CodeTargetVersionUnsupported)
 	}
@@ -52,7 +52,7 @@ func TestHeldFunctionsAreBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := heldFunctions(body)
+	got, _ := heldFunctions(body)
 	if len(got) != maxHeldFunctions || got[0] != "user.update" || got[1] != "f0" || slices.Contains(got, long) {
 		t.Fatalf("got %d names starting %v", len(got), got[:min(3, len(got))])
 	}

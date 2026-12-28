@@ -33,23 +33,23 @@ func TestLiveTheCountIsThePeopleWithHeldRemovals(t *testing.T) {
 
 	seed("bret-hart", "truenas", "pending", true, "", "user.query") // held by a function the report no longer holds
 
-	n, err := CountWaitingRemovals(ctx, "truenas", nil, nil)
+	n, err := CountWaitingRemovals(ctx, "truenas", true, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n != 6 {
 		t.Fatalf("the whole-version report: want the 6 people whose removals are held, got %d", n)
 	}
-	if n, err := CountWaitingRemovals(ctx, "truenas", []string{quota}, nil); err != nil || n != 1 {
+	if n, err := CountWaitingRemovals(ctx, "truenas", false, []string{quota}, nil); err != nil || n != 1 {
 		t.Fatalf("held by the quota function: want kane only, got %d %v", n, err)
 	}
-	if n, err := CountWaitingRemovals(ctx, "truenas", []string{update, quota}, nil); err != nil || n != 5 {
+	if n, err := CountWaitingRemovals(ctx, "truenas", false, []string{update, quota}, nil); err != nil || n != 5 {
 		t.Fatalf("held by the report's two functions: want 5, not bret-hart, got %d %v", n, err)
 	}
-	if n, err := CountWaitingRemovals(ctx, "truenas", []string{}, nil); err != nil || n != 0 {
+	if n, err := CountWaitingRemovals(ctx, "truenas", false, []string{}, nil); err != nil || n != 0 {
 		t.Fatalf("a report holding no function: want 0, got %d %v", n, err)
 	}
-	if n, err := CountWaitingRemovals(ctx, "zitadel", nil, nil); err != nil || n != 0 {
+	if n, err := CountWaitingRemovals(ctx, "zitadel", true, nil, nil); err != nil || n != 0 {
 		t.Fatalf("another target's removals are not counted: %d %v", n, err)
 	}
 	byFunction, err := CountWaitingByFunction(ctx, "truenas")
@@ -100,13 +100,13 @@ func TestLiveANarrowedAccountsBlockedRemovalIsCounted(t *testing.T) {
 	seed("the-undertaker", "truenas", "failed", true, WaitReasonTargetRefused)
 	narrowed := []string{"kane", "mankind", "edge", "the-undertaker"}
 
-	if n, err := CountWaitingRemovals(ctx, "truenas", []string{}, narrowed); err != nil || n != 2 {
+	if n, err := CountWaitingRemovals(ctx, "truenas", false, []string{}, narrowed); err != nil || n != 2 {
 		t.Fatalf("narrowed only (no function held): want kane and the-undertaker, got %d %v", n, err)
 	}
-	if n, err := CountWaitingRemovals(ctx, "truenas", []string{"user.update"}, narrowed); err != nil || n != 2 {
+	if n, err := CountWaitingRemovals(ctx, "truenas", false, []string{"user.update"}, narrowed); err != nil || n != 2 {
 		t.Fatalf("held and narrowed: the-undertaker once, got %d %v", n, err)
 	}
-	if n, err := CountWaitingRemovals(ctx, "truenas", []string{}, nil); err != nil || n != 0 {
+	if n, err := CountWaitingRemovals(ctx, "truenas", false, []string{}, nil); err != nil || n != 0 {
 		t.Fatalf("no record stands: the blocked removals are not counted, got %d %v", n, err)
 	}
 }

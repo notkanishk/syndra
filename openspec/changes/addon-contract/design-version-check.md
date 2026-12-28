@@ -931,6 +931,12 @@ the held row's, whole.
   the add-on. Both: check the account, update the add-on, then Try again;
   the update first, since a trial through a function the add-on still holds
   for its schema tests nothing. The words are §9's rows.
+  A refusal's own `details.verdict` is read with the report, in the same
+  function (`holdNeeds`): it is newer than a report kept before a stop the
+  add-on stored since its last poll. `unchanged` is a stop only (the
+  verdict is the schema's alone), so Try again; `changed` or `missing`
+  asks for the update beside any stop the report keeps (9j follow-ups,
+  28 Dec 2026).
 - **The report is re-run at once.** Storing, rewriting, narrowing or
   deleting a record re-runs `Check` with the records as they now stand, in
   the same `s.mutate` that writes the record, so no `health` answer between
@@ -1141,7 +1147,14 @@ trial does neither: the report is the same.
   row is not sent before the reply, so it has no `held_by`, and Syndra
   cannot know before sending which functions a removal uses (§14), so the
   reply says it "may wait on its add-on" and what to do if it does (owner,
-  28 Dec 2026; PR 307 fix round 4).
+  28 Dec 2026; PR 307 fix round 4). The reply carries that finding too,
+  `holds: {stopped, update}` (both false while the monitor holds the system
+  down), and the dialog picks its step from it, never from the page's
+  cached health: one reading of one fact (9j follow-ups).
+- **A malformed record is dropped once.** An observed record with no
+  `subject` or no `seen_at` breaks the contract and is never a real stop:
+  it is dropped where `health` is decoded (`healthWire.view`), so the
+  emitter, `Stopped`, `Halts` and the narrowed subjects all agree.
 
 Only an observed record can be tried again. A schema change has no button:
 the add-on does not know the new shape, and one more try would be sending

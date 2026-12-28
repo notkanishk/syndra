@@ -1222,7 +1222,7 @@ func TestBusyCopySaysWhoSendsItNext(t *testing.T) {
 // background drain runs and claims the row, otherwise the operator's Send.
 func TestHeldCopySaysWhoSendsItNext(t *testing.T) {
 	held := func(row models.PendingPropagation) string {
-		return versionHeldWhy("TrueNAS", row, nil, addons.VersionCheck{})
+		return versionHeldWhy("TrueNAS", row, nil, "", addons.VersionCheck{})
 	}
 	const lede = "TrueNAS changed something this needs; nothing was sent. Update the add-on. "
 	if got, want := held(addonRow("o1")), lede+"Syndra sends it again by itself."; got != want {
@@ -1257,7 +1257,7 @@ func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
 	report := addons.VersionCheck{State: addons.CheckChanged, Functions: []addons.VersionFunction{
 		{Name: "user.update", Verdict: "unchanged", Observed: stoppedRec},
 		{Name: "user.delete", Verdict: "changed", Observed: stoppedRec},
-		{Name: "user.create", Verdict: "unchanged", Observed: []addons.ObservedRecord{{Subject: "mankind", Narrowed: true}}},
+		{Name: "user.create", Verdict: "unchanged", Observed: []addons.ObservedRecord{{Subject: "mankind", Narrowed: true, SeenAt: "2026-12-28T08:35:12Z"}}},
 		{Name: "group.update", Verdict: "changed"},
 	}}
 	const stopped = "Syndra's add-on stopped a function this needs after TrueNAS accepted a change twice and didn't make it; nothing was sent. Check the account in TrueNAS, then press Try again on the system's page. Syndra sends it again by itself."
@@ -1271,7 +1271,7 @@ func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
 		if held != "" {
 			names = strings.Split(held, ",")
 		}
-		if got := versionHeldWhy("TrueNAS", addonRow("o1"), names, report); got != want {
+		if got := versionHeldWhy("TrueNAS", addonRow("o1"), names, "", report); got != want {
 			t.Errorf("held by %q: %q, want %q", held, got, want)
 		}
 	}
@@ -1286,6 +1286,28 @@ func TestAStoppedFunctionsHeldRowSaysTryAgain(t *testing.T) {
 	h.resp = addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported, HeldBy: []string{"user.update"}}
 	if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != stopped {
 		t.Fatalf("the pass: %q %v, want %q", why, err, stopped)
+	}
+
+	// A schema change since the poll, on a function the kept report has
+	// stopped: the refusal's changed asks for the update too.
+	h.resp.HeldVerdict = "changed"
+	if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != both {
+		t.Fatalf("changed since the poll: %q %v, want %q", why, err, both)
+	}
+
+	// A stop stored after the last health poll: the kept report has no record
+	// yet, but the refusal's own verdict, unchanged, says stop-only (the
+	// verdict is the schema's alone), so Try again, never "Update the add-on".
+	// changed or missing keeps the update.
+	t.Cleanup(swap(&addonState, func(string) addons.HealthState {
+		return addons.HealthState{State: addons.StateAnswering, VersionCheck: addons.VersionCheck{State: addons.CheckUnchanged,
+			Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged"}}}}
+	}))
+	for verdict, want := range map[string]string{"unchanged": stopped, "changed": update, "missing": update, "": update} {
+		h.resp.HeldVerdict = verdict
+		if _, err := DrainAddon(context.Background(), "truenas"); err != nil || why != want {
+			t.Errorf("verdict %q before the poll: %q %v, want %q", verdict, why, err, want)
+		}
 	}
 }
 

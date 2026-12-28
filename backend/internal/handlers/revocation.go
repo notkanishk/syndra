@@ -176,13 +176,15 @@ func handleRevokeTargetAccess(w http.ResponseWriter, r *http.Request) {
 	// the withdrawal, which the drain sends by itself, without limit. Never
 	// drawn as done before then.
 	system, _ := systemName(r.Context(), target)
+	detail, holds := notYetLanded(r.Context(), target, subject, system, rotated)
 	body := map[string]any{
 		"status":       "recorded",
 		"allowance_id": allowance.ID,
 		"recorded_at":  recordedAt,
 		"landed_at":    nil,
 		"rotated":      rotated,
-		"detail":       notYetLanded(r.Context(), target, subject, system, rotated),
+		"detail":       detail,
+		"holds":        holds,
 	}
 	if rotated {
 		body["operation"] = res.OperationID
@@ -206,8 +208,12 @@ func handleRevokeTargetAccess(w http.ResponseWriter, r *http.Request) {
 // certain (design-version-check §12.2, §12.4). The row is not sent before this
 // reply, so the report and subject are the facts there are, read once
 // (propagation.RemovalNeeds, the held row's own reading), and the reply names
-// no function (copy guide §19).
-func notYetLanded(ctx context.Context, target, subject, system string, rotated bool) string {
+// no function (copy guide §19). holds is that same finding, returned so the
+// dialog picks its step from the sentence's own reading, never its cached
+// health: none while the monitor holds the system down (that sentence names
+// no function).
+func notYetLanded(ctx context.Context, target, subject, system string, rotated bool) (string, removalHolds) {
+	var holds removalHolds
 	out := "Recorded. Not yet applied on " + system + "."
 	until := " Until it is, the account there still works."
 	sends := " Syndra applies it by itself when " + system + " answers."
@@ -216,6 +222,7 @@ func notYetLanded(ctx context.Context, target, subject, system string, rotated b
 		out = "Recorded. Not yet applied on " + system + ": " + whySentence(system, product, why, false)
 		until = " Until it is applied, the account there still works."
 	} else if certain, stopped, update := propagation.RemovalNeeds(addonsHealthOf(target).VersionCheck, subject); stopped || update {
+		holds = removalHolds{Stopped: stopped, Update: update}
 		until, sends = " Until it is applied, the account there still works.", ""
 		tryAgain := "press Try again on " + system + "'s page."
 		switch {
@@ -240,7 +247,15 @@ func notYetLanded(ctx context.Context, target, subject, system string, rotated b
 	if rotated {
 		out += " The credential is already replaced. Sessions already established end when they next reconnect — this system has no way to close one."
 	}
-	return out
+	return out, holds
+}
+
+// removalHolds is what a recorded removal's sentence found it may wait on
+// (propagation.RemovalNeeds): stopped, a function the add-on stopped, so the
+// sentence carries Try again; update, the add-on needs updating.
+type removalHolds struct {
+	Stopped bool `json:"stopped"`
+	Update  bool `json:"update"`
 }
 
 // rotationAnswer is the credential half that did not land, each state with

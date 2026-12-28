@@ -616,7 +616,7 @@ func CountPendingForTarget(ctx context.Context, target string) (int, error) {
 // access for: unresolved rows that only take access away (sendsOnItsOwn) and
 // that the add-on last held for its version check (held_by), one per person
 // however many of theirs wait. Only rows held by one of functions, the ones
-// the report holds, as CountWaitingByFunction's counts are read; nil is the
+// the report holds, as CountWaitingByFunction's counts are read; all is the
 // whole-version gate's report, which names none and holds every function.
 // The notice a version hold shows reads it (design-version-check §9, §14).
 //
@@ -624,21 +624,21 @@ func CountPendingForTarget(ctx context.Context, target string) (int, error) {
 // §12.4): their rows end at the plan's blocked (target_refused), so a removal
 // for one waits on nothing and the held count misses it. Each counts too when
 // their latest removal ended there: someone who left still has access.
-func CountWaitingRemovals(ctx context.Context, target string, functions, narrowed []string) (int, error) {
+func CountWaitingRemovals(ctx context.Context, target string, all bool, functions, narrowed []string) (int, error) {
 	q := `SELECT COUNT(DISTINCT w.user_id) FROM (
 		SELECT p.user_id FROM propagation_outbox p
 		 WHERE p.status IN ('pending','in_flight') AND p.target = $1 AND cardinality(p.held_by) > 0
-		   AND ($2::text[] IS NULL OR p.held_by && $2::text[]) AND ` + sendsOnItsOwn + `
+		   AND ($2::bool OR p.held_by && COALESCE($3::text[], '{}')) AND ` + sendsOnItsOwn + `
 		UNION
 		SELECT p.user_id FROM propagation_outbox p
-		 WHERE p.target = $1 AND p.user_id = ANY($3::text[]) AND ` + sendsOnItsOwn + `
+		 WHERE p.target = $1 AND p.user_id = ANY($4::text[]) AND ` + sendsOnItsOwn + `
 		   AND p.status = 'failed' AND p.wait_reason = '` + WaitReasonTargetRefused + `'
 		   AND NOT EXISTS (SELECT 1 FROM propagation_outbox l
 		                    WHERE l.target = p.target AND l.user_id = p.user_id
 		                      AND ` + withdrawsOn("l") + `
 		                      AND l.intent_seq > p.intent_seq)) w`
 	var n int
-	if err := querier(ctx).QueryRow(ctx, q, target, functions, narrowed).Scan(&n); err != nil {
+	if err := querier(ctx).QueryRow(ctx, q, target, all, functions, narrowed).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count waiting removals for %s: %w", target, err)
 	}
 	return n, nil

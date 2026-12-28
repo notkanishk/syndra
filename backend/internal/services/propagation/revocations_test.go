@@ -436,8 +436,9 @@ func TestAnOutageDefersARowHeldByNothing(t *testing.T) {
 func TestWaitingCountsOnlyTheReportsHeldFunctions(t *testing.T) {
 	stubAddonDrain(t)
 	var asked []string
-	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, functions, _ []string) (int, error) {
-		asked = functions
+	var askedAll bool
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, all bool, functions, _ []string) (int, error) {
+		askedAll, asked = all, functions
 		return 3, nil
 	}))
 	t.Cleanup(swap(&countByFunction, func(context.Context, string) (map[string]int, error) {
@@ -455,28 +456,27 @@ func TestWaitingCountsOnlyTheReportsHeldFunctions(t *testing.T) {
 		t.Fatalf("got %d %v (%v), want 3 %v", removals, byFunction, err, want)
 	}
 	// The removals are counted under the same functions (CountWaitingRemovals).
-	if !slices.Equal(asked, []string{"user.update", "pool.dataset.set_quota", "group.query"}) {
+	if askedAll || !slices.Equal(asked, []string{"user.update", "pool.dataset.set_quota", "group.query"}) {
 		t.Fatalf("removals counted under %v, want the report's held functions", asked)
 	}
-	// The whole-version gate's report names no function and holds every one: nil, all held rows.
-	if _, _, err := Waiting(context.Background(), "truenas", addons.VersionCheck{State: "changed"}); err != nil || asked != nil {
+	// The whole-version gate's report names no function and holds every one: all held rows.
+	if _, _, err := Waiting(context.Background(), "truenas", addons.VersionCheck{State: "changed"}); err != nil || !askedAll || asked != nil {
 		t.Fatalf("a report naming no function counts every held removal: asked %v (%v)", asked, err)
 	}
 	// A changed report that lists only unchanged functions holds none of them:
-	// no removal is counted under it, never every held one (the nil above).
-	asked = []string{"unset"}
-	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, functions, _ []string) (int, error) {
-		asked = functions
-		if functions != nil && len(functions) == 0 {
+	// no removal is counted under it, never every held one (all above).
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, all bool, functions, _ []string) (int, error) {
+		askedAll, asked = all, functions
+		if !all && len(functions) == 0 {
 			return 0, nil // rows naming one of no functions: none
 		}
 		return 3, nil
 	}))
 	onlyUnchanged := addons.VersionCheck{State: "changed", Functions: []addons.VersionFunction{{Name: "user.query", Verdict: "unchanged"}}}
-	if removals, byFunction, err := Waiting(context.Background(), "truenas", onlyUnchanged); err != nil || removals != 0 || byFunction != nil || asked == nil || len(asked) != 0 {
+	if removals, byFunction, err := Waiting(context.Background(), "truenas", onlyUnchanged); err != nil || removals != 0 || byFunction != nil || askedAll || len(asked) != 0 {
 		t.Fatalf("a report listing only unchanged functions: %d %v, asked %v (%v); want 0, under no function", removals, byFunction, asked, err)
 	}
-	t.Cleanup(swap(&countRemovals, func(context.Context, string, []string, []string) (int, error) {
+	t.Cleanup(swap(&countRemovals, func(context.Context, string, bool, []string, []string) (int, error) {
 		t.Fatal("a report holding nothing reads nothing")
 		return 0, nil
 	}))
@@ -493,8 +493,9 @@ func TestWaitingCountsOnlyTheReportsHeldFunctions(t *testing.T) {
 func TestWaitingCountsANarrowedAccountsRemoval(t *testing.T) {
 	stubAddonDrain(t)
 	var functions, narrowed []string
-	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, f, n []string) (int, error) {
-		functions, narrowed = f, n
+	var all bool
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, a bool, f, n []string) (int, error) {
+		all, functions, narrowed = a, f, n
 		return 1, nil
 	}))
 	t.Cleanup(swap(&countByFunction, func(context.Context, string) (map[string]int, error) {
@@ -503,13 +504,13 @@ func TestWaitingCountsANarrowedAccountsRemoval(t *testing.T) {
 	}))
 	report := addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{
 		Name: "user.update", Verdict: "unchanged",
-		Observed: []addons.ObservedRecord{{Subject: "kane", Narrowed: true}, {Subject: "edge", Narrowed: true}},
+		Observed: []addons.ObservedRecord{{Subject: "kane", Narrowed: true, SeenAt: "2026-12-28T08:35:12Z"}, {Subject: "edge", Narrowed: true, SeenAt: "2026-12-28T08:35:12Z"}},
 	}}}
 	removals, byFunction, err := Waiting(context.Background(), "truenas", report)
 	if err != nil || removals != 1 || byFunction != nil {
 		t.Fatalf("got %d %v (%v), want 1 and no function", removals, byFunction, err)
 	}
-	if functions == nil || len(functions) != 0 || !slices.Equal(narrowed, []string{"kane", "edge"}) {
+	if all || len(functions) != 0 || !slices.Equal(narrowed, []string{"kane", "edge"}) {
 		t.Fatalf("counted under %v and %v, want no function and the narrowed accounts", functions, narrowed)
 	}
 }
@@ -521,22 +522,23 @@ func TestWaitingCountsANarrowedAccountsRemoval(t *testing.T) {
 func TestWaitingCountsAStoppedFunctionsHeldChanges(t *testing.T) {
 	stubAddonDrain(t)
 	var functions, narrowed []string
-	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, f, n []string) (int, error) {
-		functions, narrowed = f, n
+	var all bool
+	t.Cleanup(swap(&countRemovals, func(_ context.Context, _ string, a bool, f, n []string) (int, error) {
+		all, functions, narrowed = a, f, n
 		return 2, nil
 	}))
 	t.Cleanup(swap(&countByFunction, func(context.Context, string) (map[string]int, error) {
 		return map[string]int{"user.update": 4, "user.query": 1}, nil
 	}))
 	report := addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{
-		{Name: "user.update", Verdict: "unchanged", Observed: []addons.ObservedRecord{{Subject: "kane"}, {Subject: "edge", Narrowed: true}}},
+		{Name: "user.update", Verdict: "unchanged", Observed: []addons.ObservedRecord{{Subject: "kane", SeenAt: "2026-12-28T08:35:12Z"}, {Subject: "edge", Narrowed: true, SeenAt: "2026-12-28T08:35:12Z"}}},
 		{Name: "user.query", Verdict: "unchanged"},
 	}}
 	removals, byFunction, err := Waiting(context.Background(), "truenas", report)
 	if err != nil || removals != 2 || !maps.Equal(byFunction, map[string]int{"user.update": 4}) {
 		t.Fatalf("got %d %v (%v), want 2 and user.update's 4", removals, byFunction, err)
 	}
-	if !slices.Equal(functions, []string{"user.update"}) || !slices.Equal(narrowed, []string{"edge"}) {
+	if all || !slices.Equal(functions, []string{"user.update"}) || !slices.Equal(narrowed, []string{"edge"}) {
 		t.Fatalf("counted under %v and %v, want user.update and the narrowed account", functions, narrowed)
 	}
 }

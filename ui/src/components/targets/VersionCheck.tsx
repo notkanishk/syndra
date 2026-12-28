@@ -89,7 +89,7 @@ function foundIn(reply: TargetHealthReply) {
 
 /**
  * Whether focus is free to move: on nothing, or still inside `within` (the part folding away under it). Focus
- * the reader put anywhere else is never taken (WCAG 3.2.2).
+ * the reader put anywhere else is never taken (WCAG 2.4.3, 3.2.5).
  */
 const focusFree = (within: Element | null | undefined) => {
   const at = document.activeElement;
@@ -131,8 +131,9 @@ export function VersionNotice({ name, health, again }: { name: string; health: T
   const cleared = found === "cleared" && !versionNotice;
   const row = useRef<HTMLDivElement>(null);
   // Said nothing: the button this press was on folds away with the notice, so focus goes to 9j's Try again,
-  // which opens a render later (as Modal finds its result's Close): watched for until it is there, or until
-  // the reader has put focus somewhere of their own.
+  // which may open a render later (as Modal finds its result's Close): watched for until it is there, until
+  // the reader has put focus somewhere of their own, or for a second at most, so a later click on blank
+  // <body> stays the reader's own (WCAG 2.4.3, 3.2.5).
   useEffect(() => {
     if (found !== "stopped") return;
     const hand = () => {
@@ -144,7 +145,11 @@ export function VersionNotice({ name, health, again }: { name: string; health: T
     if (hand()) return;
     const watch = new MutationObserver(() => hand() && watch.disconnect());
     watch.observe(document.body, { childList: true, subtree: true });
-    return () => watch.disconnect();
+    const bound = setTimeout(() => watch.disconnect(), 1000); // not-motion: how long a focus hand-off is watched for
+    return () => {
+      clearTimeout(bound);
+      watch.disconnect();
+    };
   }, [found]);
 
   const cooldown = cooldownOf(again.error, again.errorAt);
@@ -500,12 +505,13 @@ function StoppedNoticeBody({ target, name, health }: { target: string; name: str
   const done = !found || records.length ? null : found.seat ? found : outcomeOf(copy.retryRefused("none", false, name), "no_change");
 
   // A read that removes the record whose question is open, or says its function changed (the add-on refuses
-  // Try again on it), closes it, decided here as it renders; focus, lost with it, goes to the first Try again
-  // that can be pressed, else the first, unless a send runs, whose answer places focus as it lands.
-  const [lost, setLost] = useState(0);
+  // Try again on it), closes it, decided here as it renders; focus, lost with it, goes to that question's own
+  // Try again while its record stands (now off), else to the first that can be pressed, else the first, unless
+  // a send runs, whose answer places focus as it lands. A new object per close, so each one moves focus once.
+  const [lost, setLost] = useState<{ key: string } | null>(null);
   if (asking && !records.some((r) => seatKey(r) === asking && !r.changed)) {
     setAsking(null);
-    if (!sending) setLost((n) => n + 1);
+    if (!sending) setLost({ key: asking });
   }
 
   const box = useRef<HTMLDivElement>(null);
@@ -519,7 +525,8 @@ function StoppedNoticeBody({ target, name, health }: { target: string; name: str
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [found]);
   useEffect(() => {
-    if (lost && focusFree(box.current)) firstTry(box.current)?.focus();
+    if (lost && focusFree(box.current)) (tryButton(lost.key) ?? firstTry(box.current))?.focus();
+    // Once per close: `lost` is new for each.
   }, [lost]);
 
   const send = (r: Stopped) => {

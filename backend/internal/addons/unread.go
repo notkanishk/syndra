@@ -141,7 +141,8 @@ func Unread(r CallResponse) Why {
 	case r.Code == CodeTargetVersionUnsupported:
 		// The add-on behind its app: the functions it names are the detail, and
 		// it says when to ask again (design-version-check §7).
-		return Why{Reason: ReasonAddonOutdated, Detail: strings.Join(heldFunctions(r.Body), ", "), RetryAfter: r.RetryAfter}
+		held, _ := heldFunctions(r.Body)
+		return Why{Reason: ReasonAddonOutdated, Detail: strings.Join(held, ", "), RetryAfter: r.RetryAfter}
 	case r.Code == codeTargetBusy:
 		return Why{Reason: ReasonBusy, Detail: problemDetail(r.Body), RetryAfter: max(1, r.RetryAfter)}
 	case r.Code == codeTargetUnreachable, r.Code == codeNoCurrentRead, r.Code == codeTargetUnreadable:
@@ -173,17 +174,19 @@ func Unread(r CallResponse) Why {
 }
 
 // heldFunctions is a TARGET_VERSION_UNSUPPORTED refusal's details.functions:
-// the app functions the add-on is behind on, nil when it names none.
-func heldFunctions(body []byte) []string {
+// the app functions the add-on is behind on, nil when it names none; and its
+// details.verdict ("" when absent).
+func heldFunctions(body []byte) (functions []string, verdict string) {
 	var p struct {
 		Details struct {
 			Functions []string `json:"functions"`
+			Verdict   string   `json:"verdict"`
 		} `json:"details"`
 	}
 	if DecodeReply(body, &p) != nil {
-		return nil
+		return nil, ""
 	}
-	return boundFunctions(p.Details.Functions)
+	return boundFunctions(p.Details.Functions), p.Details.Verdict
 }
 
 // boundFunctions is the add-on's function names held to a bound, as a hold

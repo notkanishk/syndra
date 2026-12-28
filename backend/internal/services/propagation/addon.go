@@ -341,7 +341,7 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		system := systemName(ctx, row.Target)
 		why := unreachedWhy(system, row, resp)
 		if resp.Code == addons.CodeTargetVersionUnsupported {
-			why = versionHeldWhy(system, row, resp.HeldBy, addonState(row.Target).VersionCheck)
+			why = versionHeldWhy(system, row, resp.HeldBy, resp.HeldVerdict, addonState(row.Target).VersionCheck)
 		}
 		res.deferUnsent(ctx, row, why, resp.Why, resp.HeldBy)
 
@@ -504,11 +504,7 @@ func Waiting(ctx context.Context, target string, report addons.VersionCheck) (re
 		return 0, nil, nil
 	}
 	held, all := heldFunctions(report, halts)
-	functions := append([]string{}, held...) // none held counts none
-	if all {
-		functions = nil // CountWaitingRemovals: nil counts every held row
-	}
-	if removals, err = countRemovals(ctx, target, functions, narrowed); err != nil {
+	if removals, err = countRemovals(ctx, target, all, held, narrowed); err != nil {
 		return 0, nil, err
 	}
 	if !halts {
@@ -572,10 +568,11 @@ func unreachedWhy(system string, row models.PendingPropagation, resp addons.Appl
 // updated. A row needing both asks for both, the update first: Try again
 // tests nothing through a function the add-on still holds for its schema.
 // Either way Syndra sends it again by itself once the hold is gone, or the
-// operator does (sendsAgain).
-func versionHeldWhy(system string, row models.PendingPropagation, held []string, report addons.VersionCheck) string {
+// operator does (sendsAgain). verdict is the refusal's own (holdNeeds), ""
+// when none came with it.
+func versionHeldWhy(system string, row models.PendingPropagation, held []string, verdict string, report addons.VersionCheck) string {
 	then := sendsAgain(row, "Then press Send on Pending changes.")
-	stopped, update := holdNeeds(report, held)
+	stopped, update := holdNeeds(report, held, verdict)
 	switch {
 	case stopped && update:
 		return system + " changed something this needs, and Syndra's add-on stopped a function after " + system +
@@ -594,8 +591,17 @@ func versionHeldWhy(system string, row models.PendingPropagation, held []string,
 // or not listed as stopped, or a hold naming none (the whole-version gate),
 // so an update. The one reading of it: a held row's sentence
 // (versionHeldWhy) and a removal not yet sent (RemovalNeeds) say the same.
-func holdNeeds(report addons.VersionCheck, held []string) (stopped, update bool) {
-	update = len(held) == 0
+//
+// verdict is a TARGET_VERSION_UNSUPPORTED refusal's details.verdict, newer
+// than report, which may predate a stop the add-on stored since its last
+// poll. The verdict is the schema's alone (§12.2): unchanged is a stop and
+// nothing to update; changed or missing an update, beside any stop report
+// keeps. "" (no refusal, or none said) leaves report the only reading.
+func holdNeeds(report addons.VersionCheck, held []string, verdict string) (stopped, update bool) {
+	if verdict == addons.VerdictUnchanged {
+		return true, false
+	}
+	update = verdict != "" || len(held) == 0
 	for _, name := range held {
 		f := functionOf(report, name)
 		stopped = stopped || f.OwnRecord()
@@ -618,9 +624,9 @@ func holdNeeds(report addons.VersionCheck, held []string) (stopped, update bool)
 // held_by and Syndra forecasts no change's functions (§14, "nothing
 // forecast"); exact per removal only once the add-on names them.
 func RemovalNeeds(report addons.VersionCheck, subject string) (certain, stopped, update bool) {
-	if halts := report.Halts(); halts {
-		held, _ := heldFunctions(report, halts)
-		stopped, update = holdNeeds(report, held)
+	if report.Halts() {
+		held, _ := heldFunctions(report, true)
+		stopped, update = holdNeeds(report, held, "")
 	}
 	certain = slices.Contains(narrowedSubjects(report), subject)
 	return certain, stopped || certain, update
@@ -834,9 +840,9 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 		if answer.Stale != nil {
 			held = answer.Stale.Functions
 		}
-		why = versionHeldWhy(system, row, held, addonState(row.Target).VersionCheck)
+		why = versionHeldWhy(system, row, held, "", addonState(row.Target).VersionCheck)
 	case answer.Code == addons.CodeTargetVersionUnsupported:
-		why, held = versionHeldWhy(system, row, answer.HeldBy, addonState(row.Target).VersionCheck), answer.HeldBy
+		why, held = versionHeldWhy(system, row, answer.HeldBy, answer.HeldVerdict, addonState(row.Target).VersionCheck), answer.HeldBy
 	case unread != nil:
 		if answer.Outcome == addons.OutcomeIndeterminate || !(w.Unreachable() || w.Reason == addons.ReasonBusy) {
 			res.Unsent = &w
