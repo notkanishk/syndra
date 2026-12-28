@@ -87,18 +87,18 @@ describe("the phone's top bar", () => {
   // jsdom lays nothing out: this pins the classes; the layout check at 320 measures them.
   it("closes up its spacing under 360px, so the account button stays on screen", () => {
     render(<TopBar session={session} />);
-    expect(screen.getByRole("banner")).toHaveClass("max-[22.5rem]:gap-1.5", "max-[22.5rem]:pr-2.5");
+    expect(screen.getByRole("banner")).toHaveClass("max-narrow:gap-1.5", "max-narrow:pr-2.5");
   });
 
   it.each([
     ["basic", true, true],
     ["advanced", true, false],
     ["member", false, false],
-  ])("under 360px leaves the crumb unpainted only where it has no room (%s)", (audience, operator, unpainted) => {
+  ])("under 360px hides the crumb only where it has no room (%s)", (audience, operator, hidden) => {
     view.audience = audience;
     view.isOperator = operator;
     render(<TopBar session={session} />);
     const crumb = screen.getByRole("navigation", { name: "Where you are" });
-    expect(crumb.classList.contains("max-[22.5rem]:opacity-0")).toBe(unpainted);
+    expect(crumb.classList.contains("max-narrow:invisible")).toBe(hidden);
   });
 });

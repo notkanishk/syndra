@@ -1,6 +1,6 @@
 # The layout check
 
-jsdom lays nothing out, so the test suite can't see a column starved to 36px, a heading 300px off its cells, or a count cut to "2 u". This check can. It opens every page in Chrome at 390, 768, 1024, 1100, 1280 and 1440, in Basic and Advanced. It fails on what the 19 Nov 2026 audit measured on staging.
+jsdom lays nothing out, so the test suite can't see a column starved to 36px, a heading 300px off its cells, or a count cut to "2 u". This check can. It opens every page in Chrome at 320, 390, 768, 1024, 1100, 1280 and 1440, in Basic and Advanced. It fails on what the 19 Nov 2026 audit measured on staging.
 
 ## Before merging a UI PR
 
@@ -27,7 +27,7 @@ If the replay meets a request the tape doesn't hold, it lists `tape missing …`
 
 A branch that adds a new read can't be recorded from staging, because staging doesn't serve that read yet. For the pages that read it, the gate is the staging run after deploying. Say so in the PR.
 
-The server's own `/healthz` read (`src/lib/zone.ts`, the makerspace's time zone and locale) goes from the Next server to the backend, not through the browser, so it isn't on the tape. Locally the dates show in UTC, labelled as UTC, and staging shows them in the makerspace's zone. A zone label is short, so this doesn't change what the check finds.
+The server's own `/healthz` read (`src/lib/zone.ts`, the makerspace's time zone and locale) goes from the Next server to the backend, not through the browser, so it isn't on the tape. Locally both fall back: dates show in UTC, labelled, in en-US ("Dec 31 UTC"), where staging shows its own zone and locale ("31 Dec"). The local dates are about 50% wider, which can trip a tight share that staging passes.
 
 A pass shows only that the layout holds on the data the tape recorded. On 20 Nov 2026 this check passed on staging, then later the same day reported 19 findings. The code at the check's own merge reported the same 19 on the later data, so staging's data had changed, not the code. The rows that broke were an unassigned NAS account, people with network storage, and readings with a note. A row shape that staging doesn't have yet is unchecked. Run the check after a data change as well as after a deploy.
 

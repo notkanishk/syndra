@@ -3947,4 +3947,4 @@ Source facts: the middleware at tags `TS-25.10.7` and `TS-27.0.1`. Nothing was r
   - **Owner, when the NAS is on TrueNAS 26:** upgrade it, then decide D2 and D3 (design, "The owner's decisions"): ask upstream to turn job watching off, or widen the budget; a username for the elevated key. D1 is decided: SCRAM only.
   - **Owner sets `TRUENAS_API_USER`** in production's and staging's `.env` once 10a is built.
 
-- [x] **The account button was cut off at 320px.** In an operator's Basic view the top bar (mark, Go to, view switch, account) was wider than the screen by about 21px. Under 360px the gaps and the right padding now close up, and the crumb, which has no room there, is not painted. Nothing wraps, moves with data or leaves. Main has the same bug.
+- [x] **The account button was cut off at 320px.** In an operator's Basic view the top bar (mark, Go to, view switch, account) was wider than the screen by about 21px. Under 360px the gaps and the right padding now close up, and the crumb, which has no room there, is hidden, links and all. Nothing wraps, moves with data or leaves. Main has the same bug.
