@@ -93,6 +93,11 @@ type Request struct {
 	// record links to it, and the resend does not spend the rate limit: the
 	// limiter must not be what answers it.
 	RetryOf string
+	// Audit is the first send's audit details: non-secret facts the
+	// dispatched line carries beside its params (function.retry's function,
+	// row and TrueNAS version, design-version-check §12.4 step 2). Never a
+	// secret param's value: the caller names each one.
+	Audit map[string]any
 }
 
 // aboutOperations are the only operations whose record may carry `about`:
@@ -357,6 +362,7 @@ func Dispatch(ctx context.Context, req Request) (Result, error) {
 		SubjectID: req.SubjectID,
 		About:     about,
 		RetryOf:   req.RetryOf,
+		Audit:     req.Audit,
 		// The backend's half of CALL_UNSETTLED: one check, in the insert, so
 		// a refused confirm leaves no record and sends nothing. The add-on
 		// refuses it too; this is not leaving "never twice" to the least

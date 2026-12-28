@@ -290,11 +290,11 @@ func terminateSuperseded(ctx context.Context, target, onlyID string) error {
 // ponytail: a correlated EXISTS per candidate row, served by
 // idx_propagation_outbox_intent_seq. Fine for a queue of tens; a queue of
 // thousands wants the revocation subjects hoisted into a CTE.
-const revocationFirst = `
+var revocationFirst = `
 	(EXISTS (SELECT 1 FROM propagation_outbox r
 	          WHERE r.target   = p.target
 	            AND r.user_id  = p.user_id
-	            AND (r.op_type = 'revoke' OR r.withdraws_only)
+	            AND ` + withdrawsOn("r") + `
 	            AND r.status IN ('pending', 'in_flight'))) DESC,
 	p.intent_seq`
 
@@ -311,7 +311,14 @@ const notBeforeDue = `(p.not_before IS NULL OR p.not_before <= NOW())`
 // EntitlementSet.WithdrawsOnly; the row copies the flag from the snapshot). The claims read it, and every outbox row
 // carries it (outboxRowColumns), so a screen says "goes on its own" from the same
 // rule rather than its own copy.
-const sendsOnItsOwn = `(p.op_type = 'revoke' OR p.withdraws_only)`
+var sendsOnItsOwn = withdrawsOn("p")
+
+// withdrawsOn is that rule on the row aliased row: a revoke, or an add-on
+// apply that only withdraws. sendsOnItsOwn, revocationFirst and
+// CountWaitingRemovals read it, so none spells it twice.
+func withdrawsOn(row string) string {
+	return "(" + row + ".op_type = 'revoke' OR " + row + ".withdraws_only)"
+}
 
 // runnerSends is everything the background runner asks of a row before it
 // sends one with nobody pressing Send (ClaimPendingRevocations), beyond its
@@ -321,7 +328,7 @@ const sendsOnItsOwn = `(p.op_type = 'revoke' OR p.withdraws_only)`
 // target with nothing applied since. Every outbox row carries it
 // (outboxRowColumns), so Pending changes says "sends on its own" only of a row
 // the runner will take.
-const runnerSends = `(` + sendsOnItsOwn + `
+var runnerSends = `(` + sendsOnItsOwn + `
 			  -- A role that always waits waits for the operator on the way
 			  -- out too, however the loss came about (an expiry, a removal):
 			  -- losing it is theirs to send (N14 B). Read from role_waits
@@ -367,7 +374,7 @@ const runnerSends = `(` + sendsOnItsOwn + `
 // outboxRowColumns is the column list scanPropagations reads, in its order, over the
 // alias p. Every query that returns outbox rows selects exactly this, so a
 // column is added in one place.
-const outboxRowColumns = `p.id, p.target, p.op_type, p.user_id, COALESCE(p.project_id,''), COALESCE(p.role_keys,'{}'),
+var outboxRowColumns = `p.id, p.target, p.op_type, p.user_id, COALESCE(p.project_id,''), COALESCE(p.role_keys,'{}'),
 		       p.source, COALESCE(p.source_ref,''), p.payload_json->'rule_from',
 		       COALESCE(p.cascade_id::text,''), COALESCE(p.zitadel_grant_id,''),
 		       p.status, p.attempts, COALESCE(p.last_error,''), p.initiated_by,
@@ -403,7 +410,7 @@ func ClaimPendingPropagations(ctx context.Context, target string, limit int) ([]
 	// The active-target join is in the claim rather than in the caller for the
 	// usual reason: this is exported, and an invariant a caller enforces is one
 	// the next caller can skip.
-	const q = `
+	q := `
 		WITH claimed AS (
 			SELECT p.id FROM propagation_outbox p
 			JOIN targets t ON t.target = p.target AND t.state = 'active'
@@ -456,7 +463,7 @@ func ClaimPropagationByID(ctx context.Context, target, id string) (*models.Pendi
 	if err := terminateSuperseded(ctx, target, id); err != nil {
 		return nil, false, err
 	}
-	const q = `
+	q := `
 		UPDATE propagation_outbox p
 		SET status='in_flight', started_at=NOW()
 		FROM targets t
@@ -514,7 +521,7 @@ func ClaimPendingRevocations(ctx context.Context, target string, limit int) ([]m
 	if err := terminateSuperseded(ctx, target, ""); err != nil {
 		return nil, err
 	}
-	const q = `
+	q := `
 		WITH claimed AS (
 			SELECT p.id FROM propagation_outbox p
 			JOIN targets t ON t.target = p.target AND t.state = 'active'
@@ -563,7 +570,7 @@ func ClaimDueRetries(ctx context.Context, target string, limit int) ([]models.Pe
 	if err := terminateSuperseded(ctx, target, ""); err != nil {
 		return nil, err
 	}
-	const q = `
+	q := `
 		WITH claimed AS (
 			SELECT p.id FROM propagation_outbox p
 			JOIN targets t ON t.target = p.target AND t.state = 'active'
@@ -618,7 +625,7 @@ func CountPendingForTarget(ctx context.Context, target string) (int, error) {
 // for one waits on nothing and the held count misses it. Each counts too when
 // their latest removal ended there: someone who left still has access.
 func CountWaitingRemovals(ctx context.Context, target string, functions, narrowed []string) (int, error) {
-	const q = `SELECT COUNT(DISTINCT w.user_id) FROM (
+	q := `SELECT COUNT(DISTINCT w.user_id) FROM (
 		SELECT p.user_id FROM propagation_outbox p
 		 WHERE p.status IN ('pending','in_flight') AND p.target = $1 AND cardinality(p.held_by) > 0
 		   AND ($2::text[] IS NULL OR p.held_by && $2::text[]) AND ` + sendsOnItsOwn + `
@@ -628,7 +635,7 @@ func CountWaitingRemovals(ctx context.Context, target string, functions, narrowe
 		   AND p.status = 'failed' AND p.wait_reason = '` + WaitReasonTargetRefused + `'
 		   AND NOT EXISTS (SELECT 1 FROM propagation_outbox l
 		                    WHERE l.target = p.target AND l.user_id = p.user_id
-		                      AND (l.op_type = 'revoke' OR l.withdraws_only)
+		                      AND ` + withdrawsOn("l") + `
 		                      AND l.intent_seq > p.intent_seq)) w`
 	var n int
 	if err := querier(ctx).QueryRow(ctx, q, target, functions, narrowed).Scan(&n); err != nil {
@@ -643,7 +650,7 @@ func CountWaitingRemovals(ctx context.Context, target string, functions, narrowe
 // false when there is none. Read under the drain lock, so the claim that
 // follows finds it as read.
 func FirstWaitingRow(ctx context.Context, target string, except []string) (id, subject string, found bool, err error) {
-	const q = `SELECT p.id::text, p.user_id FROM propagation_outbox p
+	q := `SELECT p.id::text, p.user_id FROM propagation_outbox p
 		JOIN targets t ON t.target = p.target AND t.state = 'active'
 		WHERE p.status IN ('pending','in_flight') AND p.target = $1
 		  AND p.user_id <> ALL(COALESCE($2::text[], '{}'))
@@ -1090,7 +1097,7 @@ func ReleaseVersionHolds(ctx context.Context, target string) error {
 // attempts and not_before, so a row Zitadel didn't take can say when it is
 // tried next.
 func GetPendingPropagations(ctx context.Context) ([]models.PendingPropagation, error) {
-	const q = `
+	q := `
 		SELECT ` + outboxRowColumns + `
 		FROM propagation_outbox p
 		WHERE status IN ('pending','in_flight')

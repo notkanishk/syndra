@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -739,5 +740,22 @@ func TestAResultCarriesWhyItDidNotLand(t *testing.T) {
 	res, _ := Dispatch(context.Background(), passwordSet())
 	if res.Why.Reason != addons.ReasonAddonUnreachable || res.Why.Cause != addons.CauseTimeout {
 		t.Fatalf("why = %+v", res.Why)
+	}
+}
+
+// The audit details a caller names reach the record's audit line as given,
+// and a call that names none adds nothing (design-version-check §12.4 step 2).
+func TestTheAuditDetailsReachTheRecord(t *testing.T) {
+	h := newHarness(t)
+	req := passwordSet()
+	req.Audit = map[string]any{"function": "user.update", "trial_call_id": "row-1", "version": "26.04"}
+	if _, err := Dispatch(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Dispatch(context.Background(), passwordSet()); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.begun) != 2 || !reflect.DeepEqual(h.begun[0].Audit, req.Audit) || h.begun[1].Audit != nil {
+		t.Fatalf("begun %+v, want the details on the first and none on the second", h.begun)
 	}
 }

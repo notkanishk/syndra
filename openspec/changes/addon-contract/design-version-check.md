@@ -1001,8 +1001,11 @@ fallback for "no row waiting": step 1 always has a row.
    `Scope: "admin"`, `Confirm: true`), the backend's policy
    (`addons/policy.go:163`; `function` and `trial_call_id` required strings) and
    `registry/operations.json`. Signed like every operation, refused without
-   the confirmation, audited as `addon.function_retried` (system, function,
-   TrueNAS version, the row, who). It is local: `methodsFor` names no
+   the confirmation, audited on the generic dispatch line every operation
+   writes, `addon.<system>.function.retry.dispatched` (who, the row's
+   subject), with details `{function, trial_call_id, version}`: the
+   function, the row, and the before read's `version_check.version`. One
+   audit path; there is no separate `addon.function_retried`. It is local: `methodsFor` names no
    method for it, so nothing about the NAS withdraws it
    (`server.go:165-171`). It writes the record through `s.mutate`, as the
    release does (`operations.go:483`), so the add-on's own log has the
@@ -1220,7 +1223,8 @@ beside `…/bindings/{subject}/release`. Body, strictly decoded:
 
 One call, in this order. The first step that ends the call answers.
 
-1. **No confirmation.** `confirmed` missing or false: 422
+1. **No record named, no confirmation.** `subject` or `seen_at` empty:
+   400 at decode. `confirmed` missing or false: 422
    `CONFIRMATION_REQUIRED`. Nothing is read, locked, armed or sent.
 2. **The drain lock.** Taken as every holder takes it
    (`TryAcquireDrainLock`, `db/propagations.go:29`): once, no wait. Every
@@ -1235,17 +1239,35 @@ One call, in this order. The first step that ends the call answers.
    for `subject`, or that record's `seen_at` is not the body's: 409
    `RETRY_REFUSED`. Otherwise R, the record as this read shows it (`subject`
    S, `narrowed`, `seen_at`), is what the endings below compare against.
+   A target not registered is 404, as on every add-on route. Then the
+   pass's own halt check (`propagation.HaltReason`, the one `SendAddonRow`
+   also asks): halted (unreachable, `read_only`, `draining`, busy), ending
+   `unsent` with that reason, before anything is queued or armed.
 4. **§12.4's steps 1 to 3**, still under the lock: pick the row (none:
    ending `no_row`), `function.retry` (refused: 409 `RETRY_REFUSED`; not
    landed, whether unreached or sent and unanswered, as `handleReleaseBinding`
    splits them through `notLandedOf`: ending `unsent` with that call's
    `why`, and the row is not sent), then that one row.
-5. **The after read.** `/health` once more, and the ending.
+   The one-row pass reports sent or not explicitly: whenever no apply went
+   out (a halt, the row no longer claimable, a reply that sent nothing, the
+   row at its retry limit or its requeue unwritten, the plan re-read failing
+   or kept) it carries the reason the page words, and the ending is
+   `unsent`; a row no longer claimable says `drain_in_progress`. A row
+   settled before the send (its plan `blocked`, or citing nothing) is row
+   8. A fault of Syndra's own after the row was queued and before anything
+   was sent (the arm's record not written, the row's intent unread) is
+   500 `RETRY_FAILED`, Syndra's error body: nothing went out.
+5. **The after read.** `/health` once more, and the ending. Both reads
+   are kept as the target's last answer when they answer (`addons.Recheck`:
+   the monitor's own `observe` and the release a changed report makes), so
+   the card's next poll shows what Try again found, not the probe before
+   it. A read that misses is not kept and counts toward nothing: misses
+   are the probe's alone.
 
 **Every ending is 200**, the body below. **The only refusals are 422
 `CONFIRMATION_REQUIRED` and 409 `RETRY_REFUSED`**, as Syndra's error body,
 with no ending, besides the errors every route can return (strict decoding
-400, 403, 404). 409's message is the add-on's sentence when it gave one
+400, 403, 404, and 500 for a fault of Syndra's own, step 4). 409's message is the add-on's sentence when it gave one
 (its refusal of `function.retry`), else Syndra's (copy guide §19): "Nothing
 was sent. What Syndra stopped has changed since this page was read, so there
 was nothing to try. Press Read again."

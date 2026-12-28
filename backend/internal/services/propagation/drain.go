@@ -16,6 +16,10 @@ import (
 	"syndra/internal/models"
 )
 
+// ReasonDrainInProgress is the one spelling of a pass that did nothing because
+// another held the drain lock: every taker answers it, and the pages word it.
+const ReasonDrainInProgress = "drain_in_progress"
+
 // DrainResult summarizes one operator-triggered drain pass.
 type DrainResult struct {
 	Applied  int `json:"applied"`
@@ -216,7 +220,7 @@ func Drain(ctx context.Context) (DrainResult, error) {
 		return DrainResult{}, fmt.Errorf("acquire drain lock: %w", err)
 	}
 	if !acquired {
-		return DrainResult{Halted: true, Reason: "drain_in_progress"}, nil
+		return DrainResult{Halted: true, Reason: ReasonDrainInProgress}, nil
 	}
 	defer release()
 
@@ -362,7 +366,7 @@ func DrainOne(ctx context.Context, outboxID string) (DrainResult, error) {
 		return DrainResult{}, fmt.Errorf("acquire drain lock: %w", err)
 	}
 	if !acquired {
-		return DrainResult{Halted: true, Reason: "drain_in_progress"}, nil
+		return DrainResult{Halted: true, Reason: ReasonDrainInProgress}, nil
 	}
 	defer release()
 

@@ -231,8 +231,17 @@ func ConvergeProjectChange(ctx context.Context, actor, userID, projectID string)
 // access lock: a hold created or lifted takes effect on the next send rather
 // than at the next reconcile, up to six hours later.
 func ConvergeSubjectOn(ctx context.Context, actor, userID, target string) error {
-	return withLockedAccess(ctx, func(ctx context.Context) error {
-		_, err := convergeOn(ctx, actor, userID, target, rolesChanged)
+	_, err := convergeSubjectOn(ctx, actor, userID, target, rolesChanged)
+	return err
+}
+
+// convergeSubjectOn is ConvergeSubjectOn with the row's reason, answering the
+// queued row's id (empty: none queued). Try again's pick queues its trial
+// through it (pickTrial), so there is one way to make a row.
+func convergeSubjectOn(ctx context.Context, actor, userID, target, reason string) (id string, err error) {
+	err = withLockedAccess(ctx, func(ctx context.Context) (err error) {
+		id, err = convergeOn(ctx, actor, userID, target, reason)
 		return err
 	})
+	return id, err
 }

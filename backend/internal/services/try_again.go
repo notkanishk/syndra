@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"syndra/internal/addons"
@@ -14,8 +15,10 @@ import (
 // and the one-row pass (design-version-check §12.4, §12.5).
 var (
 	tryDrainLock      = db.TryAcquireDrainLock
-	readAddonHealth   = addons.Health
+	readAddonHealth   = addons.Recheck
+	addonHaltReason   = propagation.HaltReason
 	firstWaitingRow   = db.FirstWaitingRow
+	queueTrial        = convergeSubjectOn
 	dispatchOperation = addonop.Dispatch
 	sendAddonRow      = propagation.SendAddonRow
 )
@@ -64,11 +67,14 @@ func TryAgain(ctx context.Context, target, function, subject, seenAt, actor stri
 		return TryAgainAnswer{}, fmt.Errorf("acquire drain lock: %w", err)
 	}
 	if !acquired {
-		return TryAgainAnswer{Ending: EndingUnsent, Subject: subject, Why: &addons.Why{Reason: "drain_in_progress"}}, nil
+		return TryAgainAnswer{Ending: EndingUnsent, Subject: subject, Why: &addons.Why{Reason: propagation.ReasonDrainInProgress}}, nil
 	}
 	defer release()
 
 	before := readAddonHealth(ctx, target)
+	if errors.Is(before.Err, addons.ErrNotRegistered) {
+		return TryAgainAnswer{}, before.Err // 404, as every add-on route answers it
+	}
 	if before.Outcome != addons.OutcomeSucceeded {
 		return TryAgainAnswer{Ending: EndingUnsent, Subject: subject, Why: &before.Why}, nil
 	}
@@ -78,19 +84,27 @@ func TryAgain(ctx context.Context, target, function, subject, seenAt, actor stri
 		return TryAgainAnswer{}, &RetryRefused{}
 	}
 	answer := TryAgainAnswer{Narrowed: r.Narrowed, Subject: r.Subject}
+	// A pass that would halt sends nothing, so nothing is queued or armed.
+	if reason := addonHaltReason(target); reason != "" {
+		answer.Ending, answer.Why = EndingUnsent, &addons.Why{Reason: reason}
+		return answer, nil
+	}
 
 	id, trialSubject, err := pickTrial(ctx, target, actor, r, records)
 	if err != nil {
 		return TryAgainAnswer{}, err
 	}
 	if id == "" {
-		answer.Ending, answer.Why = EndingNoRow, ptr(addons.WhyNoManifest(target))
+		answer.Ending, answer.Why = EndingNoRow, new(addons.WhyNoManifest(target))
 		return answer, nil
 	}
 
 	armed, err := dispatchOperation(ctx, addonop.Request{
 		Target: target, Operation: "function.retry", ActorID: actor, SubjectID: trialSubject, Confirmed: true,
 		Params: map[string]any{"function": function, "trial_call_id": id},
+		// The generic dispatch line's details: which function, which row,
+		// which TrueNAS version (design-version-check §12.4 step 2).
+		Audit: map[string]any{"function": function, "trial_call_id": id, "version": before.VersionCheck.Version},
 	})
 	switch {
 	case err != nil && armed.OperationID == "":
@@ -108,12 +122,8 @@ func TryAgain(ctx context.Context, target, function, subject, seenAt, actor stri
 	if err != nil {
 		return TryAgainAnswer{}, err
 	}
-	switch {
-	case sent.Unsent != nil:
+	if sent.Unsent != nil {
 		answer.Ending, answer.Why = EndingUnsent, sent.Unsent
-		return answer, nil
-	case sent.Halted:
-		answer.Ending, answer.Why = EndingUnsent, &addons.Why{Reason: sent.Reason}
 		return answer, nil
 	}
 	return endingOf(answer, r, before, readAddonHealth(ctx, target), function, sent.Answer), nil
@@ -122,7 +132,7 @@ func TryAgain(ctx context.Context, target, function, subject, seenAt, actor stri
 // pickTrial is §12.4 step 1: a function's record tries the first waiting row
 // the pass would send for an account no record of the function names; a
 // narrowed record, or a function's record with no such row, the record's own
-// account, queued through convergeOn as a role change is. Empty: no row.
+// account, queued through convergeSubjectOn as a role change is. Empty: no row.
 func pickTrial(ctx context.Context, target, actor string, r addons.ObservedRecord, records []addons.ObservedRecord) (id, subject string, err error) {
 	if !r.Narrowed {
 		named := make([]string, 0, len(records))
@@ -134,10 +144,7 @@ func pickTrial(ctx context.Context, target, actor string, r addons.ObservedRecor
 			return id, subject, err
 		}
 	}
-	err = withLockedAccess(ctx, func(ctx context.Context) error {
-		id, err = convergeOn(ctx, actor, r.Subject, target, tryAgainReason)
-		return err
-	})
+	id, err = queueTrial(ctx, actor, r.Subject, target, tryAgainReason)
 	return id, r.Subject, err
 }
 
@@ -202,12 +209,6 @@ func keyOf(records []addons.ObservedRecord, r addons.ObservedRecord) (addons.Obs
 // narrowedTo says the function's record r was narrowed to its own account:
 // a narrowed record for r's subject, keeping r's seen_at.
 func narrowedTo(records []addons.ObservedRecord, r addons.ObservedRecord) bool {
-	for _, o := range records {
-		if o.Narrowed && o.Subject == r.Subject && o.SeenAt == r.SeenAt {
-			return true
-		}
-	}
-	return false
+	o, ok := recordOf(records, r.Subject)
+	return ok && o.Narrowed && o.SeenAt == r.SeenAt
 }
-
-func ptr[T any](v T) *T { return &v }

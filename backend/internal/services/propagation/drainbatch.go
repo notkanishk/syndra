@@ -23,7 +23,7 @@ func DrainBatch(ctx context.Context, ids []string) (DrainResult, error) {
 		return DrainResult{}, fmt.Errorf("acquire drain lock: %w", err)
 	}
 	if !acquired {
-		return DrainResult{Halted: true, Reason: "drain_in_progress"}, nil
+		return DrainResult{Halted: true, Reason: ReasonDrainInProgress}, nil
 	}
 	defer release()
 	if !zitadelReachable(ctx) {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"syndra/internal/addons"
 	"syndra/internal/services"
 )
 
@@ -92,5 +93,30 @@ func TestTryAgainRefusedIs409(t *testing.T) {
 		if rr.Code != http.StatusConflict || body["error"] != "RETRY_REFUSED" || !strings.Contains(rr.Body.String(), want) {
 			t.Fatalf("got %d %s, want 409 RETRY_REFUSED saying %q", rr.Code, rr.Body.String(), want)
 		}
+	}
+}
+
+// A body that names no record is 400 at decode: nothing is locked or read.
+func TestTryAgainNeedsTheRecordsKey(t *testing.T) {
+	asked := stubTryAgain(t, services.TryAgainAnswer{}, nil)
+	for _, body := range []string{
+		`{"seen_at":"x","confirmed":true}`,
+		`{"subject":"kane","confirmed":true}`,
+		`{"subject":"","seen_at":"","confirmed":true}`,
+	} {
+		if rr := pressTryAgain(t, body); rr.Code != http.StatusBadRequest {
+			t.Fatalf("%s: got %d, want 400", body, rr.Code)
+		}
+	}
+	if len(*asked) != 0 {
+		t.Fatalf("Try again ran: %v", *asked)
+	}
+}
+
+// A target not registered is 404, never a 200 with nothing to say.
+func TestTryAgainOnAnUnregisteredTargetIs404(t *testing.T) {
+	stubTryAgain(t, services.TryAgainAnswer{}, addons.ErrNotRegistered)
+	if rr := pressTryAgain(t, `{"subject":"kane","seen_at":"x","confirmed":true}`); rr.Code != http.StatusNotFound {
+		t.Fatalf("got %d %s, want 404", rr.Code, rr.Body.String())
 	}
 }

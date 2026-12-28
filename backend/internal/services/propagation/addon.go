@@ -59,7 +59,7 @@ func DrainAddon(ctx context.Context, target string) (DrainResult, error) {
 		return DrainResult{}, fmt.Errorf("acquire drain lock: %w", err)
 	}
 	if !acquired {
-		return DrainResult{Halted: true, Reason: "drain_in_progress"}, nil
+		return DrainResult{Halted: true, Reason: ReasonDrainInProgress}, nil
 	}
 	defer release()
 
@@ -105,23 +105,44 @@ func drainAddonPass(ctx context.Context, target string) (DrainResult, error) {
 	return res, nil
 }
 
+// HaltReason is why an add-on pass on target would halt before claiming
+// anything: empty when it would not. The one computation; SendAddonRow and
+// Try again before its pick (services.TryAgain) both ask it.
+func HaltReason(target string) string { return haltReason(addonState(target)) }
+
+// errNotSent is a one-row pass that sent nothing and could say why to no one:
+// Syndra's own write or read failed before the apply (design-version-check
+// §12.4 step 3). The row stays claimable, as the pass leaves it.
+var errNotSent = errors.New("nothing was sent: Syndra could not prepare the row")
+
 // SendAddonRow is Try again's one-row pass (design-version-check §12.4 step
 // 3): the row with that id on target, claimed and sent alone, never a batch.
-// Every halt the pass applies still applies (haltReason); a version hold is
+// Every halt the pass applies still applies (HaltReason); a version hold is
 // none, so the row goes out while the rest stay held. The caller holds the
-// drain lock (services.TryAgain), as for drainAddonPass. A row no longer
-// claimable sends nothing: the result is empty.
+// drain lock (services.TryAgain), as for drainAddonPass.
+//
+// Sent or not is explicit: Unsent is set, with the reason the page words,
+// whenever no apply went out (a halt, a row no longer claimable, a reply that
+// sent nothing, a re-read that stopped it); Answer is the apply's answer
+// otherwise. Neither, the row was settled before the send (refused by its
+// plan, or citing nothing): an ending, not a fault. A Syndra fault before the
+// send is errNotSent.
 func SendAddonRow(ctx context.Context, target, id string) (DrainResult, error) {
-	if reason := haltReason(addonState(target)); reason != "" {
-		return DrainResult{Halted: true, Reason: reason}, nil
+	if reason := HaltReason(target); reason != "" {
+		return DrainResult{Halted: true, Reason: reason, Unsent: &addons.Why{Reason: reason}}, nil
 	}
 	row, found, err := claimOne(ctx, target, id)
 	if err != nil {
 		return DrainResult{}, fmt.Errorf("claim propagation %s: %w", id, err)
 	}
+	if !found {
+		// Resolved or taken by something else since the pick: nothing went out.
+		return DrainResult{Unsent: &addons.Why{Reason: ReasonDrainInProgress}}, nil
+	}
 	var res DrainResult
-	if found {
-		res.dispatchEntitlement(ctx, *row)
+	res.dispatchEntitlement(ctx, *row)
+	if res.Answer == nil && res.Unsent == nil && res.Errored > 0 {
+		return res, fmt.Errorf("propagation %s: %w", id, errNotSent)
 	}
 	return res, nil
 }
@@ -311,6 +332,8 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 		res.deferUnsent(ctx, row, unreachedWhy(systemName(ctx, row.Target), row, resp), resp.Why, resp.HeldBy)
 
 	case resp.Outcome == addons.OutcomeUnreached:
+		// Nothing went out, whatever the write below records.
+		res.Unsent = &resp.Why
 		if row.Attempts >= maxRetries {
 			// Terminal, and the pass continues — the same rule the Zitadel
 			// drain follows, and for the same reason: a row left non-terminal
@@ -330,7 +353,6 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 			return false
 		}
 		res.Requeued++
-		res.Unsent = &resp.Why
 
 	default:
 		// Indeterminate: sent, answer lost, may have applied. Neither success
@@ -356,11 +378,11 @@ func (res *DrainResult) dispatchEntitlement(ctx context.Context, row models.Pend
 //
 // w is the reply's why: its Retry-After, and what the pass reports (Unsent).
 func (res *DrainResult) deferUnsent(ctx context.Context, row models.PendingPropagation, why string, w addons.Why, heldBy []string) {
+	res.Unsent = &w // nothing went out, whether or not the write below lands
 	if err := deferRow(ctx, row.ID, why, unsentDelay(w.RetryAfter), heldBy); err != nil {
 		res.settleFailure(row.ID, "defer", err)
 		return
 	}
-	res.Unsent = &w
 	res.Requeued++
 	res.Deferred++
 	if len(heldBy) > 0 {
@@ -706,6 +728,8 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 	system := systemName(ctx, row.Target)
 	var why string
 	var held []string
+	w := read.Why() // the reason the page words when nothing goes out
+	w.RetryAfter = read.RetryAfter
 	switch {
 	case read.Reason == addons.ReasonUnchecked:
 		why = versionHeldWhy(system, row)
@@ -715,8 +739,8 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 	case answer.Code == addons.CodeTargetVersionUnsupported:
 		why, held = versionHeldWhy(system, row), answer.HeldBy
 	case unread != nil:
-		w := read.Why()
 		if answer.Outcome == addons.OutcomeIndeterminate || !(w.Unreachable() || w.Reason == addons.ReasonBusy) {
+			res.Unsent = &w
 			res.persistErr(intent.OutboxID, "re-read state", unread)
 			return "", true
 		}
@@ -724,13 +748,16 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 		// its why.
 		why = unreachedWhy(system, row, addons.ApplyResponse{Why: w})
 	case !answer.Current:
-		why = system + " could not be reached"
+		// A kept copy: the add-on could not read its app live.
+		why, w = system+" could not be reached", addons.Why{Reason: addons.ReasonAppUnreachable, Detail: w.Detail, RetryAfter: w.RetryAfter}
 	case len(answer.Outcomes) != 1:
+		res.Unsent = &addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseFault}
 		res.persistErr(intent.OutboxID, "re-read state",
 			fmt.Errorf("the re-read answered %d outcomes for one subject", len(answer.Outcomes)))
 		return "", true
 	case answer.Truncated:
 		why = system + " could not be read in full, so nothing was sent."
+		w = addons.Why{Reason: addons.ReasonReadRefused, Detail: system + " could not be read in full"}
 	case answer.Outcomes[0].Effect == db.PlanEffectBlocked:
 		// The plan itself says this subject cannot be applied — a name held by
 		// an account nobody has bound, most often. Dispatching it anyway is the
@@ -750,8 +777,6 @@ func (res *DrainResult) fingerprintFor(ctx context.Context, row models.PendingPr
 		return "", true
 	}
 	if why != "" {
-		w := read.Why()
-		w.RetryAfter = read.RetryAfter
 		res.deferUnsent(ctx, row, why, w, held)
 		return "", true
 	}

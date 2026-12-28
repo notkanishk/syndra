@@ -2,9 +2,12 @@ package propagation
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"syndra/internal/addons"
+	"syndra/internal/db"
 	"syndra/internal/models"
 )
 
@@ -63,5 +66,79 @@ func TestSendAddonRowSaysWhyNothingWasSent(t *testing.T) {
 	res, err := SendAddonRow(context.Background(), "truenas", "trial")
 	if err != nil || res.Unsent == nil || *res.Unsent != busy {
 		t.Fatalf("got %+v %v, want the busy why", res, err)
+	}
+}
+
+// trialRow makes claimOne answer the trial with attempts spent, or not at all.
+func trialRow(t *testing.T, found bool, attempts int) {
+	t.Helper()
+	t.Cleanup(swap(&claimOne, func(_ context.Context, _, id string) (*models.PendingPropagation, bool, error) {
+		if !found {
+			return nil, false, nil
+		}
+		row := addonRow(id)
+		row.Attempts = attempts
+		return &row, true, nil
+	}))
+}
+
+// Every way the one-row pass sends nothing says so with a reason the page
+// words: never an empty why, never read as a trial that went out (§12.5 row 2).
+func TestSendAddonRowNamesWhyNothingWentOut(t *testing.T) {
+	// Unreached for a reason that spends an attempt (not an outage, not busy).
+	shape := addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "the reply had another shape"}
+	plan := func(r addons.PlanResult) func(*testing.T, *addonHarness) {
+		return func(t *testing.T, h *addonHarness) {
+			h.intent.Surface = db.SystemConvergenceSurface
+			t.Cleanup(swap(&subjectEmail, func(context.Context, string) string { return "" }))
+			t.Cleanup(swap(&planOne, func(context.Context, string, []addons.PlanSubject) addons.PlanResult { return r }))
+		}
+	}
+	for _, c := range []struct {
+		name     string
+		found    bool
+		attempts int
+		set      func(*testing.T, *addonHarness)
+		want     string
+	}{
+		{"halted", true, 0, func(_ *testing.T, h *addonHarness) { h.reachable = false }, addons.ReasonAddonUnreachable},
+		{"not claimable", false, 0, nil, ReasonDrainInProgress},
+		{"at the retry limit", true, maxRetries, func(_ *testing.T, h *addonHarness) {
+			h.resp = addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Why: shape}
+		}, addons.ReasonAddonOutdated},
+		{"requeue not written", true, 0, func(t *testing.T, h *addonHarness) {
+			h.resp = addons.ApplyResponse{Outcome: addons.OutcomeUnreached, Why: shape}
+			t.Cleanup(swap(&requeue, func(context.Context, string, string) (int, error) { return 0, errors.New("connection reset") }))
+		}, addons.ReasonAddonOutdated},
+		{"plan re-read failed", true, 0, plan(addons.PlanResult{Outcome: addons.OutcomeRejected, Why: addons.Why{Reason: addons.ReasonReadRefused}}),
+			addons.ReasonReadRefused},
+		{"plan not current", true, 0, plan(addons.PlanResult{Outcome: addons.OutcomeSucceeded, TakenAt: time.Now().UTC(),
+			Outcomes: []addons.SubjectOutcome{{Subject: "sub-1", Effect: "apply", Fingerprint: "fp"}}}), addons.ReasonAppUnreachable},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := stubAddonDrain(t)
+			trialRow(t, c.found, c.attempts)
+			if c.set != nil {
+				c.set(t, h)
+			}
+			res, err := SendAddonRow(context.Background(), "truenas", "trial")
+			if err != nil || res.Unsent == nil || res.Unsent.Reason != c.want {
+				t.Fatalf("got %+v (unsent %+v) %v, want unsent %s", res, res.Unsent, err, c.want)
+			}
+		})
+	}
+}
+
+// Syndra's own fault before the send has no reason for the page: an error, so
+// the route answers 500, never an ending that claims a trial went out.
+func TestSendAddonRowFaultBeforeTheSendIsAnError(t *testing.T) {
+	h := stubAddonDrain(t)
+	trialRow(t, true, 0)
+	h.intentErr = errors.New("connection reset")
+	if _, err := SendAddonRow(context.Background(), "truenas", "trial"); !errors.Is(err, errNotSent) {
+		t.Fatalf("got %v, want errNotSent", err)
+	}
+	if len(h.dispatched) != 0 {
+		t.Fatal("nothing is sent")
 	}
 }

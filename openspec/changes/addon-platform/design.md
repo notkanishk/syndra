@@ -279,6 +279,8 @@ Application is serialized per `(subject, target)`, and an apply carrying a versi
 
 **A version-rejected row terminates as `superseded`, not `failed`.** Revocation-first ordering makes this ordinary rather than exceptional: a grant at v5 queued behind a revoke at v6 is dispatched second and correctly refused. That is the system working, and labelling it `failed` shows the operator a phantom failure for a row deliberately discarded — on the row class where real failures matter most. Otherwise a queued grant can land after a newer revoke and silently restore access. This hazard is not hypothetical here: the sync service carried `internal/worker/ordering.go` for exactly it, and deleting that service should not delete the lesson.
 
+On an add-on target a revocation is an `apply` that only withdraws (`withdraws_only`), so revocation-first ordering (`revocationFirst`, one predicate with the runner's `sendsOnItsOwn`, `db.withdrawsOn`) counts it as a revocation too: in the operator's Send an add-on removal goes ahead of other subjects' grants, as a Zitadel revoke always did (addon-contract 9j.4).
+
 ### 16. Add-on transport is mutually authenticated; the operation id is the replay token
 
 > **Current statement:** `addons/contract/transport_derivation.json` and the `call_id` rules of `changes/addon-contract` design §5 (the query is signed since contract 2; the dedup token is the body's `call_id`), for authors [`addons/AUTHORING.md`](../../../addons/AUTHORING.md) chapter 4.

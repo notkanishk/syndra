@@ -33,6 +33,11 @@ func handleTryAgain(w http.ResponseWriter, r *http.Request) {
 		jsonValidationErrorResponse(w, "Invalid JSON payload", map[string]string{"body": err.Error()})
 		return
 	}
+	// The pressed record's key, refused here: before the lock and any read.
+	if req.Subject == "" || req.SeenAt == "" {
+		jsonValidationErrorResponse(w, "Invalid JSON payload", map[string]string{"body": "subject and seen_at are required"})
+		return
+	}
 	if !req.Confirmed {
 		jsonErrorResponse(w, http.StatusUnprocessableEntity, "CONFIRMATION_REQUIRED", tryAgainConfirmation)
 		return

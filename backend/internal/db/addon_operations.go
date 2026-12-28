@@ -65,6 +65,9 @@ type AddonOperationParams struct {
 	// RetryOf names the first send when this is the page's one automatic
 	// resend of the same value. The insert checks it describes the same call.
 	RetryOf string
+	// Audit is the first send's audit details (addonop.Request.Audit). A
+	// resend carries the resend mark instead.
+	Audit map[string]any
 	// Physical refuses the record while an earlier one of this operation on
 	// this subject is open (CALL_UNSETTLED, design §4 physical rule 2): the
 	// check and the insert are one statement under one advisory lock, so two
@@ -143,6 +146,12 @@ func insertAddonOperation(ctx context.Context, tx pgx.Tx, p AddonOperationParams
 	var id string
 	var details []byte
 	if p.RetryOf == "" {
+		if p.Audit != nil {
+			var err error
+			if details, err = json.Marshal(p.Audit); err != nil {
+				return "", fmt.Errorf("addon operation audit details: %w", err)
+			}
+		}
 		if p.Physical {
 			// Serialises every confirm of this call on this subject, so the
 			// statement below reads the one before it committed (READ

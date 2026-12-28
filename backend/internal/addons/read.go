@@ -822,7 +822,26 @@ func probe(ctx context.Context, target string) {
 	if _, err := Get(target); err != nil {
 		return
 	}
-	changed := monitor.observe(target, readHealth(ctx, target), timeNow().UTC())
+	releaseIfChanged(ctx, target, monitor.observe(target, readHealth(ctx, target), timeNow().UTC()))
+}
+
+// Recheck is Health for a read every page must see at once: Try again's
+// (design-version-check §12.5), after which the card's poll (LastHealth)
+// would otherwise draw the record it cleared until the next probe. An
+// answered read is kept and folded exactly as the probe's (monitor.observe,
+// then releaseIfChanged). A miss is not: it is the probe's alone to count
+// toward failureThreshold, as Health says.
+func Recheck(ctx context.Context, target string) TargetHealth {
+	h := readHealth(ctx, target)
+	if h.Outcome == OutcomeSucceeded && h.Reachable {
+		releaseIfChanged(ctx, target, monitor.observe(target, h, timeNow().UTC()))
+	}
+	return h
+}
+
+// releaseIfChanged is what follows an observed read: a changed version report
+// releases the changes it no longer holds (design-version-check §14).
+func releaseIfChanged(ctx context.Context, target string, changed bool) {
 	if !changed {
 		return
 	}

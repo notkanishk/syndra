@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 // tryHarness answers Try again's reads and records what it did.
 type tryHarness struct {
 	locked   bool                  // another send holds the drain lock
+	halt     string                // the reason the pass would halt
 	reads    []addons.TargetHealth // the before read, then the after read
 	read     int
 	waiting  map[string]string // the first waiting row: id -> subject
@@ -34,10 +36,10 @@ func stubTryAgain(t *testing.T) *tryHarness {
 	h := &tryHarness{retry: addonop.Result{OperationID: "op-1", Outcome: addons.OutcomeSucceeded}}
 	restore := []func(){}
 	swapIn := func(f func()) { restore = append(restore, f) }
-	origLock, origHealth, origFirst, origDispatch, origSend := tryDrainLock, readAddonHealth, firstWaitingRow, dispatchOperation, sendAddonRow
+	origLock, origHealth, origFirst, origDispatch, origSend, origHalt := tryDrainLock, readAddonHealth, firstWaitingRow, dispatchOperation, sendAddonRow, addonHaltReason
 	origTx, origResolve, origRecord := svcInTxLockingAccess, svcResolveEntitlements, dbRecordSystemConvergence
 	swapIn(func() {
-		tryDrainLock, readAddonHealth, firstWaitingRow, dispatchOperation, sendAddonRow = origLock, origHealth, origFirst, origDispatch, origSend
+		tryDrainLock, readAddonHealth, firstWaitingRow, dispatchOperation, sendAddonRow, addonHaltReason = origLock, origHealth, origFirst, origDispatch, origSend, origHalt
 		svcInTxLockingAccess, svcResolveEntitlements, dbRecordSystemConvergence = origTx, origResolve, origRecord
 	})
 	t.Cleanup(func() {
@@ -58,6 +60,7 @@ func stubTryAgain(t *testing.T) *tryHarness {
 		h.read++
 		return h.reads[h.read-1]
 	}
+	addonHaltReason = func(string) string { return h.halt }
 	firstWaitingRow = func(_ context.Context, target string, except []string) (string, string, bool, error) {
 		h.asked, h.except = true, except
 		for id, subject := range h.waiting {
@@ -288,7 +291,7 @@ func TestTryAgainEndings(t *testing.T) {
 	}{
 		{"nothing sent", own("kane", seen), addons.TargetHealth{}, propagation.DrainResult{Unsent: &busy},
 			TryAgainAnswer{Ending: EndingUnsent, Subject: "kane", Why: &busy}},
-		{"halted", own("kane", seen), addons.TargetHealth{}, propagation.DrainResult{Halted: true, Reason: "read_only"},
+		{"halted", own("kane", seen), addons.TargetHealth{}, propagation.DrainResult{Halted: true, Reason: "read_only", Unsent: &addons.Why{Reason: "read_only"}},
 			TryAgainAnswer{Ending: EndingUnsent, Subject: "kane", Why: &addons.Why{Reason: "read_only"}}},
 		{"took for another", own("kane", seen), held("26.04", narrowed("kane", seen)), applied,
 			TryAgainAnswer{Ending: EndingOther, Subject: "kane"}},
@@ -321,5 +324,44 @@ func TestTryAgainEndings(t *testing.T) {
 			got.VersionChanged != c.want.VersionChanged || (got.Why == nil) != (c.want.Why == nil) || (got.Why != nil && *got.Why != *c.want.Why) {
 			t.Fatalf("%s: got %+v, want %+v", c.name, got, c.want)
 		}
+	}
+}
+
+// A pass that would halt is unsent before the pick: nothing is queued, armed
+// or sent (§12.4 step 3; HaltReason, the pass's own).
+func TestTryAgainOnAHaltedTargetDoesNothing(t *testing.T) {
+	h := stubTryAgain(t)
+	h.halt = "read_only"
+	h.reads = []addons.TargetHealth{held("26.04", narrowed("kane", seen))}
+	got, err := tryAgain(t)
+	if err != nil || got.Ending != EndingUnsent || got.Why == nil || got.Why.Reason != "read_only" || !got.Narrowed {
+		t.Fatalf("got %+v %v, want unsent, read_only", got, err)
+	}
+	if h.asked || len(h.queued) != 0 || len(h.retried) != 0 || len(h.sent) != 0 {
+		t.Fatalf("asked %t, queued %d, armed %d, sent %v; want nothing", h.asked, len(h.queued), len(h.retried), h.sent)
+	}
+}
+
+// A target not registered is the route's 404, not an ending.
+func TestTryAgainOnAnUnregisteredTargetIsAnError(t *testing.T) {
+	h := stubTryAgain(t)
+	h.reads = []addons.TargetHealth{{Outcome: addons.OutcomeUnreached, Err: addons.ErrNotRegistered}}
+	if _, err := tryAgain(t); !errors.Is(err, addons.ErrNotRegistered) {
+		t.Fatalf("got %v, want ErrNotRegistered", err)
+	}
+}
+
+// The arm's audit line says which function, which row and which TrueNAS
+// version (§12.4 step 2): the generic dispatched line, with these details.
+func TestTryAgainAuditsTheFunctionTheRowAndTheVersion(t *testing.T) {
+	h := stubTryAgain(t)
+	h.reads = []addons.TargetHealth{held("26.04", own("kane", seen)), held("26.04")}
+	h.waiting = map[string]string{"row-1": "mankind"}
+	h.send = applied
+	if _, err := tryAgain(t); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.retried) != 1 || !reflect.DeepEqual(h.retried[0].Audit, map[string]any{"function": "user.update", "trial_call_id": "row-1", "version": "26.04"}) {
+		t.Fatalf("audited %+v", h.retried)
 	}
 }
