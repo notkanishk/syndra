@@ -5,7 +5,7 @@
 # and physical access together. Everything below follows from treating this as
 # the least trusted component in the deployment.
 
-FROM golang:1.25-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src
 
 # Dependencies first, so a source edit does not re-download the module graph.
