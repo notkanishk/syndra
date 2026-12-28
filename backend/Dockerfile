@@ -23,7 +23,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o syndra ./cmd/api
 RUN CGO_ENABLED=0 GOOS=linux go build -o syndra-world-export ./cmd/syndra-world-export
 
 # Final Stage (Minimal)
-FROM alpine:latest
+FROM alpine:3.22
 
 WORKDIR /app
 COPY --from=builder /app/syndra .
