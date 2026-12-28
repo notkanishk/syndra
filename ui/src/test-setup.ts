@@ -1,8 +1,9 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { createElement, type ComponentType } from "react";
-import { afterEach, beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 
+import { starvedShares } from "@/test-utils/layout";
 import { installMatchMedia, resetMediaQueries } from "@/test-utils/media";
 
 // Every test runs on the same day: 9 Nov 2026, noon in the makerspace's zone,
@@ -115,7 +116,11 @@ beforeEach(() => {
 // @testing-library/react auto-cleans only with vitest globals:true. We import
 // explicitly, so wire cleanup() into afterEach so jsdom DOM doesn't leak
 // across tests (would otherwise produce "multiple role=dialog" errors).
+// Home is held to `starvedShares`; other pages still have such shares.
+const isHome = () => expect.getState().testPath?.includes("/components/home/") ?? false;
 afterEach(() => {
+  const findings = typeof document !== "undefined" && isHome() ? starvedShares(document.body) : [];
   cleanup();
   if (typeof window !== "undefined") (window as { __motionInTests?: boolean }).__motionInTests = false;
+  if (findings.length > 0) throw new Error(findings.join("\n"));
 });
