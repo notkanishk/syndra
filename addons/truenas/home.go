@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"path"
 	"sort"
@@ -288,13 +289,16 @@ type homeMap struct {
 type homeRead func() (homeMap, error)
 
 func (s *server) readHomeMap(ctx context.Context) homeRead {
-	return sync.OnceValues(func() (m homeMap, err error) {
-		if m.shares, err = s.enabledShares(ctx); err != nil {
-			return homeMap{}, err
-		}
-		m.mounts, err = s.datasetMounts(ctx)
-		return m, err
-	})
+	return sync.OnceValues(func() (homeMap, error) { return s.homeMap(ctx) })
+}
+
+// homeMap reads where homes are now.
+func (s *server) homeMap(ctx context.Context) (m homeMap, err error) {
+	if m.shares, err = s.enabledShares(ctx); err != nil {
+		return homeMap{}, err
+	}
+	m.mounts, err = s.datasetMounts(ctx)
+	return m, err
 }
 
 // quotaTables reads each dataset's user quota table (userQuotas) once, on
@@ -311,17 +315,21 @@ func (s *server) quotaTables(ctx context.Context) func(string) map[int64]PlaceUs
 	}
 }
 
-// humanBytes says a limit the way a person reads one: in GiB, or in MiB below
-// one GiB, so a small limit set by hand is never "0.0 GiB".
+// humanBytes says a limit the way a person reads one: in the largest unit, up
+// to GiB, in which its rounded figure is under 1024, so a small limit set by
+// hand is never "0.0 GiB" and one a byte short is never "1024.0 MiB".
 func humanBytes(n int64) string {
-	unit, size := "GiB", int64(1<<30)
-	if n < size {
-		unit, size = "MiB", 1<<20
+	v, unit := float64(n), "B"
+	for _, next := range []string{"KiB", "MiB", "GiB"} {
+		if math.Round(v*10) < 10240 {
+			break
+		}
+		v, unit = v/1024, next
 	}
-	if n%size == 0 {
-		return fmt.Sprintf("%d %s", n/size, unit)
+	if v == math.Trunc(v) {
+		return fmt.Sprintf("%.0f %s", v, unit)
 	}
-	return fmt.Sprintf("%.1f %s", float64(n)/float64(size), unit)
+	return fmt.Sprintf("%.1f %s", v, unit)
 }
 
 // homePlaces are where a role may put home folders: the folders at the top of
@@ -430,7 +438,7 @@ func (s *server) readHomes(ctx context.Context) (HomesResponse, error) {
 	if err != nil {
 		return HomesResponse{}, err
 	}
-	m, err := s.readHomeMap(ctx)()
+	m, err := s.homeMap(ctx)
 	if err != nil {
 		return HomesResponse{}, err
 	}

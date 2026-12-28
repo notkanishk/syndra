@@ -157,7 +157,7 @@ type memberCount struct {
 // countFor makes uid's count. fresh asks for a read of each table now,
 // within its cooldown (fresh.go).
 func (s *server) countFor(ctx context.Context, uid int64, fresh bool) (memberCount, error) {
-	m, err := s.readHomeMap(ctx)()
+	m, err := s.homeMap(ctx)
 	if err != nil {
 		return memberCount{}, err
 	}
