@@ -2086,9 +2086,9 @@ down". `target_unreachable` (one word for seven causes) is retired, and
 
 | What the pipe saw | Class | `cause` | Operator's sentence (drafts; final words through the copy guide) |
 |---|---|---|---|
-| dial failure: refused, no route, name not found, dial or handshake timeout | add-on | `no_answer` | "Syndra can't reach {system}'s add-on. Check that its container is running. Syndra keeps trying." |
+| dial failure: refused, no route, name not found, dial or handshake timeout | add-on | `no_answer` | "Syndra can't reach {system}'s add-on. Check that its container is running. Syndra keeps trying to reach it." |
 | pinned key mismatch, TLS certificate error | add-on | `wrong_host` | "Something answered at {system}'s add-on address, but it isn't the add-on registered here. Check the address and the shared secret, then restart the add-on." |
-| timeout, reset or cut-off reply after the request went out | add-on | `timeout` | "{system}'s add-on started answering and stopped. Syndra keeps trying. If it lasts, read the add-on's log." |
+| timeout, reset or cut-off reply after the request went out | add-on | `timeout` | "{system}'s add-on started answering and stopped. Syndra keeps trying to reach it. If it lasts, read the add-on's log." |
 | a 5xx with no registered code, an undecodable body | add-on | `fault` | "{system}'s add-on answered with an error it didn't explain. Read the add-on's log." |
 | breaker open | add-on | the cause that opened it | that cause's sentence, then "Syndra tries again in {n} s." |
 | Syndra cannot load the add-on's shared secret; nothing was sent | add-on | `no_key` | "Syndra can't load {system}'s shared secret. Check Syndra's secret file." Spends no attempt. |

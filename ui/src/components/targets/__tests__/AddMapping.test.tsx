@@ -253,12 +253,12 @@ describe("the group list", () => {
     state.values = null;
     state.valuesError = new ApiError(503, {
       error: "TARGET_NOT_READ",
-      message: "Syndra can't reach TrueNAS's add-on. Check that its container is running. Syndra keeps trying.",
+      message: "Syndra can't reach TrueNAS's add-on. Check that its container is running. Syndra keeps trying to reach it.",
       details: { reason: "addon_unreachable", cause: "no_answer" },
       retry_after: 30,
     });
     render(<AddMappingDialog target="truenas" onClose={vi.fn()} />);
-    expect(screen.getByText("Syndra can't reach TrueNAS's add-on. Check that its container is running. Syndra keeps trying.")).toBeTruthy();
+    expect(screen.getByText("Syndra can't reach TrueNAS's add-on. Check that its container is running. Syndra keeps trying to reach it.")).toBeTruthy();
     expect(screen.queryByText(/It lists/)).toBeNull();
     expect(screen.queryByText(/Read from TrueNAS/)).toBeNull();
     expect(preview().hasAttribute("disabled")).toBe(true);

@@ -100,7 +100,13 @@ export type AutoRetry = boolean | null;
  * waits for Send (N3): true either way, because Pending changes lists
  * everything that has not reached Zitadel.
  */
-export const DRAIN_UNKNOWN_NEXT = "Open Pending changes to see what has not reached Zitadel yet.";
+export const drainUnknownNext = (system = "Zitadel") => `Open Pending changes to see what has not reached ${system} yet.`;
+export const DRAIN_UNKNOWN_NEXT = drainUnknownNext();
+/** The system a {@link drainUnknownNext} step names; undefined for any other step. */
+const drainUnknownSystem = (next?: string) => {
+  const [head, tail] = drainUnknownNext("\0").split("\0");
+  return next?.startsWith(head) && next.endsWith(tail) ? next.slice(head.length, -tail.length) : undefined;
+};
 
 /**
  * The step an outcome leaves, or that there is none. Never empty: the guard
@@ -415,10 +421,11 @@ export const REVOKE_SENDS_ITSELF_WORD = "On its way";
 
 /**
  * The word for a change that carries no Send link: "On its way" only when it
- * really goes on its own; "Not in Zitadel yet" while that isn't known (N3).
+ * really goes on its own; "Not in {system} yet" while that isn't known (N3).
  */
 export function sendsItselfWord(outcome: ActionOutcome): string {
-  return outcome.next === DRAIN_UNKNOWN_NEXT ? "Not in Zitadel yet" : REVOKE_SENDS_ITSELF_WORD;
+  const system = drainUnknownSystem(outcome.next);
+  return system ? `Not in ${system} yet` : REVOKE_SENDS_ITSELF_WORD;
 }
 
 /**

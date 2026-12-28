@@ -173,7 +173,7 @@ describe("revoking access on a target", () => {
     ["unchanged", false, "Waiting for you to send"],
     ["changed", false, "Update the add-on, then press Send on Pending changes."],
     ["changed", null, "Update the add-on."],
-    ["unchanged", null, "Open Pending changes to see what has not reached Zitadel yet."],
+    ["unchanged", null, "Open Pending changes to see what has not reached TrueNAS yet."],
   ])("ends on the step left, the version check %s and the drain %s", (versionCheck, auto, step) => {
     state.versionCheck = versionCheck;
     state.result = recorded({});
@@ -192,7 +192,7 @@ describe("revoking access on a target", () => {
     ["unconfirmed", { status: "unconfirmed" as const, detail: "This may have been applied." }, /may have been replaced\. Syndra is checking; don't send it again\./],
     [
       "nothing sent",
-      { error: "NOTHING_SENT", message: "Nothing went out. Syndra can't reach TrueNAS's add-on. Check that its container is running. Syndra keeps trying. Try again when TrueNAS answers." },
+      { error: "NOTHING_SENT", message: "Nothing went out. Syndra can't reach TrueNAS's add-on. Check that its container is running. Syndra keeps trying to reach it. Try again when TrueNAS answers." },
       /Try again when TrueNAS answers/,
     ],
   ])("names a credential half that %s, with its own step", (_name, rotation, step) => {

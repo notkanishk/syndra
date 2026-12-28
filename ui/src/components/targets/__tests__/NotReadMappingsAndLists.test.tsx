@@ -16,7 +16,7 @@ import { notReadOf } from "@/lib/queries/read";
  * TARGET_NOT_READ, as the hooks hand it over) draws §13.1's sentence and its next
  * step, and never a 0, an empty state or a date.
  */
-const SENTENCE = "Syndra can't reach TrueNAS's add-on. Check that its container is running. Syndra keeps trying.";
+const SENTENCE = "Syndra can't reach TrueNAS's add-on. Check that its container is running. Syndra keeps trying to reach it.";
 const none = notReadOf(
   new ApiError(503, { error: "TARGET_NOT_READ", message: SENTENCE, details: { reason: "addon_unreachable", cause: "no_answer" }, retry_after: 30 }),
 )!;

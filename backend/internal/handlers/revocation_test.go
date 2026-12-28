@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -477,7 +478,7 @@ func TestARevocationDuringAChangedReportMayWaitForTheAddOn(t *testing.T) {
 
 	propagation.SetDrainEvery(0)
 	t.Cleanup(func() { propagation.SetDrainEvery(time.Minute) })
-	for _, state := range []string{addons.CheckChanged, "unchanged"} {
+	for _, state := range []string{addons.CheckChanged, "unchanged", "unread", ""} {
 		addonsHealthOf = func(string) addons.HealthState {
 			return addons.HealthState{VersionCheck: addons.VersionCheck{State: state}}
 		}
@@ -489,5 +490,21 @@ func TestARevocationDuringAChangedReportMayWaitForTheAddOn(t *testing.T) {
 		if strings.Contains(body, "by itself") || !strings.Contains(body, until+" It waits in Pending changes until you press Send.") {
 			t.Errorf("drain off, report %q: want the Send step: %s", state, body)
 		}
+	}
+
+	held := addonsHeld
+	t.Cleanup(func() { addonsHeld = held })
+	addonsHeld = func(string) (addons.Why, bool) {
+		return addons.Why{Reason: addons.ReasonAddonUnreachable, Cause: addons.CauseNoAnswer}, true
+	}
+	body = revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
+	if strings.Contains(body, "by itself") || !strings.Contains(body, "Syndra keeps trying to reach it. Until it is applied, the account there still works. It waits in Pending changes until you press Send.") {
+		t.Errorf("drain off, add-on held down: %s", body)
+	}
+
+	propagation.SetDrainEvery(time.Minute)
+	body = revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
+	if !regexp.MustCompile(`Syndra keeps trying to reach it\. Until it is applied, the account there still works\. Syndra applies it by itself when \S+ answers\.`).MatchString(body) {
+		t.Errorf("drain on, add-on held down: %s", body)
 	}
 }

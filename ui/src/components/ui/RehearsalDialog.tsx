@@ -6,7 +6,7 @@ import { ApiError } from "@/lib/api-client";
 import { ActionForecast, ActionOutcome } from "@/components/ui/ActionOutcome";
 import {
   type AutoRetry,
-  DRAIN_UNKNOWN_NEXT,
+  drainUnknownNext,
   FORECAST,
   forecastFor,
   outcomeFromError,
@@ -252,11 +252,11 @@ export function queuedNote(plan: BulkPlan, system: string = "Zitadel", auto: Aut
  * The step a queued result leaves: Send when anything waits for it (drawn as
  * the "Waiting for you to send" link); otherwise nothing, and when.
  */
-export function queuedStep(plan: BulkPlan, auto: AutoRetry = true): Pick<Outcome, "sendsItself" | "next"> {
+export function queuedStep(plan: BulkPlan, auto: AutoRetry = true, system?: string): Pick<Outcome, "sendsItself" | "next"> {
   if (plan.summary.queued === 0) return {};
   const { waiting, going, unsure, retry } = splitQueued(plan, auto);
   if (waiting > 0) return {};
-  if (unsure > 0) return { sendsItself: true, next: DRAIN_UNKNOWN_NEXT };
+  if (unsure > 0) return { sendsItself: true, next: drainUnknownNext(system) };
   return { sendsItself: true, next: retry ? retryNextStep(retry, { it: going === 1 ? "it" : "them" }) : SENDS_ITSELF_NEXT };
 }
 
@@ -598,7 +598,7 @@ export function RehearsalDialog({
         kind,
         message: word ? resultSentence(result, noun, system, auto) : resultMessage(result, noun, system, auto),
         detail: queuedNote(result, system, auto),
-        ...(kind === "queued" ? queuedStep(result, auto) : {}),
+        ...(kind === "queued" ? queuedStep(result, auto, system) : {}),
         // N1: a refusal was recorded in Syndra, so "Nothing was changed." is
         // false, and its step is the one on each refused row.
         ...(kind === "failed" && refused ? { recorded: true, next: REFUSED_ROWS_NEXT } : {}),
