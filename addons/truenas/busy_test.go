@@ -97,7 +97,8 @@ func TestABusyNASAnswersTargetBusy(t *testing.T) {
 		"a read on a busy NAS": {
 			rig: func(_ *testing.T, s *server, _ chan struct{}) string {
 				s.nas.callWithin = time.Second
-				s.nas.client, s.nas.probed, s.nas.lastRead = busyRPC{slow: "*"}, true, time.Now()
+				s.nas.client, s.nas.lastRead = busyRPC{slow: "*"}, time.Now()
+				checked(s.nas)
 				return ""
 			},
 			send: func(t *testing.T, s *server, _ string) *httptest.ResponseRecorder {
@@ -178,7 +179,8 @@ func TestAWriteSentOnABusyNASIsNeverTargetBusy(t *testing.T) {
 			t.Parallel()
 			s, nas := opServer(t)
 			s.nas.callWithin = time.Second
-			s.nas.client, s.nas.probed, s.nas.lastRead = slowWriteRPC{nas}, true, time.Now()
+			s.nas.client, s.nas.lastRead = slowWriteRPC{nas}, time.Now()
+			checked(s.nas)
 			rr := tc.send(t, s)
 			var p struct{ Code string }
 			_ = json.Unmarshal(rr.Body.Bytes(), &p)
@@ -193,7 +195,8 @@ func TestAWriteSentOnABusyNASIsNeverTargetBusy(t *testing.T) {
 // release, on a live session, and gives the request 1 s.
 func holdTheLine(_ *testing.T, s *server, release chan struct{}) string {
 	s.budget = time.Second
-	s.nas.client, s.nas.probed, s.nas.lastRead = busyRPC{}, true, time.Now()
+	s.nas.client, s.nas.lastRead = busyRPC{}, time.Now()
+	checked(s.nas)
 	s.nas.line <- struct{}{}
 	go func() { <-release; s.nas.leave() }()
 	return ""
@@ -231,7 +234,7 @@ func TestADialWithTooLittleTimeLeftIsNotTried(t *testing.T) {
 			return nil, errors.New("dial tcp: connection refused")
 		}
 		return busyRPC{}, nil
-	}, []string{"25.04"})
+	})
 	n.dialWithin = time.Second
 	short, cancel := context.WithTimeout(t.Context(), n.dialWithin/2)
 	defer cancel()
@@ -268,9 +271,10 @@ func (pingCount) Close() error { return nil }
 func TestAPingWithTooLittleTimeLeftIsNotAsked(t *testing.T) {
 	pings := new(atomic.Int32)
 	c := pingCount{pings}
-	n := newNAS(func() (rpc, error) { return nil, errors.New("unused") }, []string{"25.04"})
+	n := newNAS(func() (rpc, error) { return nil, errors.New("unused") })
 	n.pingWithin = 3 * time.Second // half of it is a whole second: a ping cut short could be sent
-	n.client, n.probed, n.lastRead = c, true, time.Now().Add(-2*idleProbeAfter)
+	n.client, n.lastRead = c, time.Now().Add(-2*idleProbeAfter)
+	checked(n)
 	short, cancel := context.WithTimeout(t.Context(), n.pingWithin/2)
 	defer cancel()
 	if _, err := n.session(short); !errors.Is(err, ErrBusy) || !errors.Is(err, ErrNotSent) {
@@ -293,7 +297,7 @@ func TestAnEndedContextSendsNothing(t *testing.T) {
 		t.Fatalf("seconds on an ended context is %d; want 0", got)
 	}
 	pings := new(atomic.Int32)
-	n := newNAS(nil, []string{"25.04"})
+	n := newNAS(nil)
 	if _, err := n.invoke(ended, pingCount{pings}, "core.ping", []any{}); !errors.Is(err, ErrNotSent) || pings.Load() != 0 {
 		t.Fatalf("a call on an ended context answered %v and sent %d", err, pings.Load())
 	}
@@ -325,7 +329,7 @@ func TestADialEndsAtTheRequestsDeadline(t *testing.T) {
 // A caller waiting on another's dial or proof gives up when its own context
 // ends, and is busy, not unreachable.
 func TestTheWaitForTheSessionEndsWithTheContext(t *testing.T) {
-	n := newNAS(nil, []string{"25.04"})
+	n := newNAS(nil)
 	n.settling = make(chan struct{}) // another caller is dialling, and does not finish
 	short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()

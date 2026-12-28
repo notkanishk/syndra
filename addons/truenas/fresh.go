@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"syndra/addons/truenas/compat"
 )
 
 // Fresh reads (feature freshness, design §4, guide "Fresh reads").
@@ -153,6 +155,17 @@ func unchecked(ctx context.Context) error {
 		return nil
 	}
 	return uncheckedRead(slices.Sorted(maps.Keys(n.methods)))
+}
+
+// heldUnchecked is ctx's note as a version hold (versionHeld), nil when every
+// function it was served through is unchanged: for a read that something is
+// decided from outside the fresher (a mapping's values, a home folder's
+// place), which refuses rather than offering what nobody checked.
+func (s *server) heldUnchecked(ctx context.Context) error {
+	if u, ok := unchecked(ctx).(uncheckedRead); ok {
+		return &versionHeld{version: s.nas.Version(), functions: u, verdict: compat.Changed}
+	}
+	return nil
 }
 
 // marked is o, for a value read through changed functions (why, from
@@ -418,38 +431,62 @@ func writeBusy(w http.ResponseWriter, err error) bool {
 	if !errors.Is(err, ErrBusy) {
 		return false
 	}
-	w.Header().Set("Retry-After", strconv.Itoa(busyRetryAfter))
+	wait := busyWait(err)
+	w.Header().Set("Retry-After", strconv.Itoa(wait))
 	writeError(w, http.StatusServiceUnavailable, CodeTargetBusy,
-		"The NAS is busy right now, so this was not read or changed. Try again in "+strconv.Itoa(busyRetryAfter)+" s.", nil)
+		"The NAS is busy right now, so this was not read or changed. Try again in "+strconv.Itoa(wait)+" s.", nil)
 	return true
 }
 
-// writeUnsupported answers a reply that failed its strict decode before
-// anything was sent (unexpectedReply): 503 TARGET_VERSION_UNSUPPORTED with
-// details naming the function, the field and its verdict, never
-// TARGET_UNREADABLE, whose next step (check TrueNAS) is wrong here: TrueNAS
-// is fine and the add-on is behind it (design-version-check §5). A write's
-// failure after it was sent never carries one (sendWrite, acted); a write's
-// before it says nothing was sent, a plain read's says nothing of sending.
-// False when err is not one.
+// busyWait is a busy answer's wait, in seconds: until the version check's next
+// try when it has not answered yet (notReady), else busyRetryAfter.
+func busyWait(err error) int {
+	if nr := (notReady{}); errors.As(err, &nr) {
+		return nr.retryAfter
+	}
+	return busyRetryAfter
+}
+
+// writeUnsupported answers the add-on being behind its app, before anything
+// was sent: 503 TARGET_VERSION_UNSUPPORTED with details naming the functions
+// and their verdict (design-version-check §7). Two causes, one answer: a
+// function the version check holds (versionHeld), and a reply that failed its
+// strict decode (unexpectedReply), which names the field too and never
+// answers TARGET_UNREADABLE, whose next step (check TrueNAS) is wrong here:
+// TrueNAS is fine and the add-on is behind it (§5). A write's failure after it
+// was sent never carries one (sendWrite, acted); a write's before it says
+// nothing was sent, a plain read's says nothing of sending. Retry-After is the
+// check's longest wait: a hold ends on a new connection or a new add-on, not
+// sooner. False when err is neither.
 func writeUnsupported(w http.ResponseWriter, err error, write bool) bool {
+	var held *versionHeld
 	var u *unexpectedReply
-	if !errors.As(err, &u) {
+	var detail string
+	var details map[string]any
+	switch {
+	case errors.As(err, &held) && len(held.functions) > 0:
+		detail, details = held.Error(), map[string]any{"functions": held.functions, "verdict": held.verdict}
+	case errors.As(err, &u):
+		sent := ""
+		if write {
+			sent = ", so nothing was sent"
+		}
+		detail = "TrueNAS answers " + u.method + " in a form this add-on does not know" + sent + ". Update the add-on."
+		details = map[string]any{"functions": []string{u.method}, "verdict": u.verdict}
+		if u.field != "" {
+			details["field"] = u.field
+		}
+	default:
 		return false
 	}
-	sent := ""
-	if write {
-		sent = ", so nothing was sent"
-	}
-	details := map[string]any{"functions": []string{u.method}, "verdict": u.verdict}
-	if u.field != "" {
-		details["field"] = u.field
-	}
-	writeError(w, http.StatusServiceUnavailable, CodeTargetVersionUnsupported,
-		"TrueNAS answers "+u.method+" in a form this add-on does not know"+sent+". Update the add-on.",
-		map[string]any{"details": details})
+	w.Header().Set("Retry-After", strconv.Itoa(versionHoldRetryAfter))
+	writeError(w, http.StatusServiceUnavailable, CodeTargetVersionUnsupported, detail, map[string]any{"details": details})
 	return true
 }
+
+// versionHoldRetryAfter is a version hold's Retry-After, in seconds: the
+// check's longest wait (probeCap).
+const versionHoldRetryAfter = int(probeCap / time.Second)
 
 // writeNotSent answers a write that sent nothing: TARGET_VERSION_UNSUPPORTED
 // when a read before it failed its decode, TARGET_BUSY when the NAS was busy,

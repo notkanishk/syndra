@@ -637,17 +637,14 @@ func (s *server) handleApply(w http.ResponseWriter, r *http.Request, body []byte
 // and alone for its subject (once).
 func (s *server) applyNow(ctx context.Context, w http.ResponseWriter, req ApplyRequest) {
 	outcome, status, err := s.applyOne(ctx, req)
-	var held *versionHeld
 	switch {
-	case errors.As(err, &held):
-		// A function this change needs is not unchanged: held, nothing sent,
-		// 503 with Retry-After and the functions it needs, so it waits for the
-		// add-on update without spending an attempt (design-version-check §14).
-		writeError(w, http.StatusServiceUnavailable, CodeTargetVersionUnsupported, held.Error(), held.details())
 	case writeUnsupported(w, err, true):
-		// A read before the first write failed its decode: nothing was sent,
-		// and it waits for the add-on update without spending an attempt.
-		// A failure after a write never carries one (acted, sendWrite).
+		// A function this change needs is not unchanged (gate, sendWrite's
+		// backstop), or a read before the first write failed its decode:
+		// nothing was sent, 503 with Retry-After and the functions it needs,
+		// so it waits for the add-on update without spending an attempt
+		// (design-version-check §14). A failure after a write never carries
+		// one (acted, sendWrite).
 	case errors.Is(err, errStaleFingerprint):
 		// Its own code, because it is its own operator action. Every other
 		// refusal here means "fix something and try again"; this one means
@@ -704,8 +701,8 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 	if undecodable(err) {
 		// A reply this add-on could not read: the version check says whether
 		// a changed function is why (gate), before the read's own failure.
-		if _, held := s.gate(ctx, current, desired); held != nil {
-			return ApplyOutcome{}, http.StatusServiceUnavailable, held
+		if _, err := s.gate(ctx, current, desired); err != nil {
+			return ApplyOutcome{}, http.StatusServiceUnavailable, err
 		}
 	}
 	if errors.Is(err, errNoIdentityToDeriveFrom) && noAccountToSwitchOff(nil, desired) {
@@ -767,9 +764,9 @@ func (s *server) applyOne(ctx context.Context, req ApplyRequest) (ApplyOutcome, 
 	// What the read settles is answered above, as itself. Judged now, before
 	// the first write: what this apply will call, against the version check
 	// (gate), with current as just read.
-	ctx, held := s.gate(ctx, current, desired)
-	if held != nil {
-		return ApplyOutcome{}, http.StatusServiceUnavailable, held
+	ctx, err = s.gate(ctx, current, desired)
+	if err != nil {
+		return ApplyOutcome{}, http.StatusServiceUnavailable, err
 	}
 
 	if adopt {

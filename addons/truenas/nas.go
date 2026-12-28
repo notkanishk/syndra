@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
+	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -82,15 +85,26 @@ const (
 	// call travels on a connection proven live moments earlier. The cost is one
 	// extra `core.ping` per idle gap and none at all on a busy session.
 	idleProbeAfter = 30 * time.Second
-	// probeCooldown is the floor between version probes on a LIVE session.
+	// probeCooldown is the first wait before an incomplete probe is tried again
+	// on a LIVE session, doubling to probeCap (design-version-check §8).
 	//
-	// A failed probe leaves the version empty, which is what the gate needs, and
-	// it must be retried — a target that answers `system.version` a minute later
-	// should not need a reconnect to be usable. But retried on every call it
-	// doubles the traffic on the one rate-limited session this whole design is
-	// built around, against a target that answers everything else and refuses or
-	// lacks that one method. So the probe gets the floor the dial already has.
+	// An incomplete probe must be retried: a target that answers
+	// `core.get_methods` a minute later should not need a reconnect to be
+	// usable. But retried on every call it doubles the traffic on the one
+	// rate-limited session this whole design is built around, against a target
+	// that answers everything else and refuses or lacks that one method. So the
+	// probe waits, and the wait grows while the NAS keeps failing it.
 	probeCooldown = 30 * time.Second
+	// probeCap is the longest wait between tries, and the Retry-After of a
+	// version hold (versionHoldRetryAfter): a hold ends on a new connection or
+	// a new add-on, not sooner, so the backend asks again at this pace.
+	probeCap = 10 * time.Minute
+	// methodsCallLimit bounds each of the version check's own calls, on a
+	// context detached from the request's, so a request's short budget never
+	// cuts the check short. Slice 9a measured `core.get_methods` per service on
+	// 25.10.7 at 0.08 s at most (`pool.dataset`, 342 KB); the unfiltered call
+	// took 1.10 s, which is why the check asks per service.
+	methodsCallLimit = 5 * time.Second
 
 	// The breaker. It exists for one specific failure: TrueNAS locks an account
 	// out for ten minutes after 20 failed authentications in 60 seconds, and
@@ -182,24 +196,23 @@ type NAS struct {
 	// deadline (lineUp).
 	line chan struct{}
 
-	// version is read once per successful connect. Majors break, and an
-	// untested one is refused rather than attempted (§Risks).
-	version       string
-	supportedMajs map[string]bool
+	// version is read once per connection (ensureProbed).
+	version string
 	// selfName and selfUID are the target account this add-on's API key belongs
 	// to, read from `auth.me`. Held so the add-on can refuse to hand its own
 	// credential's account to an operator as something to adopt or delete.
 	selfName string
 	selfUID  int64
-	// probed says the version and method list have been read for the CURRENT
-	// connection. Reset by every dial, because a reconnect may land on an
-	// upgraded target — and because a version read once at startup leaves an
-	// add-on that started before its NAS refusing every mutation forever.
-	probed bool
-	// lastProbe bounds how often a FAILED probe is retried on a live session.
-	lastProbe time.Time
-	// lastSelf bounds how often an unknown own identity is asked for again.
-	lastSelf time.Time
+	// probing is closed when the probe in progress ends; nil when none is.
+	// probeDue is when an incomplete probe may be tried again, zero on a
+	// connection not yet probed; probeWait is the wait it last set, doubling
+	// to probeCap (design-version-check §8).
+	probing   chan struct{}
+	probeDue  time.Time
+	probeWait time.Duration
+	// conns counts the connections made, so a probe knows whether the one
+	// it read on is still the session (an rpc may not be comparable).
+	conns uint64
 
 	lastRead time.Time
 	now      func() time.Time
@@ -210,25 +223,16 @@ type NAS struct {
 	failures  int
 	openUntil time.Time
 
-	// report is the version check's verdict per function (compat.Check). Nil
-	// until slice 9d swaps it in per connection: verdictOf answers the old
-	// whole-version gate meanwhile.
+	// report is the version check's verdict per function (compat.Check), nil
+	// while unread: swapped in whole by ensureProbed, and set back to nil by a
+	// new connection, under mu (design-version-check §3).
 	report compat.Report
-	// versionAt is when the version was last read: version_check.checked_at,
-	// the moment the check's input landed (versionCheck).
-	versionAt time.Time
-
-	// methods is what the target exposes, or nil for "not read". Nil reads as
-	// everything-present, so a failed enumeration never withdraws the surface.
-	methods map[string]bool
+	// checkedAt is when report was swapped in: version_check.checked_at.
+	checkedAt time.Time
 }
 
-func newNAS(dial dialer, supportedMajors []string) *NAS {
-	m := make(map[string]bool, len(supportedMajors))
-	for _, v := range supportedMajors {
-		m[v] = true
-	}
-	return &NAS{dial: dial, supportedMajs: m, now: time.Now, line: make(chan struct{}, 1),
+func newNAS(dial dialer) *NAS {
+	return &NAS{dial: dial, now: time.Now, line: make(chan struct{}, 1),
 		dialWithin: nasDialTimeout, callWithin: callTimeout, pingWithin: pingTimeout, floor: reconnectCooldown}
 }
 
@@ -347,9 +351,12 @@ func (n *NAS) session(ctx context.Context) (rpc, error) {
 	// The failure this guards is a burst, so one working connection means the
 	// burst is over.
 	n.failures, n.openUntil = 0, time.Time{}
-	// A new connection probes immediately: the cooldown exists to bound retries
-	// on a live session, not to delay the first read on a fresh one.
-	n.client, n.probed, n.lastProbe = c, false, time.Time{}
+	// A new connection probes immediately: the wait exists to bound retries
+	// on a live session, not to delay the first read on a fresh one. It starts
+	// unread, so no call on it is judged by the last connection's report: a
+	// reconnect may land on an upgraded NAS (design-version-check §3).
+	n.client, n.report, n.probeDue, n.probeWait = c, nil, time.Time{}, 0
+	n.conns++
 	// A login is an interaction. Without this the connection reads as idle from
 	// the moment it opens, and the probe fires in front of the very first call
 	// on a socket that was established microseconds earlier.
@@ -445,50 +452,148 @@ func (n *NAS) ping(ctx context.Context, c rpc) (asked, answered bool) {
 	return true, err == nil
 }
 
-// ensureProbed reads the version and method list once per connection.
+// ensureProbed runs the version check once per connection: the version, the
+// add-on's own account, and the report (design-version-check §3, §8).
 //
-// Per connection rather than once per process. The version gate refuses every
-// mutation until a version has been read, so an add-on that came up while its
-// NAS was down — the ordinary case on a host reboot — would refuse every write
-// until somebody restarted the container, against a target that was answering
-// perfectly.
+// Per connection rather than once per process. TrueNAS cannot change version
+// without dropping the session, so per connection is exactly "on version
+// change", and an add-on that came up while its NAS was down checks as soon
+// as it can reach it.
 //
-// Best-effort in both directions: a failed probe leaves the version empty,
-// which the gate reads as "not tested" and refuses mutations on, and leaves
-// `probed` false so the next call tries again rather than waiting for a
-// reconnect that may never be needed.
+// One retry branch for an incomplete probe: connected, and the version, the
+// self-account or the report still unknown, the next call after the wait asks
+// for whichever is missing, once each. The wait starts at probeCooldown and
+// doubles to probeCap; a new connection resets it.
+//
+// The probe runs detached from the request that started it, on its own bounds
+// (checkCtx), and every caller waits for it within its own time: a request's
+// short budget never cuts the check short, and a slow `core.get_methods`
+// still lands its report for the calls after it. A caller whose time ends
+// first goes on unread, and answers busy (ready).
 func (n *NAS) ensureProbed(ctx context.Context) {
+	if ctx.Value(checkKey{}) != nil {
+		return // the probe's own calls
+	}
 	n.mu.Lock()
-	if n.client != nil && n.probed && n.selfName == "" && n.now().Sub(n.lastSelf) >= probeCooldown {
-		// Probed, but `auth.me` failed then: asked again, so one transient
-		// failure does not leave the self-account guard blind until a reconnect.
-		// The timestamp is set first for the same reason the flag below is.
-		n.lastSelf = n.now()
-		n.mu.Unlock()
-		n.readSelf(ctx)
-		return
+	done, unread := n.probing, n.report == nil
+	if done == nil {
+		first := n.probeDue.IsZero()
+		if n.client == nil || n.now().Before(n.probeDue) ||
+			(!first && n.version != "" && n.selfName != "" && n.report != nil) {
+			n.mu.Unlock()
+			return
+		}
+		done = make(chan struct{})
+		n.probing = done
+		go n.probe(done, n.conns, first || n.version == "", first || n.selfName == "", unread)
 	}
-	if n.probed || n.client == nil || n.now().Sub(n.lastProbe) < probeCooldown {
-		n.mu.Unlock()
-		return
-	}
-	// Both set before probing, not after. The flag because the probe calls back
-	// into `call` and one set afterwards would recurse until the stack ran out;
-	// the timestamp because a probe that FAILS clears the flag again, and
-	// without a time beside it every subsequent call would re-probe — doubling
-	// the traffic on the one session the rate limit is about.
-	n.probed, n.lastProbe, n.lastSelf = true, n.now(), n.now()
 	n.mu.Unlock()
+	if !unread {
+		return // only the self-account is asked again: nothing waits on it
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
 
-	if _, err := n.SystemVersion(ctx); err != nil {
-		n.mu.Lock()
-		n.version, n.probed = "", false
-		n.mu.Unlock()
+// probe is one try of the check on connection conn, asking for what is
+// missing. A failed version read stops it there: the rest would be judged
+// against a NAS that did not answer.
+func (n *NAS) probe(done chan struct{}, conn uint64, needVersion, needSelf, needReport bool) {
+	versionRead := !needVersion
+	if needVersion {
+		ctx, cancel := n.checkCtx()
+		_, err := n.SystemVersion(ctx)
+		cancel()
+		versionRead = err == nil
+	}
+	if versionRead && needSelf {
+		ctx, cancel := n.checkCtx()
+		n.readSelf(ctx)
+		cancel()
+	}
+	var report compat.Report
+	if versionRead && needReport {
+		report = n.checkMethods()
+	}
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.probing = nil
+	close(done)
+	if n.conns != conn || n.client == nil {
+		// Reconnected (or dropped) meanwhile: what was read belongs to the old
+		// connection, and the new one starts unread and probes afresh.
 		return
 	}
-	n.readSelf(ctx)
-	n.loadMethods(ctx)
+	if report != nil {
+		n.report, n.checkedAt = report, n.now()
+	}
+	if !versionRead {
+		n.version = ""
+	}
+	if versionRead && n.selfName != "" && n.report != nil {
+		n.probeDue = n.now() // complete: not zero, so not probed again on this connection
+		return
+	}
+	n.probeWait = min(max(2*n.probeWait, probeCooldown), probeCap)
+	n.probeDue = n.now().Add(n.probeWait)
 }
+
+// checkKey marks the probe's own calls, which must not wait for the probe.
+type checkKey struct{}
+
+// checkCtx is the context of one of the check's own calls, detached from any
+// request: the call is bounded by methodsCallLimit (or the session's own
+// bound, if shorter), and its wait for the line by as long again.
+func (n *NAS) checkCtx() (context.Context, context.CancelFunc) {
+	limit := min(methodsCallLimit, n.callWithin)
+	ctx, cancel := context.WithTimeout(context.WithValue(context.Background(), checkKey{}, true), 2*limit)
+	return withCallLimit(ctx, limit), cancel
+}
+
+// checkServices are the services the check asks `core.get_methods` about, one
+// call each (its `service` filter): every service a method in deps belongs to.
+// One unfiltered call rebuilds every schema on the NAS while holding the line
+// (design §8; 9a measured 1.10 s against 0.08 s for the largest service).
+var checkServices = func() []string {
+	var out []string
+	for name := range deps {
+		out = append(out, name[:strings.LastIndex(name, ".")])
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}()
+
+// checkMethods asks the NAS for its methods, per service, and checks them
+// against the shipped captures. Nil when any service could not be read: the
+// whole report stays unread (design §8).
+func (n *NAS) checkMethods() compat.Report {
+	methods := map[string]json.RawMessage{}
+	for _, service := range checkServices {
+		var listing map[string]json.RawMessage
+		mctx, cancel := n.checkCtx()
+		err := n.call(mctx, "core.get_methods", []any{service}, &listing)
+		cancel()
+		if err != nil {
+			log.Printf("[NAS] the version check could not read %s's methods: %v", service, err)
+			return nil
+		}
+		maps.Copy(methods, listing)
+	}
+	return compat.Check(baselines, deps, methods)
+}
+
+// baselines are the captures shipped in the binary. Unreadable is a build
+// fault, and the add-on refuses to start (design §8).
+var baselines = func() []compat.Baseline {
+	b, err := compat.Baselines()
+	if err != nil {
+		panic("the shipped TrueNAS captures are unreadable: " + err.Error())
+	}
+	return b
+}()
 
 // readSelf learns which target account this add-on's own credential belongs to.
 //
@@ -618,11 +723,12 @@ func (n *NAS) call(ctx context.Context, method string, params any, out any) erro
 		return err
 	}
 	n.reads.Add(1)
-	err := n.roundTrip(ctx, method, params, out)
-	// A function the check judges (deps; never the check's own reads), served
-	// on a version read and changed: the reply is unchecked
-	// (design-version-check §6.1). A version not read is unread, 9d's.
-	if _, judged := deps[method]; judged && err == nil && n.Version() != "" && n.verdictOf(method) == compat.Changed {
+	conn, err := n.roundTrip(ctx, method, params, out)
+	// A function the check does not judge unchanged: the reply is unchecked
+	// (design-version-check §6.1). Failing closed: a session that reconnected
+	// since the read went out has a report that is not the read's own
+	// connection's, so the read is marked whatever that report says.
+	if err == nil && !checksOwn[method] && (n.reconnectedSince(conn) || n.verdictOf(method) != compat.Unchanged) {
 		noteUnchecked(ctx, method)
 	}
 	return err
@@ -635,7 +741,7 @@ func (n *NAS) call(ctx context.Context, method string, params any, out any) erro
 // write went out, so it is never answered as "nothing was sent"
 // (unexpectedReply), and it may have landed (createAndConverge).
 func (n *NAS) sendWrite(ctx context.Context, method string, params any, out any) error {
-	err := n.roundTrip(ctx, method, params, out)
+	_, err := n.roundTrip(ctx, method, params, out)
 	if undecodable(err) {
 		return fmt.Errorf("%w: %s", errAnswerUnusable, err.Error())
 	}
@@ -669,21 +775,28 @@ var readMethods = map[string]bool{
 	"system.info": true, "system.version": true, "user.query": true,
 }
 
-// roundTrip issues one JSON-RPC method and classifies the failure.
+// roundTrip issues one JSON-RPC method and classifies the failure. It
+// returns the count of the connection it went out on (conns), for call.
 //
 // The classification matters more than it looks: the backend's accounting
 // distinguishes "nothing happened" from "it refused" from "we do not know", and
 // collapsing them here would make that distinction a fiction one layer up.
-func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any) error {
+func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any) (uint64, error) {
 	c, err := n.session(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	n.ensureProbed(ctx)
+	if err := n.ready(method); err != nil {
+		return 0, fmt.Errorf("%s: %w", method, err)
+	}
+	n.mu.Lock()
+	conn := n.conns
+	n.mu.Unlock()
 
 	raw, err := n.invoke(ctx, c, method, params)
 	if err != nil {
-		return fmt.Errorf("%s: %w", method, n.classify(err))
+		return conn, fmt.Errorf("%s: %w", method, n.classify(err))
 	}
 	n.mu.Lock()
 	n.lastRead = n.now()
@@ -691,23 +804,23 @@ func (n *NAS) roundTrip(ctx context.Context, method string, params any, out any)
 
 	result, refusal, err := splitEnvelope(raw)
 	if err != nil {
-		return fmt.Errorf("%s: %w: %w", method, errUnreadable, err)
+		return conn, fmt.Errorf("%s: %w: %w", method, errUnreadable, err)
 	}
 	if refusal != nil {
 		// Checked before `out`, and independently of it. Every mutation on this
 		// add-on passes out == nil, so a refusal noticed only when a result was
 		// wanted would be a refusal never noticed at all — and `user.update`
 		// answering "no" would be reported to the backend as applied.
-		return fmt.Errorf("%s: %w (target error code %d)", method, n.classify(refusal), refusal.Code)
+		return conn, fmt.Errorf("%s: %w (target error code %d)", method, n.classify(refusal), refusal.Code)
 	}
 	if out == nil {
-		return nil
+		return conn, nil
 	}
 	if len(result) == 0 || string(bytes.TrimSpace(result)) == "null" {
 		// No answer at all (design-version-check §5), as decodeAnswer reads it.
-		return fmt.Errorf("%s: %w", method, errNoAnswer)
+		return conn, fmt.Errorf("%s: %w", method, errNoAnswer)
 	}
-	return n.require(method, result, out)
+	return conn, n.require(method, result, out)
 }
 
 // require is the strict decode of a reply, also of one read again into a
@@ -748,24 +861,71 @@ func orZero[T any](p *T) T {
 	return *p
 }
 
-// verdictOf is a method's verdict, for an unexpected reply's details and a
-// read's unchecked note (call).
-//
-// ponytail: the old gate's whole-version answer (MajorSupported), as
-// versionCheck gives it, unless report has the method; slice 9d fills report
-// from the check in ensureProbed and deletes the old gate.
+// reconnectedSince is whether the session is no longer connection conn.
+func (n *NAS) reconnectedSince(conn uint64) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.conns != conn
+}
+
+// verdictOf is a method's verdict in the report: unread while there is none,
+// and unchanged for a method the check does not judge (the check's own reads).
 func (n *NAS) verdictOf(method string) compat.State {
 	n.mu.Lock()
-	v, judged := n.report[method]
-	n.mu.Unlock()
-	if judged {
-		return v.State
+	defer n.mu.Unlock()
+	if n.report == nil {
+		return compat.Unread
 	}
-	if supported, _ := n.MajorSupported(); !supported {
-		return compat.Changed
+	if v, judged := n.report[method]; judged {
+		return v.State
 	}
 	return compat.Unchanged
 }
+
+// checksOwn are the version check's own calls: the only ones answered while
+// the report is unread.
+var checksOwn = map[string]bool{"system.version": true, "auth.me": true, "core.get_methods": true}
+
+// ready is whether method may go out on this connection, after ensureProbed,
+// before anything is sent (design-version-check §6.2, §3).
+//
+// While the report is unread, every call but the check's own answers busy
+// (notReady), with the wait until the check's next try. A write's own
+// verdict is read here too, so a session that reconnected onto a changed
+// version since the route's gate sends nothing (versionHeld).
+func (n *NAS) ready(method string) error {
+	if checksOwn[method] {
+		return nil
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.report == nil && n.client == nil {
+		// The check lost the session: the NAS is down, and the outage
+		// answers as it does without a check (design-version-check §8).
+		return fmt.Errorf("%w: the session was lost before the version check answered", ErrNotSent)
+	}
+	if n.report == nil {
+		wait := busyRetryAfter
+		if n.probing == nil {
+			wait = max(1, int(math.Ceil(n.probeDue.Sub(n.now()).Seconds())))
+		}
+		return notReady{wait}
+	}
+	if v := n.report[method]; !readMethods[method] && v.State != compat.Unchanged {
+		return &versionHeld{version: n.version, functions: []string{method}, verdict: v.State}
+	}
+	return nil
+}
+
+// notReady is a call made before the version check has answered: busy, and
+// nothing was sent. RetryAfter is the seconds until the check's next try.
+type notReady struct{ retryAfter int }
+
+func (e notReady) Error() string {
+	return fmt.Sprintf("the add-on has not finished checking the NAS's functions; it checks again in %d s", e.retryAfter)
+}
+
+func (notReady) Unwrap() []error { return []error{ErrNotSent, ErrBusy} }
 
 // invoke is the one place a request frame is written, in line (lineUp)
 // and within the call's bound: callTimeout, or ctx's own (withCallLimit),
@@ -943,8 +1103,9 @@ func splitEnvelope(raw json.RawMessage) (json.RawMessage, *rpcError, error) {
 //
 // The purge runs on a credential injected for that single call, so it has no
 // NAS to route through — and it is the one operation that cannot be undone,
-// which makes reading its refusal the least optional of all of them.
-func callOnce(ctx context.Context, c rpc, method string, params any) error {
+// which makes reading its refusal the least optional of all of them. out, when
+// not nil, takes the result (the purge's own version check).
+func callOnce(ctx context.Context, c rpc, method string, params any, out any) error {
 	secs := seconds(ctx, callTimeout)
 	if secs < 1 {
 		return fmt.Errorf("%s: %w: no time left to ask", method, ErrNotSent)
@@ -953,9 +1114,15 @@ func callOnce(ctx context.Context, c rpc, method string, params any) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", method, classifyNASError(err))
 	}
-	_, refusal, err := splitEnvelope(raw)
+	result, refusal, err := splitEnvelope(raw)
 	if err != nil {
 		return fmt.Errorf("%s: %w", method, err)
+	}
+	if refusal == nil && out != nil {
+		if len(result) == 0 || string(bytes.TrimSpace(result)) == "null" {
+			return fmt.Errorf("%s: %w", method, errNoAnswer)
+		}
+		return json.Unmarshal(result, out)
 	}
 	if refusal != nil {
 		classified := classifyNASError(refusal)
@@ -1015,7 +1182,7 @@ func (n *NAS) SystemVersion(ctx context.Context) (string, error) {
 		return "", err
 	}
 	n.mu.Lock()
-	n.version, n.versionAt = v, n.now()
+	n.version = v
 	n.mu.Unlock()
 	return v, nil
 }
@@ -1034,98 +1201,6 @@ func (n *NAS) LastRead() time.Time {
 	defer n.mu.Unlock()
 	return n.lastRead
 }
-
-// MethodPresent reports whether the target exposes a method.
-//
-// Read once per connection from `core.get_methods` and cached, because it is a
-// fact about a release rather than a moment — and because asking per call would
-// spend a round trip through a rate-limited session to learn something that
-// cannot change until the NAS is upgraded.
-//
-// Unknown is treated as PRESENT. A target that will not enumerate its methods
-// is not a target with none, and declaring every operation unavailable on the
-// strength of one failed read would withdraw the whole surface during an
-// outage — the same mistake as concluding an absence from a read that could not
-// happen.
-func (n *NAS) MethodPresent(method string) bool {
-	n.mu.Lock()
-	known := n.methods
-	n.mu.Unlock()
-	if known == nil {
-		return true
-	}
-	return known[method]
-}
-
-// loadMethods reads the target's method list. Best-effort by construction: a
-// failure leaves the cache nil, which reads as "everything present".
-func (n *NAS) loadMethods(ctx context.Context) {
-	var listing map[string]json.RawMessage
-	if err := n.call(ctx, "core.get_methods", []any{}, &listing); err != nil {
-		return
-	}
-	known := make(map[string]bool, len(listing))
-	for name := range listing {
-		known[name] = true
-	}
-	n.mu.Lock()
-	n.methods = known
-	n.mu.Unlock()
-}
-
-// MajorSupported reports whether the observed version is one this add-on has
-// been tested against.
-//
-// An untested major refuses MUTATIONS and keeps serving reads. Refusing reads
-// too would make the backend record the target as unreconciled, which says
-// "we cannot see it" when the truth is "we can see it and will not write to
-// it" — different problems with different fixes.
-func (n *NAS) MajorSupported() (bool, string) {
-	v := n.Version()
-	if v == "" {
-		return false, "the target version has not been read yet"
-	}
-	major := majorOf(v)
-	if !n.supportedMajs[major] {
-		return false, fmt.Sprintf("TrueNAS %s is outside the tested range for this add-on", major)
-	}
-	return true, ""
-}
-
-// majorOf takes the `YY.MM` of a TrueNAS version string, which is what its
-// release line is named by.
-//
-// It searches for the release number rather than assuming the string starts
-// with it, because TrueNAS does not: a real 25.10 answers `system.version` with
-// **`TrueNAS-25.10.5`**, and older SCALE releases answered `TrueNAS-SCALE-24.04.0`.
-// Splitting on "." from the left yielded `TrueNAS-25.10`, which matches no entry
-// in TRUENAS_SUPPORTED_MAJORS — so the add-on refused every mutation against a
-// version it explicitly supports, and reported the reason as "outside the tested
-// range" while naming a major nobody had ever written down.
-//
-// Found on the first connection to a real NAS. Nothing could have found it
-// earlier: the recorded fixture carried a bare `25.04.2.1`, so the parser and
-// the fake agreed with each other and the target was the only thing that
-// disagreed.
-func majorOf(version string) string {
-	if m := releaseNumber.FindString(version); m != "" {
-		return m
-	}
-	// No YY.MM anywhere: hand back what was read, so the refusal quotes the
-	// target's own answer rather than an empty string.
-	return strings.TrimSpace(version)
-}
-
-// releaseNumber is the first `N.N` in a version string. Anchored on digits
-// rather than on any prefix, because the prefixes are the part that varies
-// between products and releases.
-//
-// Not `\d{2}\.\d{2}`: that reads SCALE's YY.MM and silently fails to match
-// CORE's `TrueNAS-13.0-U6`, which would hand the whole string back to the
-// supported-majors gate and have it refuse "TrueNAS-13.0-U6" instead of "13.0".
-// CORE is out of scope for this add-on either way — but a refusal that names the
-// release is a refusal an operator can act on, and one that quotes a blob is not.
-var releaseNumber = regexp.MustCompile(`\d+\.\d+`)
 
 // dialTrueNAS is the real dialer: one WebSocket, authenticated by API key.
 //

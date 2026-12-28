@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The payloads below are the SHAPES `nas.example.org` answered with on
@@ -86,8 +87,9 @@ func systemHealthServer(t *testing.T, fails ...string) (*server, *methodRPC) {
 	for _, f := range fails {
 		answering.fails[f] = true
 	}
-	n := newNAS(func() (rpc, error) { return answering, nil }, []string{"25.10"})
-	n.probed = true
+	n := newNAS(func() (rpc, error) { return answering, nil })
+	n.client, n.lastRead = answering, time.Now()
+	checked(n)
 	return &server{nas: n}, answering
 }
 

@@ -137,7 +137,10 @@ runs today (`nas.go:479`): once per connection, after `system.version`.
 TrueNAS cannot change version without dropping the session, so per
 connection is exactly "on version change". The finished `Report` is swapped
 in under `n.mu` as one immutable pointer; readers copy the pointer and read
-without a lock. No new goroutine.
+without a lock. *As built (9d):* the probe runs in its own goroutine,
+on its own bounds (`checkCtx`), and each caller waits for it within its
+own budget: a slow `core.get_methods` would otherwise eat a request's
+budget, and the report still lands for the calls after it.
 
 **A new connection starts unread.** The line that resets `probed` on
 reconnect (`nas.go:341`) also sets the report to `unread`, under the same
@@ -381,7 +384,7 @@ One table, in `server.unavailable`, from the report alone.
 |---|---|---|
 | all `unchanged` | normal | normal, on any version |
 | any `changed` | stays declared; its reply is `unchecked` (§6.1) | held: `TARGET_VERSION_UNSUPPORTED`, nothing sent. An apply's functions are the ones *that* apply will call (§14) |
-| any `missing` | withdrawn: `available: false`, reason names the function | withdrawn, same |
+| any `missing` | withdrawn: `available: false`, reason names the function | withdrawn, same. A call made anyway answers `TARGET_VERSION_UNSUPPORTED`, verdict `missing` (9d) |
 | `unread` | stays declared; answers busy (§6.2) | stays declared; answers busy, nothing sent |
 
 A write also depends on the reads it makes first. `methodsFor`
@@ -460,7 +463,8 @@ code, reason, state or sentence is added for `unread`. `health` alone names
 it, as `version_check.state: "unread"`, for the system page (§9).
 
 With no session at all the NAS is down, and the outage answers as it does
-today.
+today. That includes a session lost while the check runs (9d): an outage,
+not busy.
 
 ## 7. How the result reaches the backend
 
@@ -636,8 +640,8 @@ and 9e: the strict decode's `details.verdict` needs the report.
   read the report; the purge's check on its elevated session; `/health`
   serves the real `version_check`; `details` required for this code in
   `error.json` (9c left it optional; `AUTHORING.md` already says MUST);
-  `Retry-After` on this code set to the check's next try, replacing
-  `writeError`'s 30 s default; the old gate and
+  `Retry-After` on this code set to the check's cap, 600 s (§7; as built,
+  not the next try), replacing `writeError`'s 30 s default; the old gate and
   `TRUENAS_SUPPORTED_MAJORS` deleted. *Tests,* against a fake NAS serving an
   edited capture: a changed `user.update` holds `password.set` and apply and
   leaves reads declared; everything unchanged on an unknown version sends an
@@ -1239,6 +1243,11 @@ only after it has been asked once.
   reads as unknown without it (the limit read back into `observed`,
   `homeLimits`) is skipped when not `unchanged`, never holds: a leaver's
   lock still lands (Q14).
+- *A home folder (9d).* Making one reads only whether its folder is free
+  (`filesystem.stat`); the reads of where homes may go are its limit's
+  (`limitFunctions`), so a home with no limit is never held by them. A lock
+  makes no home (`decideHome`) and is never held by its limit (Q14); a
+  later apply converges both. Writes the lock itself needs still hold.
 - *Until 9d* the verdicts are the old whole-version gate's (`verdictOf`): on
   an untested major every function is `changed` together, so every apply is
   still held. 9d swaps the per-function report into `NAS.report`, which

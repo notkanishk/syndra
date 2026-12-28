@@ -150,7 +150,7 @@ func kitAddOn(t *testing.T, homeRoot string) kitAddon {
 	dir := t.TempDir()
 	nas := stubNAS{m, filepath.Join(dir, "nas-off")}
 	started := func() *NAS {
-		n := newNAS(nas.dial, []string{"25.04"})
+		n := newNAS(nas.dial)
 		// Short bounds, so a hang costs the run a second, not nasDialTimeout,
 		// callTimeout and pingTimeout (TestNASBoundsFitUnderTheBackendsCallTimeout
 		// holds those), and the floor after it kitFloor, not reconnectCooldown.
@@ -158,17 +158,8 @@ func kitAddOn(t *testing.T, homeRoot string) kitAddon {
 		return n
 	}
 	s := build(started())
-	s.nas.version, s.nas.probed = "25.04.2", true
-	// The stub exposes every method an operation needs, as a current TrueNAS
-	// does: a restarted add-on enumerates them anew (core.get_methods).
-	exposed := map[string]struct{}{}
-	for _, op := range operationSet(s) {
-		for _, method := range methodsFor(op.ID) {
-			exposed[method] = struct{}{}
-		}
-	}
-	listing, _ := json.Marshal(exposed)
-	m.methods = string(listing)
+	s.nas.version = "25.04.2"
+	checked(s.nas)
 	s.nas.selfName, s.nas.selfUID = "syndra", 3001                                   // auth.me has named the add-on's own account, as after its first probe
 	recordingSince(t, s, map[string]time.Time{"main": time.Now().AddDate(0, 0, -2)}) // main seen recording everyone before today
 	s.collectStatsOnce(t.Context())
