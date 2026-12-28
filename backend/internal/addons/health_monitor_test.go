@@ -442,6 +442,14 @@ func TestAStoppedFunctionIsHandedToTheEmitterOncePerChangedReport(t *testing.T) 
 	if len(told) != 1 {
 		t.Fatalf("an unread report hands nothing, so it clears nothing: %d", len(told))
 	}
+	// Fail closed (fix round 1, P2-c): a state absent or unknown is no read either.
+	for _, r := range []string{`{"state":""}`, `{"functions":[]}`, `{"state":"later","functions":[]}`} {
+		report.Store(r)
+		_ = ProbeAll(context.Background())
+		if len(told) != 1 {
+			t.Fatalf("a report of no known state hands nothing, so it clears nothing (%s): %d", r, len(told))
+		}
+	}
 	report.Store(held)
 	monitor = newHealthMonitor() // a restart
 	_ = ProbeAll(context.Background())

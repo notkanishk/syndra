@@ -822,7 +822,8 @@ func probe(ctx context.Context, target string) {
 	if _, err := Get(target); err != nil {
 		return
 	}
-	changed := monitor.observe(target, readHealth(ctx, target), timeNow().UTC())
+	h := readHealth(ctx, target)
+	changed := monitor.observe(target, h, timeNow().UTC())
 	if !changed {
 		return
 	}
@@ -835,17 +836,17 @@ func probe(ctx context.Context, target string) {
 		monitor.markUnreleased(target)
 		log.Printf("[ADDON-HEALTH] %s's version report changed but its held changes could not be released: %v (tried again at the next probe)", target, err)
 	}
-	recordStopped(ctx, target)
+	recordStopped(ctx, target, h.VersionCheck)
 }
 
 // recordStopped is the one emitter of a stopped function's events
-// (design-version-check §12.2): the report just stored, handed to the store
-// that tells each hold once. Only after an answered report changed; an unread
-// report lists no record, so it is never handed: it would clear every hold.
-// A failure is flagged as a failed release is, so the next probe hands it again.
-func recordStopped(ctx context.Context, target string) {
-	report := monitor.state(target, timeNow().UTC()).VersionCheck
-	if report.State == CheckUnread {
+// (design-version-check §12.2): report, the one observe just stored, handed
+// to the store that tells each hold once. Only after an answered report
+// changed, and only a read one (VersionCheck.Read): any other lists no record
+// it can vouch for, and handed it would clear every hold. A failure is flagged
+// as a failed release is, so the next probe hands it again.
+func recordStopped(ctx context.Context, target string, report VersionCheck) {
+	if !report.Read() {
 		return
 	}
 	if err := recordFunctionHolds(ctx, target, report.Version, report.holds()); err != nil {
@@ -902,12 +903,19 @@ type VersionCheck struct {
 }
 
 // VerdictUnchanged is a function the add-on's app answers as it was built
-// for; CheckChanged a report with at least one function changed or missing.
+// for. CheckUnchanged and CheckChanged are the two states of a report the
+// add-on read (changed: at least one function changed or missing); unread is
+// one it could not.
 const (
 	VerdictUnchanged = "unchanged"
+	CheckUnchanged   = "unchanged"
 	CheckChanged     = "changed"
-	CheckUnread      = "unread"
 )
+
+// Read says the add-on read its app for this report: a state it names as
+// read. Unread, absent and any state this Syndra does not know are not, so
+// nothing is concluded from their functions (fail closed).
+func (c VersionCheck) Read() bool { return c.State == CheckUnchanged || c.State == CheckChanged }
 
 // VersionFunction is one app function the add-on checked.
 type VersionFunction struct {

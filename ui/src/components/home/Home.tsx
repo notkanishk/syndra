@@ -199,13 +199,13 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
     onboardingGaps > 0,
     unowned.length > 0,
     retrying + gaveUp > 0,
+    stopped.length > 0,
     ...(advanced
       ? [
           toSend > 0,
           unconfirmedWrites.count > 0,
           (drift?.count ?? 0) > 0,
           unvouched.length > 0,
-          stopped.length > 0,
           findings > 0,
           unconfirmed > 0,
         ]
@@ -307,6 +307,7 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
           open={
             expiring.length > 0 ||
             retrying + gaveUp > 0 ||
+            stopped.length > 0 ||
             (advanced &&
               ((drift?.count ?? 0) > 0 || unvouched.length > 0 || unconfirmedWrites.count > 0))
           }
@@ -336,7 +337,9 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
             <Block open={advanced && unvouched.length > 0}>
               <UnvouchedTargets targets={unvouched} />
             </Block>
-            <Block open={advanced && stopped.length > 0}>
+            {/* Both views (owner, 28 Dec 2026), as Retries: a system that didn't
+                make a change is never only in Advanced. */}
+            <Block open={stopped.length > 0}>
               <StoppedSystems systems={stopped} />
             </Block>
             <Block open={advanced && unconfirmedWrites.count > 0}>
@@ -1303,9 +1306,12 @@ function StoppedSystems({ systems }: { systems: StoppedSystem[] }) {
   );
 }
 
-/** §12.5's Home row; the people who left are said only when there are some. */
+/**
+ * §12.5's Home row; the people who left are said only when there are some.
+ * With no product known, the system is the subject and is said once.
+ */
 function stoppedLine(s: StoppedSystem, system: string): string {
-  const asked = `${s.product || system} didn't do what Syndra asked on ${system}.`;
+  const asked = s.product ? `${s.product} didn't do what Syndra asked on ${system}.` : `${system} didn't do what Syndra asked.`;
   if (s.removals <= 0) return asked;
   return s.removals === 1
     ? `${asked} 1 person who left still has access.`

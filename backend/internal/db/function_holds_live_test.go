@@ -4,7 +4,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"os"
+	"strings"
+	"sync"
 	"testing"
+
+	"github.com/golang-migrate/migrate/v4"
+	pgx5 "github.com/golang-migrate/migrate/v4/database/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 // holdEvents counts one target's held and cleared events for a subject and seen_at.
@@ -51,8 +59,13 @@ func TestLiveAFunctionHoldIsToldOncePerHold(t *testing.T) {
 		AuditFunctionHeld, target).Scan(&details); err != nil {
 		t.Fatal(err)
 	}
-	if details["system"] != target || details["function"] != "user.update" || details["subject"] != first.Subject ||
-		details["narrowed"] != false || details["seen_at"] != first.SeenAt || details["version"] != "25.10.7" ||
+	if _, ok := details["system"]; ok {
+		t.Fatalf("the target is resource_id, never repeated in details: %v", details)
+	}
+	if _, ok := details["subject"]; ok {
+		t.Fatalf("the subject is target_zitadel_user_id, never repeated in details: %v", details)
+	}
+	if details["function"] != "user.update" || details["narrowed"] != false || details["seen_at"] != first.SeenAt || details["version"] != "25.10.7" ||
 		details["reason"] != first.Detail {
 		t.Fatalf("the held event's details: %v", details)
 	}
@@ -84,5 +97,98 @@ func TestLiveAFunctionHoldIsToldOncePerHold(t *testing.T) {
 	}
 	if n := holdEvents(t, ctx, target, AuditFunctionHeld, first.Subject, rewritten.SeenAt); n != 1 {
 		t.Fatalf("clearing writes no held event: %d", n)
+	}
+}
+
+// Two writers at once (a probe and a Recheck) tell a hold once, and clear it
+// once: once is the database's (000105), not a check before the insert.
+func TestLiveTwoWritersTellAHoldOnce(t *testing.T) {
+	ctx := liveDB(t)
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	target := "truenas-holds-" + hex.EncodeToString(b)
+	hold := FunctionHold{Function: "user.update", Subject: "kane", SeenAt: "2026-12-28T08:35:12Z", Detail: "d"}
+	t.Cleanup(func() {
+		_, _ = PG.Exec(context.Background(), `DELETE FROM audit_logs WHERE resource_id = $1`, target)
+	})
+	race := func(holds []FunctionHold) {
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for range 8 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				if err := RecordFunctionHolds(ctx, target, "25.10.7", holds); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+	}
+	race([]FunctionHold{hold})
+	if n := holdEvents(t, ctx, target, AuditFunctionHeld, hold.Subject, hold.SeenAt); n != 1 {
+		t.Fatalf("held once under concurrent writers: %d events", n)
+	}
+	race(nil)
+	if n := holdEvents(t, ctx, target, AuditFunctionCleared, hold.Subject, hold.SeenAt); n != 1 {
+		t.Fatalf("cleared once under concurrent writers: %d events", n)
+	}
+}
+
+// 000105 runs down and up on the real engine: down drops the index, up puts it back.
+func TestLiveMigration105RunsDownAndUp(t *testing.T) {
+	ctx := liveDB(t)
+	var version int64
+	var dirty bool
+	if err := PG.QueryRow(ctx, `SELECT version, dirty FROM schema_migrations`).Scan(&version, &dirty); err != nil {
+		t.Fatal(err)
+	}
+	if version < 105 || dirty {
+		t.Skipf("the test database is at %d (dirty %t), before this branch's 105", version, dirty)
+	}
+	config, err := pgxpool.ParseConfig(os.Getenv("SYNDRA_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver, err := pgx5.WithInstance(stdlib.OpenDB(*config.ConnConfig), &pgx5.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.NewWithDatabaseInstance("file://../../db/migrations", "postgres", driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if v, _, _ := m.Version(); v != uint(version) {
+			_ = m.Migrate(uint(version))
+		}
+	})
+	present := func() (yes bool) {
+		if err := PG.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'idx_audit_logs_function_hold_once')`).Scan(&yes); err != nil {
+			t.Fatal(err)
+		}
+		return yes
+	}
+	if err := m.Migrate(104); err != nil || present() {
+		t.Fatalf("000105 down: %v, index left %t", err, present())
+	}
+	if err := m.Migrate(105); err != nil || !present() {
+		t.Fatalf("000105 up: %v, index there %t", err, present())
+	}
+}
+
+// 000105 only adds an index, and its down drops exactly that.
+func TestMigration105IsExpandOnly(t *testing.T) {
+	up, down := readMigrationPair(t, "000105_function_hold_events_once")
+	if u := strings.ToUpper(stripSQLComments(up)); strings.Contains(u, "DROP ") || strings.Contains(u, " TYPE ") || strings.Contains(u, "DELETE") {
+		t.Error("000105 up must be additive")
+	}
+	if !strings.Contains(up, "CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_logs_function_hold_once") {
+		t.Error("000105 up must add the index")
+	}
+	if strings.TrimSpace(stripSQLComments(down)) != "DROP INDEX IF EXISTS idx_audit_logs_function_hold_once;" {
+		t.Errorf("000105 down must drop exactly the index: %q", down)
 	}
 }

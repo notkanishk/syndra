@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   advanced: true,
   reason: "target_unreachable",
   stopped: [] as Array<{ target: string; product?: string; removals: number }>,
+  unvouched: true,
 }));
 
 vi.mock("@/lib/queries/useServiceAccounts", () => ({
@@ -30,9 +31,9 @@ vi.mock("@/lib/queries/useGovernance", () => ({
       cleanup_hints: [],
       pending_propagation: { count: 0, zitadel_reachable: true },
       drift: { count: 0, top: [] },
-      unreconciled_targets: [
-        { target: "truenas", since: new Date(Date.now() - 3600_000).toISOString(), reason: state.reason },
-      ],
+      unreconciled_targets: state.unvouched
+        ? [{ target: "truenas", since: new Date(Date.now() - 3600_000).toISOString(), reason: state.reason }]
+        : [],
       merge_findings: 0,
       stopped_systems: state.stopped,
     },
@@ -90,6 +91,7 @@ beforeEach(() => {
   state.advanced = true;
   state.reason = "target_unreachable";
   state.stopped = [];
+  state.unvouched = true;
 });
 
 
@@ -170,5 +172,25 @@ describe("a system that didn't do what Syndra asked", () => {
     renderHome();
     expect(await screen.findByText(/TrueNAS didn.t do what Syndra asked on Storage\.$/)).toBeTruthy();
     expect(screen.queryByText(/who left/)).toBeNull();
+  });
+
+  // Fix round 1, P1: the group's own Unfold once left it out, so a stopped
+  // system alone was counted by the headline and drawn nowhere.
+  it("shows when it is the only thing, in Advanced and in Basic", async () => {
+    state.unvouched = false;
+    state.stopped = [{ target: "storage", product: "TrueNAS", removals: 0 }];
+    for (const advanced of [true, false]) {
+      state.advanced = advanced;
+      const { unmount } = renderHome();
+      expect(await screen.findByText("Systems that didn't do what Syndra asked")).toBeTruthy();
+      expect(screen.getByText(/TrueNAS didn.t do what Syndra asked on Storage\./)).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it("says the system once when its product is not known", async () => {
+    state.stopped = [{ target: "storage", removals: 0 }];
+    renderHome();
+    expect(await screen.findByText(/^Storage didn.t do what Syndra asked\.$/)).toBeTruthy();
   });
 });

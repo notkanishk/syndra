@@ -78,6 +78,6 @@ var (
 	// version report changed (probe).
 	releaseVersionHolds = db.ReleaseVersionHolds
 	// recordFunctionHolds tells a target's stopped functions once per hold,
-	// when its version report changed (probe).
+	// when its version report changed (releaseIfChanged: probe and Recheck).
 	recordFunctionHolds = db.RecordFunctionHolds
 )

@@ -1174,6 +1174,6 @@ Settled 28 Dec 2026, by the owner, from the 9j board (`design_handoff_syndra/ver
 | The list, a stopped function that holds work (the board's "Held because of it", in this section's word) | Stopped because of it: {the operations' labels as What it can do says them, A to Z}. |
 | The list, a stopped function that waiting changes need: its own line, last | {n} changes wait on it. Never drawn for none. (One: 1 change waits on it.) |
 | The functions row: seat | {m} of {t} stopped · with a changed function too: {m} of {t} off · accounts only: Not for {n} accounts (one: Not for 1 account) |
-| Home, the block's title (9j.4b) | Systems that didn't do what Syndra asked. (Owner-pending, 28 Dec 2026.) |
-| Home, its row (design-version-check §12.5) | {product} didn't do what Syndra asked on {system}. {k} people who left still have access. One: 1 person who left still has access. None: the first sentence alone. Then **Open {system}**. |
+| Home, the block's title (9j.4b) | Systems that didn't do what Syndra asked. (Owner, 28 Dec 2026; Basic and Advanced.) |
+| Home, its row (design-version-check §12.5) | {product} didn't do what Syndra asked on {system}. {k} people who left still have access. One: 1 person who left still has access. None: the first sentence alone. No product known: {system} didn't do what Syndra asked. Then **Open {system}**. |
 | Audit, `addon.function_held` / `addon.function_cleared` | A system's add-on stopped a function after a change didn't take. · A system's add-on uses a stopped function again. (Owner-pending, 28 Dec 2026.) |

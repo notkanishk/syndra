@@ -883,19 +883,23 @@ the held row's, whole.
 - **Staff are told three ways,** from one emitter, on the monitor's first
   health answer that shows the hold: a Home attention item, the system
   page's notice (§9's `changed` notice, with the reason), and an audit event
-  (`addon.function_held`: system, function, the TrueNAS version, the reason,
-  the subject, whether it is narrowed, and `seen_at`). **No row:** the owner
+  (`addon.function_held`: the system as its `resource_id`, the subject as its
+  person, and in `details` the function, the TrueNAS version, the reason,
+  whether it is narrowed, and `seen_at`). **No row:** the owner
   decided on 28 Dec 2026 to leave the row out of `addon.function_held` and
   `addon.function_cleared`. `observed[]` carries no `call_id`, and carrying
   one would be a later contract change.
 - **Once per hold.** A hold is (target, function, subject, `seen_at`) from
   `observed[]`; a rewritten record has a new `seen_at`, so it is a new hold.
-  The emitter is the monitor's probe (`addons.probe`), after an answered
-  report is stored and only when it changed; a failed read or an unread
-  report hands it nothing, so it clears nothing. `audit_logs` is the store
-  (`db.RecordFunctionHolds`): held is a record with no held event yet,
-  cleared is a held event with no cleared event whose record the report no
-  longer lists. So once holds across a restart with nothing else kept. The
+  The emitter is `addons.releaseIfChanged` (after probe's and Recheck's
+  reads), handed the report `observe` just stored, and only when it changed;
+  a failed read, or a report not read (`VersionCheck.Read`: unread, absent
+  or a state this Syndra does not know), hands it nothing, so it clears
+  nothing. `audit_logs` is the store (`db.RecordFunctionHolds`): held is a
+  record of the report, cleared is a held event whose record the report no
+  longer lists, each written `ON CONFLICT DO NOTHING` against migration
+  000105's partial unique index on the hold, so two writers write it once.
+  So once holds across a restart with nothing else kept. The
   Home item reads `VersionCheck.Stopped` (any record) off the monitor's last
   answered report, so a hold narrowed to one account, which leaves the state
   `unchanged`, shows too.
