@@ -962,6 +962,8 @@ func TestALifecycleRefusalIsQueuedAndLeavesTheTargetHealthy(t *testing.T) {
 			"this copy did nothing; the running one answers"},
 		{"a missing subject", http.StatusBadRequest, "BAD_REQUEST", OutcomeRejected, false, false,
 			"a malformed row stays rejected, or it would requeue for ever"},
+		{"the add-on refusing function.retry", http.StatusConflict, "OPERATION_FAILED", OutcomeRejected, false, false,
+			"nothing stopped to try: refused, so Try again answers RETRY_REFUSED, never unsent"},
 		{"an ordinary refusal", http.StatusUnprocessableEntity, "APPLY_BLOCKED", OutcomeRejected, false, false,
 			"a 4xx is a healthy add-on saying no, and it is terminal"},
 	} {

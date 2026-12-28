@@ -298,6 +298,8 @@ func TestEveryReplyDecodesIntoAWireTypeOfContractFields(t *testing.T) {
 		{subjectsWire{}, "subjects.json", nil},
 		{TargetAccount{}, "subjects.json", []string{"$defs", "Subject"}},
 		{healthWire{}, "health.json", nil},
+		{VersionFunction{}, "health.json", []string{"$defs", "VersionFunction"}},
+		{ObservedRecord{}, "health.json", []string{"$defs", "ObservedRecord"}},
 		{planWire{}, "plan_response.json", nil},
 		{SubjectOutcome{}, "apply_response.json", nil},
 		{BindingConflict{}, "common/binding_conflict.json", nil},
