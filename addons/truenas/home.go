@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"path"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -163,11 +162,12 @@ func (s *server) convergeQuota(ctx context.Context, who caller, desired desiredS
 }
 
 // errHomeOwnDataset is a limit wanted on a home that is a dataset of its own
-// (quotaOwed): not sent, since it would not reach the home.
-var errHomeOwnDataset = errors.New("the home is a dataset of its own, which a limit on its parent does not reach")
+// (quotaOwed), other than the one it holds: not sent, since Syndra never
+// writes a limit there (owner, 28 Dec 2026).
+var errHomeOwnDataset = errors.New("the home is a dataset of its own, where this add-on writes no limit")
 
-// limitOwnDataset is what the plan and the apply say of a limit wanted on a
-// home that is a dataset of its own (errHomeOwnDataset).
+// limitOwnDataset is what the plan and the apply say of a limit not sent for
+// errHomeOwnDataset.
 const limitOwnDataset = "Home folder limit not set: this home is a dataset of its own, and a limit on its parent does not reach it. " +
 	"Nothing for you to do unless you want this home limited; then make it a plain folder."
 
@@ -183,14 +183,14 @@ func quotaWords(want int64) string {
 // what its roles want: the plan asks it so it plans the limit the apply sets,
 // and the apply asks it before writing.
 //
-// Only for a home that sits in one of the home places, a dataset of its own. A
-// user quota is per dataset, so on a home made by hand somewhere else (a share's
+// Only for a home that sits in one of the home places (homePlaceAt). A user
+// quota is per dataset, so on a home made by hand somewhere else (a share's
 // root, say) it would cap everything the person owns in the whole share.
 //
-// A home that is itself a dataset (made by hand: home_create makes a folder)
-// holds its bytes outside the home place's dataset, so a user quota there does
-// not reach them: a limit is never owed for it, not even to lift its parent's
-// row, and one wanted is errHomeOwnDataset (owner, 28 Dec 2026: no refquota while homes are folders).
+// The limit held is read where it applies (homeDataset). A home that is
+// itself a dataset (made by hand: home_create makes a folder) is never
+// written to (owner, 28 Dec 2026: no refquota while homes are folders): a
+// limit wanted there other than the one it holds is errHomeOwnDataset.
 func (s *server) quotaOwed(ctx context.Context, desired desiredState, home string, uid int64) (dataset string, want int64, owed bool, err error) {
 	if !desired.managed[FieldHomeQuota] || home == "" || (desired.homeQuota == 0 && !desired.homeUnlimited) {
 		return "", 0, false, nil
@@ -203,77 +203,68 @@ func (s *server) quotaOwed(ctx context.Context, desired desiredState, home strin
 	if err != nil {
 		return "", 0, false, fmt.Errorf("read where home folders may go: %w", err)
 	}
-	if places, _ := homePlacesIn(read.shareRead); !slices.Contains(places, path.Dir(home)) {
+	home = path.Clean(home)
+	if !homePlaceAt(read.shares, read.mounts, path.Dir(home)) {
 		return "", 0, false, nil
 	}
-	if ownDataset(read.mounts, home) {
-		if want == 0 {
-			return "", 0, false, nil // already so: its parent's row never reached it
-		}
-		return "", 0, false, errHomeOwnDataset
-	}
-	dataset = datasetAt(read.mounts, path.Dir(home))
-	if dataset == "" {
-		return "", 0, false, nil
-	}
+	dataset, _ = homeDataset(read.mounts, home) // never "": a home place is a dataset
 	var rows []quotaRow
 	if err := s.nas.call(ctx, "pool.dataset.get_quota", []any{dataset, "USER", []any{[]any{"id", "=", uid}}}, &rows); err != nil {
 		return "", 0, false, fmt.Errorf("read the home folder limit: %w", err)
 	}
+	var held int64 // no row is no limit
 	for _, r := range rows {
-		if r.ID == uid && r.Quota == want {
-			return dataset, want, false, nil
+		if r.ID == uid {
+			held = r.Quota
 		}
 	}
-	if want == 0 && len(rows) == 0 {
-		return dataset, want, false, nil // no row is no limit already
+	switch {
+	case held == want:
+		return dataset, want, false, nil
+	case read.mounts.at[home] != "": // a dataset of its own
+		return "", 0, false, errHomeOwnDataset
 	}
 	return dataset, want, true, nil
 }
 
-// humanBytes says a limit the way a person reads one.
 // homeLimits is each home folder's limit as TrueNAS holds it, by uid: the
 // effective one, already combined (design §3: the add-on combines once, and
-// holding is observed), in the field's wire shape ("0" is no limit). Read the
-// way /homes reads usage, one quota table per dataset. An account with no home
-// folder in a share, or whose table could not be read, is left out: its limit
-// is unknown, which is never the same as "no limit". A home that is a dataset
-// of its own has none (ownDataset): its parent's row does not reach it.
+// holding is observed), in the field's wire shape ("0" is no limit), read
+// where it applies, as /homes reads it (homeUsage), one quota table per
+// dataset. Only for a home in a home place, the homes whose limit Syndra
+// manages (quotaOwed). An account with no such home, or whose table could not
+// be read, is left out: its limit is unknown, which is never "no limit".
 func (s *server) homeLimits(ctx context.Context, subjects []Subject) map[int64]string {
 	shares, err := s.enabledShares(ctx)
 	if err != nil {
 		return nil
 	}
-	read, _, err := s.reach(ctx, false)
+	mounts, err := s.datasetMounts(ctx)
 	if err != nil {
 		return nil
 	}
-	out := map[int64]string{}
 	tables := map[string]map[int64]PlaceUsage{}
-	for _, sub := range subjects {
-		if _, inside, ok := shareAt(shares, sub.Home); !ok || inside == "" {
-			continue
-		}
-		if ownDataset(read.mounts, sub.Home) {
-			out[sub.UID] = "0"
-			continue
-		}
-		dataset := datasetAt(read.mounts, path.Dir(sub.Home))
-		if dataset == "" {
-			continue
-		}
-		table, done := tables[dataset]
+	table := func(dataset string) map[int64]PlaceUsage {
+		t, done := tables[dataset]
 		if !done {
-			table = s.userQuotas(ctx, dataset)
-			tables[dataset] = table
+			t = s.userQuotas(ctx, dataset)
+			tables[dataset] = t
 		}
-		if table != nil {
-			out[sub.UID] = strconv.FormatInt(table[sub.UID].QuotaBytes, 10) // no row: no limit
+		return t
+	}
+	out := map[int64]string{}
+	for _, sub := range subjects {
+		if !homePlaceAt(shares, mounts, path.Dir(path.Clean(sub.Home))) {
+			continue
+		}
+		if u, _ := homeUsage(mounts, sub.Home, sub.UID, table); u != nil {
+			out[sub.UID] = strconv.FormatInt(u.QuotaBytes, 10)
 		}
 	}
 	return out
 }
 
+// humanBytes says a limit the way a person reads one.
 func humanBytes(n int64) string {
 	const gib = 1 << 30
 	if n%gib == 0 {
@@ -302,12 +293,26 @@ func (s *server) homePlaces(ctx context.Context) (paths []string, labels map[str
 func homePlacesIn(read shareRead) (paths []string, labels map[string]string) {
 	labels = map[string]string{}
 	for _, p := range read.places {
-		if p.folder != "" && !strings.HasPrefix(p.folder, ".") && read.mounts.at[p.path] != "" {
+		if p.folder != "" && homePlaceAt(read.shares, read.mounts, p.path) {
 			paths = append(paths, p.path)
 			labels[p.path] = p.share + " › " + p.folder
 		}
 	}
 	return uniqueSorted(paths), labels
+}
+
+// homePlaceAt is whether dir is a home place: a folder at the top of an
+// enabled share, not hidden, that is a dataset of its own.
+func homePlaceAt(shares []smbShare, m datasetMap, dir string) bool {
+	if m.at[dir] == "" {
+		return false
+	}
+	for _, sh := range shares {
+		if name, ok := strings.CutPrefix(dir, sh.Path+"/"); ok && name != "" && !strings.Contains(name, "/") && !strings.HasPrefix(name, ".") {
+			return true
+		}
+	}
+	return false
 }
 
 // HomeUsage is one account's home folder: where it is, what is saved in it, and

@@ -284,48 +284,35 @@ func (c memberCount) place(p Place) (*PlaceUsage, string) {
 	return &PlaceUsage{UsedBytes: u.ByUID[c.uid], QuotaBytes: u.Top[c.uid].QuotaBytes}, ""
 }
 
-// homeUsage is what uid holds in the home folder at home, as /homes and the
-// member's card read it: the bytes in the home's own dataset, the limit a
-// user quota on the dataset holding its parent (homeDatasets). nil when
-// either cannot be read, and locked when a locked dataset is why: never 0.
+// homeUsage is what uid holds in the home folder at home, as /homes, the
+// member's card and /subjects (homeLimits) read it: its row in the quota table
+// of the dataset holding its files (homeDataset), the bytes saved there and the
+// limit that applies to it. nil when that cannot be read, and locked when a
+// locked dataset is why: never 0.
 func homeUsage(m datasetMap, home string, uid int64, table func(string) map[int64]PlaceUsage) (u *PlaceUsage, locked bool) {
-	own, parent, locked := homeDatasets(m, home)
+	dataset, locked := homeDataset(m, home)
 	if locked {
 		return nil, true
 	}
-	if own == "" || parent == "" {
+	if dataset == "" {
 		return nil, false
 	}
-	used := table(own)
-	if used == nil {
+	t := table(dataset)
+	if t == nil {
 		return nil, false
 	}
-	u = &PlaceUsage{UsedBytes: used[uid].UsedBytes}
-	if ownDataset(m, home) {
-		return u, false // a limit on its parent does not reach it
-	}
-	limits := table(parent)
-	if limits == nil {
-		return nil, false
-	}
-	u.QuotaBytes = limits[uid].QuotaBytes
-	return u, false
+	row := t[uid] // no row: nothing saved, no limit
+	return &row, false
 }
 
-// ownDataset is whether the home at home is a dataset of its own: one is
-// mounted there, the rule homePlacesIn reads a home place by. Its bytes are
-// then not in the dataset holding its parent, and the user quota there, its
-// limit for a plain folder, does not reach them (tasks 6.10d).
-func ownDataset(m datasetMap, home string) bool {
-	return m.at[home] != ""
-}
-
-// homeDatasets is where a home folder is read, the one rule the card, /homes
-// and storage.home_bytes share: its bytes in its own dataset (datasetAt: a
-// home that is a dataset of its own holds them there, not in the parent), its
-// limit on the dataset holding its parent, where convergeQuota writes it; and
-// locked when either is, since then its files cannot be read.
-func homeDatasets(m datasetMap, home string) (own, parent string, locked bool) {
-	own, parent = datasetAt(m, home), datasetAt(m, path.Dir(home))
-	return own, parent, m.locked[own] || m.locked[parent]
+// homeDataset is the dataset holding a home folder's files: the home's own
+// when it is a dataset of its own (made by hand), else the one holding its
+// parent, a home place. A user quota there is the limit that applies to the
+// home, whoever set it (tasks 6.10d); it is the one rule the card, /homes,
+// /subjects, convergeQuota and storage.home_bytes share. Locked when it, or
+// the dataset around it, is: then its files cannot be read.
+func homeDataset(m datasetMap, home string) (dataset string, locked bool) {
+	home = path.Clean(home)
+	dataset = datasetAt(m, home)
+	return dataset, m.locked[dataset] || m.locked[datasetAt(m, path.Dir(home))]
 }

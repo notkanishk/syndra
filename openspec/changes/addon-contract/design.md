@@ -247,12 +247,13 @@ added where a role needs them.
 
 **Where TrueNAS's home folder limit goes (owner, 28 Dec 2026, tasks 6.10d).**
 A home is a folder `home_create` makes inside the one home dataset, and its
-limit is a ZFS user quota on that dataset (`convergeQuota`). A home that is a
-dataset of its own (made by hand) holds its bytes outside it, where that quota
-does not reach: its limit is none, by one rule (`ownDataset`: a dataset is
-mounted at the home). The add-on writes nothing to the parent for it, the plan
-and the apply say so (`limitOwnDataset`, `quotaOwed`), and `/subjects`, the
-card and `/homes` report no limit on it (`homeLimits`, `homeUsage`).
+limit is a ZFS user quota on that dataset (`convergeQuota`). Every home's limit
+is read from the dataset holding its files (`homeDataset`), whoever set it:
+`/subjects`, the card and `/homes` read the one quota table there
+(`homeLimits`, `homeUsage`), so a limit set by hand on a home that is a
+dataset of its own (made by hand) shows. The add-on never writes a limit
+there: a wanted limit that differs from the one held is not sent, and the plan
+and the apply say so (`limitOwnDataset`, `quotaOwed`).
 No new write path: a `refquota` comes only if homes ever move to one dataset
 each.
 
