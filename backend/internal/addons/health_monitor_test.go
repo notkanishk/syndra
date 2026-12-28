@@ -405,7 +405,8 @@ func TestAStoppedFunctionIsHandedToTheEmitterOncePerChangedReport(t *testing.T) 
 		return nil
 	}
 	t.Cleanup(func() { monitor, releaseVersionHolds, recordFunctionHolds = m, r, rec })
-	held := `{"state":"changed","version":"25.10.7","checked_at":"2026-12-28T09:00:00Z","functions":[{"name":"user.update","effect":"write","verdict":"changed",` +
+	// One field, one fact: a stopped function's schema is unchanged; observed alone says stopped.
+	held := `{"state":"unchanged","version":"25.10.7","checked_at":"2026-12-28T09:00:00Z","functions":[{"name":"user.update","effect":"write","verdict":"unchanged",` +
 		`"observed":[{"subject":"undertaker","detail":"user.update: asked locked: true, read locked: false","narrowed":false,"seen_at":"2026-12-28T08:35:12Z"}]}]}`
 	var report, answer atomic.Value
 	report.Store(held)
@@ -456,10 +457,11 @@ func TestAStoppedFunctionIsHandedToTheEmitterOncePerChangedReport(t *testing.T) 
 	if len(told) != 2 || !reflect.DeepEqual(told[1], want) {
 		t.Fatalf("a fresh monitor hands the records again, for the store to dedupe: %+v", told)
 	}
-	report.Store(`{"state":"unchanged","version":"25.10.7","functions":[{"name":"user.update","effect":"write","verdict":"unchanged"}]}`)
+	// A schema changed is no stop: the verdict and state never make a hold.
+	report.Store(`{"state":"changed","version":"25.10.7","functions":[{"name":"user.update","effect":"write","verdict":"changed"}]}`)
 	_ = ProbeAll(context.Background())
 	if len(told) != 3 || len(told[2]) != 0 {
-		t.Fatalf("a report with no record hands none, which clears the hold: %+v", told)
+		t.Fatalf("a changed schema with no record hands none, which clears the hold: %+v", told)
 	}
 }
 

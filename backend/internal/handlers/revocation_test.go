@@ -479,7 +479,9 @@ func TestARevocationDuringAChangedReportMayWaitForTheAddOn(t *testing.T) {
 	// The report halts on a function the add-on stopped, whatever its state
 	// (VersionCheck.Halts), and the words are the report's own: stopped asks
 	// for Try again, both for the update first. A narrowed record stops one
-	// account, never the function, so it keeps the ordinary ending.
+	// account, never the function: for the person removed (u1) their row ends
+	// at the plan's blocked until Try again (§12.4), so the stopped words; for
+	// anyone else the ordinary ending.
 	own := []addons.ObservedRecord{{Subject: "kane"}}
 	for name, tc := range map[string]struct {
 		report addons.VersionCheck
@@ -491,6 +493,8 @@ func TestARevocationDuringAChangedReportMayWaitForTheAddOn(t *testing.T) {
 			`Not yet applied on \S+: its add-on stopped a function this needs\. Update the add-on, then press Try again on \S+'s page\. Until then, the account there still works\.( The credential|")`},
 		"narrowed": {addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged", Observed: []addons.ObservedRecord{{Subject: "edge", Narrowed: true}}}}},
 			`Not yet applied on \S+\. Until it is, the account there still works\. Syndra applies it by itself when \S+ answers\.( The credential|")`},
+		"narrowed for the person removed": {addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged", Observed: []addons.ObservedRecord{{Subject: "u1", Narrowed: true}}}}},
+			`Not yet applied on \S+: its add-on stopped a function this needs, so this waits until Try again on \S+'s page works\. Until it is applied, the account there still works\.( The credential|")`},
 	} {
 		addonsHealthOf = func(string) addons.HealthState { return addons.HealthState{VersionCheck: tc.report} }
 		body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
@@ -501,17 +505,16 @@ func TestARevocationDuringAChangedReportMayWaitForTheAddOn(t *testing.T) {
 
 	propagation.SetDrainEvery(0)
 	t.Cleanup(func() { propagation.SetDrainEvery(time.Minute) })
-	for _, state := range []string{addons.CheckChanged, "unchanged", "unread", ""} {
-		addonsHealthOf = func(string) addons.HealthState {
-			return addons.HealthState{VersionCheck: addons.VersionCheck{State: state}}
-		}
+	stopped := addons.VersionCheck{State: "unchanged", Functions: []addons.VersionFunction{{Name: "user.update", Verdict: "unchanged", Observed: own}}}
+	for _, report := range []addons.VersionCheck{{State: addons.CheckChanged}, {State: "unchanged"}, {State: "unread"}, {}, stopped} {
+		addonsHealthOf = func(string) addons.HealthState { return addons.HealthState{VersionCheck: report} }
 		body := revoke(`{"reason":"offboarding","confirmed":true}`).Body.String()
 		until := " Until it is, the account there still works."
-		if state == addons.CheckChanged {
+		if report.Halts() {
 			until = " Until it is applied, the account there still works."
 		}
 		if strings.Contains(body, "by itself") || !strings.Contains(body, until+" It waits in Pending changes until you press Send.") {
-			t.Errorf("drain off, report %q: want the Send step: %s", state, body)
+			t.Errorf("drain off, report %+v: want the Send step: %s", report, body)
 		}
 	}
 

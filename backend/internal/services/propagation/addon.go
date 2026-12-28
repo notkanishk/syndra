@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -497,30 +498,12 @@ func BusyHalted(target string) *time.Time {
 // at the plan's blocked, so their removals wait on no function
 // (design-version-check §12.4).
 func Waiting(ctx context.Context, target string, report addons.VersionCheck) (removals int, byFunction map[string]int, err error) {
-	var narrowed []string
-	for _, f := range report.Functions {
-		for _, r := range f.Observed {
-			if r.Narrowed {
-				narrowed = append(narrowed, r.Subject)
-			}
-		}
-	}
+	narrowed := narrowedSubjects(report)
 	halts := report.Halts()
 	if !halts && narrowed == nil {
 		return 0, nil, nil
 	}
-	// The functions the report holds: nil when it names none, the
-	// whole-version gate's report, under which every function is held; none
-	// when it does not halt.
-	var held []string
-	if len(report.Functions) > 0 || !halts {
-		held = []string{}
-	}
-	for _, f := range report.Functions {
-		if halts && f.Held() {
-			held = append(held, f.Name)
-		}
-	}
+	held := heldFunctions(report)
 	if removals, err = countRemovals(ctx, target, held, narrowed); err != nil {
 		return 0, nil, err
 	}
@@ -606,7 +589,7 @@ func versionHeldWhy(system string, row models.PendingPropagation, held []string,
 // stands, §12.2), so Try again; update, some held function changed, missing
 // or not listed as stopped, or a hold naming none (the whole-version gate),
 // so an update. The one reading of it: a held row's sentence
-// (versionHeldWhy) and a removal not yet sent (ReportNeeds) say the same.
+// (versionHeldWhy) and a removal not yet sent (RemovalNeeds) say the same.
 func holdNeeds(report addons.VersionCheck, held []string) (stopped, update bool) {
 	update = len(held) == 0
 	for _, name := range held {
@@ -617,20 +600,53 @@ func holdNeeds(report addons.VersionCheck, held []string) (stopped, update bool)
 	return stopped, update
 }
 
-// ReportNeeds is holdNeeds for every function report holds
-// (VersionFunction.Held): what a change not yet sent may wait on. Neither
-// when the report does not halt (VersionCheck.Halts).
-func ReportNeeds(report addons.VersionCheck) (stopped, update bool) {
-	if !report.Halts() {
-		return false, false
+// RemovalNeeds is what subject's removal, not yet sent, waits on, read
+// against report: holdNeeds for every function the report holds
+// (heldFunctions), and stopped too when a narrowed record names subject,
+// whose row ends at the plan's blocked until Try again (§12.4). A narrowed
+// record for anyone else holds nothing of subject's. Neither when the
+// report does not halt (VersionCheck.Halts) and names no narrowed subject.
+//
+// ponytail: every held function counts, since a removal not yet sent has no
+// held_by and Syndra forecasts no change's functions (§14, "nothing
+// forecast"); exact per removal only once the add-on names them.
+func RemovalNeeds(report addons.VersionCheck, subject string) (stopped, update bool) {
+	if report.Halts() {
+		stopped, update = holdNeeds(report, heldFunctions(report))
 	}
+	return stopped || slices.Contains(narrowedSubjects(report), subject), update
+}
+
+// heldFunctions is the names of the functions report holds
+// (VersionFunction.Held) while it halts: nil when it halts naming none, the
+// whole-version gate's report, under which every function is held; empty
+// when it does not halt. The one reading for Waiting and RemovalNeeds.
+func heldFunctions(report addons.VersionCheck) []string {
+	halts := report.Halts()
 	var held []string
+	if len(report.Functions) > 0 || !halts {
+		held = []string{}
+	}
 	for _, f := range report.Functions {
-		if f.Held() {
+		if halts && f.Held() {
 			held = append(held, f.Name)
 		}
 	}
-	return holdNeeds(report, held)
+	return held
+}
+
+// narrowedSubjects is every account a narrowed record of report stands for:
+// the add-on stopped a function for that account only (§12.2).
+func narrowedSubjects(report addons.VersionCheck) []string {
+	var out []string
+	for _, f := range report.Functions {
+		for _, r := range f.Observed {
+			if r.Narrowed {
+				out = append(out, r.Subject)
+			}
+		}
+	}
+	return out
 }
 
 // functionOf is the report's entry for name; zero when it lists none.

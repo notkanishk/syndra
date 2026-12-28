@@ -826,7 +826,7 @@ func probe(ctx context.Context, target string) {
 	if _, err := Get(target); err != nil {
 		return
 	}
-	_, _ = lockedRead(ctx, target, true)
+	_, _ = lockedRead(ctx, target, foldMisses)
 }
 
 // ReasonCheckInProgress is Try again's read that could not take the target's
@@ -852,7 +852,7 @@ func Recheck(ctx context.Context, target string) TargetHealth {
 	if _, err := Get(target); err != nil {
 		return TargetHealth{Outcome: OutcomeUnreached, Err: err}
 	}
-	h, err := lockedRead(ctx, target, false)
+	h, err := lockedRead(ctx, target, answersOnly)
 	switch {
 	case errors.Is(err, errWriterBusy):
 		return TargetHealth{Outcome: OutcomeUnreached, Err: err, Why: Why{Reason: ReasonCheckInProgress}}
@@ -861,6 +861,13 @@ func Recheck(ctx context.Context, target string) TargetHealth {
 	}
 	return h
 }
+
+// lockedRead's misses: the probe folds a miss into the monitor (foldMisses);
+// Recheck keeps an answer only (answersOnly), as Health says.
+const (
+	foldMisses  = true
+	answersOnly = false
+)
 
 // lockedRead is the probe's and Recheck's one step as the target's writer
 // (healthMonitor.writer): take the writer, read with a fresh probeTimeout,

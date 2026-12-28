@@ -317,7 +317,7 @@ function notSentWords(system: string) {
  * A system's add-on stopped a function after a change didn't take, and later used it again
  * (design-version-check §12.2; owner, 28 Dec 2026). The system is the row's resource, the function
  * its details' as the add-on names it. A narrowed hold names its account, the row's person, in the
- * slot; a function-wide one names none, so its template has no slot. The person's own page says the
+ * slot after the function; a function-wide one names none, so its template has no slot. The person's own page says the
  * line without them.
  */
 const FUNCTION_HELD = "addon.function_held";
@@ -325,8 +325,10 @@ const FUNCTION_CLEARED = "addon.function_cleared";
 
 function holdWords(held: boolean, system: string, details?: Record<string, unknown>) {
   const fn = typeof details?.function === "string" && details.function ? details.function : "a function";
-  const verb = held ? `${system}'s add-on stopped ${fn} after a change didn't take` : `${system}'s add-on uses ${fn} again`;
-  return { verb, template: details?.narrowed === true ? `${verb} for {}` : verb, passive: verb, destructive: false };
+  const words = (account: string) =>
+    held ? `${system}'s add-on stopped ${fn}${account} after a change didn't take` : `${system}'s add-on uses ${fn}${account} again`;
+  const verb = words("");
+  return { verb, template: details?.narrowed === true ? words(" for {}") : verb, passive: verb, destructive: false };
 }
 
 function landedWords(target: string, nameOf: (target: string) => string) {

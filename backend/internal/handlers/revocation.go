@@ -182,7 +182,7 @@ func handleRevokeTargetAccess(w http.ResponseWriter, r *http.Request) {
 		"recorded_at":  recordedAt,
 		"landed_at":    nil,
 		"rotated":      rotated,
-		"detail":       notYetLanded(r.Context(), target, system, rotated),
+		"detail":       notYetLanded(r.Context(), target, subject, system, rotated),
 	}
 	if rotated {
 		body["operation"] = res.OperationID
@@ -199,13 +199,13 @@ func handleRevokeTargetAccess(w http.ResponseWriter, r *http.Request) {
 // not yet applied, why when the monitor holds the system down, that the
 // account still works until it lands, and who applies it: Syndra by itself or,
 // with the background drain off, the operator's Send. While the add-on's
-// version report halts (VersionCheck.Halts), the add-on may hold this
-// removal for an update or for Try again rather than for an answer
-// (design-version-check §12.2, §14); the row is not sent before this reply,
-// so the report is the one fact there is, read once (propagation.ReportNeeds,
-// the held row's own reading), and the reply names no function (copy guide
-// §19).
-func notYetLanded(ctx context.Context, target, system string, rotated bool) string {
+// version report halts (VersionCheck.Halts), or a narrowed record names
+// subject, the add-on may hold this removal for an update or for Try again
+// rather than for an answer (design-version-check §12.2, §12.4, §14); the row
+// is not sent before this reply, so the report and subject are the facts there
+// are, read once (propagation.RemovalNeeds, the held row's own reading), and
+// the reply names no function (copy guide §19).
+func notYetLanded(ctx context.Context, target, subject, system string, rotated bool) string {
 	out := "Recorded. Not yet applied on " + system + "."
 	until := " Until it is, the account there still works."
 	sends := " Syndra applies it by itself when " + system + " answers."
@@ -213,7 +213,7 @@ func notYetLanded(ctx context.Context, target, system string, rotated bool) stri
 		_, product := systemAndProduct(ctx, target)
 		out = "Recorded. Not yet applied on " + system + ": " + whySentence(system, product, why, false)
 		until = " Until it is applied, the account there still works."
-	} else if stopped, update := propagation.ReportNeeds(addonsHealthOf(target).VersionCheck); stopped || update {
+	} else if stopped, update := propagation.RemovalNeeds(addonsHealthOf(target).VersionCheck, subject); stopped || update {
 		until, sends = " Until it is applied, the account there still works.", ""
 		switch {
 		case stopped && update:
