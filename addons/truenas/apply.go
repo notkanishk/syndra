@@ -1106,18 +1106,9 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 	if !c.writes() {
 		// Nothing for user.update. The limit is its own call, and may still be
 		// owed.
-		// The limit's read is still before any write; its set is a write of its
-		// own, answered as send answers it.
-		dataset, want, owed, err := s.quotaOwed(ctx, desired, homeAfter, current.UID)
+		quota, err := s.convergeQuota(ctx, who, desired, homeAfter, current.UID)
 		if err != nil {
-			err = readBeforeWrite(err)
 			return ApplyOutcome{}, statusFor(err), err
-		}
-		quota := ""
-		if owed {
-			if quota, err = s.setQuota(ctx, who, dataset, want, current.UID); err != nil {
-				return ApplyOutcome{}, statusFor(err), err
-			}
 		}
 		if quota != "" {
 			detail := quota

@@ -151,11 +151,6 @@ func (s *server) convergeQuota(ctx context.Context, who caller, desired desiredS
 		// Only the limit's reads so far: the limit itself was not sent.
 		return "", readBeforeWrite(err)
 	}
-	return s.setQuota(ctx, who, dataset, want, uid)
-}
-
-// setQuota is convergeQuota's write, for a limit quotaOwed found owed.
-func (s *server) setQuota(ctx context.Context, who caller, dataset string, want, uid int64) (string, error) {
 	if err := s.send(ctx, who, "pool.dataset.set_quota", []any{dataset, []any{map[string]any{
 		"quota_type": "USER", "id": strconv.FormatInt(uid, 10), "quota_value": want,
 	}}}, nil); err != nil {
