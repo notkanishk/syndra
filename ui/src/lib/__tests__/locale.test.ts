@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { formatLimit } from "@/lib/fields";
 import { formatShortDate, formatBytes } from "@/lib/format";
 import {
   displayLocale,
@@ -90,6 +91,8 @@ describe("the display locale", () => {
     expect(formatValue(1234.5, "count")).toBe("1.234,5");
     expect(formatDecimal(1.5)).toBe("1,5");
     expect(formatBytes(1536)).toBe("1,5 KiB");
+    // A limit keeps the locale's decimal separator and takes no grouping, as the add-on writes it.
+    expect(formatLimit(1023.5 * 2 ** 30, "bytes")).toBe("1023,5 GiB");
   });
 
   it("orders names in the locale: å after z in Swedish, with the As in English", () => {

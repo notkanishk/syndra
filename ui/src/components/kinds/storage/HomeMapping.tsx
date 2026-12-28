@@ -89,7 +89,7 @@ export function HomeChoice({
                     <span className="w-[110px]">
                       <Input
                         dense
-                        aria-label="Limit in GB"
+                        aria-label="Limit in GiB"
                         type="number"
                         min={1}
                         inputMode="decimal"
@@ -97,7 +97,7 @@ export function HomeChoice({
                         onChange={(e) => onGb(e.target.value)}
                       />
                     </span>
-                    <span className="text-body text-muted">GB</span>
+                    <span className="text-body text-muted">GiB</span>
                   </span>
                 )}
               </span>

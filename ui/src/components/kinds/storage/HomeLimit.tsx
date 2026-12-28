@@ -45,7 +45,7 @@ function useRoleLabel() {
     role ? roleName(resolver.resolveRole(role.project_id, role.role_key).value?.display_name, role.role_key) : "";
 }
 
-/** "Home folder up to 20 GB, from Fabrication lead", and what is owed about it. */
+/** "Home folder up to 20 GiB, from Fabrication lead", and what is owed about it. */
 export function HomeLine({ home }: { home: AccountHome }) {
   const roleLabel = useRoleLabel();
   if (!home.gives_home && !home.own) return null;
@@ -157,7 +157,7 @@ export function LimitDialog({
   // Why Save is off, in the order MergeFindings words it: the fields first, then the record, then the day.
   const saveReason =
     schemaReason(schemaState, system) ??
-    (!reason.trim() ? "Say why. This becomes the record of the decision." : date === "" ? "Pick the day it ends or is reviewed." : !sized ? "Say how large the limit is, in GB." : undefined);
+    (!reason.trim() ? "Say why. This becomes the record of the decision." : date === "" ? "Pick the day it ends or is reviewed." : !sized ? "Say how large the limit is, in GiB." : undefined);
   const from = roleLabel(home.roles_limit_from);
   const rolesWords = home.roles_limit === undefined ? "no limit" : `up to ${gbWords(home.roles_limit)}`;
   const busy = set.isPending || lift.isPending;
@@ -213,9 +213,9 @@ export function LimitDialog({
             {kind === "size" && (
               <span className="flex items-center gap-2">
                 <span className="w-[110px]">
-                  <Input dense aria-label="Limit in GB" type="number" min={1} value={gb} onChange={(e) => setGb(e.target.value)} />
+                  <Input dense aria-label="Limit in GiB" type="number" min={1} value={gb} onChange={(e) => setGb(e.target.value)} />
                 </span>
-                <span className="text-body text-muted">GB</span>
+                <span className="text-body text-muted">GiB</span>
               </span>
             )}
           </span>

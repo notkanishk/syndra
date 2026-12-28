@@ -33,6 +33,6 @@ export const PLENTY_BELOW = 0.5;
  */
 export function roomLine(used: number, quota: number): string | null {
   if (quota <= 0 || used >= quota) return null;
-  const left = formatBytes(quota - used);
+  const left = formatBytes(quota - used, { upToGiB: true }); // in the limit's unit, as the meter's "of" line
   return used < quota * PLENTY_BELOW ? "Plenty of room." : `${left} left.`;
 }

@@ -154,7 +154,7 @@ describe("status meters", () => {
 
   it("shows used against the limit in the unit's words, with a meter", () => {
     show(status({ meters: [{ label: "makers", used: 19 * GB, limit: 50 * GB, unit: "bytes" }] }));
-    expect(screen.getByText(/19 GB · of 50 GB/)).toBeInTheDocument();
+    expect(screen.getByText(/19 GiB · of 50 GiB/)).toBeInTheDocument();
     const meter = screen.getByRole("meter", { name: "makers" });
     expect(meter).toHaveAttribute("aria-valuemax", String(50 * GB));
     expect(meter).toHaveAttribute("aria-valuenow", String(19 * GB));
@@ -162,7 +162,7 @@ describe("status meters", () => {
 
   it("says no limit, and draws no bar, when there is no ceiling", () => {
     show(status({ meters: [{ label: "scratch", used: 3 * GB, unit: "bytes" }] }));
-    expect(screen.getByText(/3 GB · no limit/)).toBeInTheDocument();
+    expect(screen.getByText(/3 GiB · no limit/)).toBeInTheDocument();
     expect(screen.queryByRole("meter")).toBeNull();
   });
 

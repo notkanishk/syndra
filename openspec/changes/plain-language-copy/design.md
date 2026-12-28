@@ -116,7 +116,7 @@ The character is in *when* she speaks and *how exactly*, not in extra words. Str
    which part. The reader must never have to guess whether to try again.
 7. **Say what to do next**, when there is something to do — and say where.
    "Ask makerspace staff" is a next step. "Contact an administrator" is not.
-8. **Numbers carry their unit and their whole.** "3 of 12 people", "2.4 GB",
+8. **Numbers carry their unit and their whole.** "3 of 12 people", "2.4 GiB",
    "in 14 days", never a bare "3".
 9. **Times are absolute and relative together** where the gap matters:
    "12 Sep (in 14 days)". A relative time alone rots; an absolute one alone
@@ -924,7 +924,7 @@ An add-on that reports statistics (feature `stats`) gets the same four surfaces 
 | A unit's group heading, seconds | Durations |
 | A unit's group heading, grams | Weights |
 
-One meter draws every "used of limit" in the product (`components/ui/Meter.tsx`): 90% and over turns it warn and writes "nearly full" beside the bar, the limit itself writes "full", and the word is never left to the colour. A statistic never draws a meter of its own (A-23 Q4): the home folder's month sits under the storage card's meter, its band scaled to the limit that meter is over ("{limit} limit"), and the usage card on those pages leaves that metric out, so it is said once. Units are the registry's (`registry/units.json`): count plain, items "3 items", bytes in binary steps with one decimal ("18.4 GiB", as the storage card says it), seconds as minutes or hours, grams as g or kg. A band is scaled to the limit Syndra **read** (the storage card's number); with none read, or a limit of 0 ("no limit"), it is on its own scale with no limit line, never a guessed one. Rows are in the order the backend sends them (alphabetical by label, then by breakdown).
+One meter draws every "used of limit" in the product (`components/ui/Meter.tsx`): 90% and over turns it warn and writes "nearly full" beside the bar, the limit itself writes "full", and the word is never left to the colour. A statistic never draws a meter of its own (A-23 Q4): the home folder's month sits under the storage card's meter, its band scaled to the limit that meter is over ("{limit} limit"), and the usage card on those pages leaves that metric out, so it is said once. Units are the registry's (`registry/units.json`): count plain, items "3 items", bytes in binary steps with one decimal ("18.4 GiB", as the storage card says it); a limit, an amount someone set, is whole when exact and goes no higher than GiB ("50 GiB", "1.5 GiB", "1024 GiB"), as the add-on says it in a plan (6.10d-5). A limit is written without thousands grouping and with the locale's decimal separator ("1023.5 GiB", "1023,5 GiB"). A used amount beside a limit stops at GiB too ("1536.0 GiB of 2048 GiB"). The dialog that takes a limit asks in GiB. Seconds read as minutes or hours, grams as g or kg. Owner-pending: the dialog's inputs ("GiB", field "Limit in GiB"); its error "Say how large the limit is, in GiB."; limits never above GiB ("1024 GiB"); "-1 B now". A band is scaled to the limit Syndra **read** (the storage card's number); with none read, or a limit of 0 ("no limit"), it is on its own scale with no limit line, never a guessed one. Rows are in the order the backend sends them (alphabetical by label, then by breakdown).
 
 ## 16. The system page, after the visual check (addon-contract slice 7r)
 

@@ -1,3 +1,4 @@
+import { limitBytes } from "@/lib/format";
 import { formatDecimal } from "@/lib/locale";
 
 /**
@@ -54,16 +55,12 @@ export function isLifecycleField(schema: EntitlementField[] | undefined, name: s
   return role === "account" || role === "channel";
 }
 
-const GB = 1024 ** 3;
-const MB = 1024 ** 2;
-const KB = 1024;
-
 function plain(n: number): string {
   return Number.isInteger(n) ? String(n) : formatDecimal(n);
 }
 
 /**
- * A limit's number, in its unit's own words: "20 GB", "90 minutes", "3 items".
+ * A limit's number, in its unit's own words: "20 GiB", "90 minutes", "3 items".
  * `unlimited` is the field's, so the caller says "no limit" for that value
  * before it gets here; a value that is not a number is returned as it came.
  */
@@ -72,10 +69,7 @@ export function formatLimit(value: string | number, unit: string | undefined): s
   if (!Number.isFinite(n)) return String(value);
   switch (unit) {
     case "bytes":
-      if (n >= GB) return `${plain(n / GB)} GB`;
-      if (n >= MB) return `${plain(n / MB)} MB`;
-      if (n >= KB) return `${plain(n / KB)} KB`;
-      return `${n} bytes`;
+      return limitBytes(n);
     case "seconds":
       if (n >= 3600 && n % 3600 === 0) return `${n / 3600} ${n === 3600 ? "hour" : "hours"}`;
       if (n >= 60 && n % 60 === 0) return `${n / 60} ${n === 60 ? "minute" : "minutes"}`;

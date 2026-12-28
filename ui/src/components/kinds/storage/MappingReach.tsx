@@ -101,7 +101,7 @@ export function OpensRows({
   );
 }
 
-/** "Home folder, up to 20 GB, in main › homes", read only: its one write place is the dialog (A-03 §2). */
+/** "Home folder, up to 20 GiB, in main › homes", read only: its one write place is the dialog (A-03 §2). */
 export function MappingHomeLine({ quota, homeRoot }: { quota: string | undefined; homeRoot: string }) {
   return (
     <span className="text-small leading-[1.5] text-muted">

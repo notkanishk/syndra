@@ -270,17 +270,41 @@ export function expiryLabel(
  * and they disagreed: one divided by 1024 and labelled the result KB/MB/GB,
  * which names a quantity 2.4% smaller than the one it printed by the time it
  * reaches terabytes. Binary steps get binary names.
+ *
+ * The unit is picked after rounding, so one byte short of 1 MiB is "1.0 MiB",
+ * never "1024.0 KiB". `upToGiB` is a used amount beside a limit: it stops at
+ * the limit's largest unit, so the pair reads in one, and
+ * ungrouped, as the limit beside it is.
  */
-export function formatBytes(bytes: number): string {
-  const units = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+export function formatBytes(bytes: number, { upToGiB = false }: { upToGiB?: boolean } = {}): string {
+  return sayBytes(bytes, upToGiB, false);
+}
+
+/**
+ * An amount someone set, the add-on's way (`humanBytes`, addons/truenas/home.go):
+ * whole when exact, no unit above GiB and no grouping. Say a limit through
+ * `formatLimit` (lib/fields.ts), its one caller.
+ */
+export function limitBytes(bytes: number): string {
+  return sayBytes(bytes, true, true);
+}
+
+function sayBytes(bytes: number, upToGiB: boolean, wholeWhenExact: boolean): string {
+  const units = upToGiB ? ["B", "KiB", "MiB", "GiB"] : ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
   let value = bytes;
   let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
+  while (Math.round(value * 10) >= 10240 && unit < units.length - 1) {
     value /= 1024;
     unit += 1;
   }
   // One decimal place above bytes; nobody needs "1.0 B".
-  return unit === 0 ? `${Math.round(value)} B` : `${formatDecimal(value)} ${units[unit]}`;
+  const said =
+    wholeWhenExact && Number.isInteger(value)
+      ? String(value)
+      : unit === 0
+        ? String(Math.round(value))
+        : formatDecimal(value, 1, { useGrouping: !upToGiB });
+  return `${said} ${units[unit]}`;
 }
 
 /**

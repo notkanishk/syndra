@@ -106,9 +106,9 @@ describe("a person's network storage (A-10 Part 1)", () => {
     // Nobody but the person sets it, so the row links nowhere.
     expect(within(rowOf("Password")).queryByRole("link")).toBeNull();
     const home = rowOf("Home folder");
-    expect(within(home).getByText("18.4 GB of 50 GB")).toBeInTheDocument();
-    expect(within(home).getByText(/Up to 50 GB, their own · ends 28 Nov/)).toBeInTheDocument();
-    expect(within(home).getByText("In place of the 20 GB their Fabrication lead role gives.")).toBeInTheDocument();
+    expect(within(home).getByText("18.4 GiB of 50 GiB")).toBeInTheDocument();
+    expect(within(home).getByText(/Up to 50 GiB, their own · ends 28 Nov/)).toBeInTheDocument();
+    expect(within(home).getByText("In place of the 20 GiB their Fabrication lead role gives.")).toBeInTheDocument();
     expect(within(home).getByRole("link", { name: /Set on TrueNAS's page/ })).toHaveAttribute(
       "href",
       "/system/targets/truenas?person=u1#accounts",
@@ -169,7 +169,7 @@ describe("a person's network storage (A-10 Part 1)", () => {
     show(view({ account: undefined, storage: undefined, home: { subject_id: "u1", username: "", gives_home: true, roles_limit: 20 * GB, roles_limit_from: lead }, preview: [renders] }));
     expect(screen.getByRole("link", { name: /Waiting for you to send/ })).toHaveAttribute("href", "/governance/pending?person=u1");
     expect(screen.getByText("Opens once their account is made")).toBeInTheDocument();
-    expect(screen.getByText("Up to 20 GB, from their Fabrication lead role")).toBeInTheDocument();
+    expect(screen.getByText("Up to 20 GiB, from their Fabrication lead role")).toBeInTheDocument();
     expect(screen.getByText("renders")).toBeInTheDocument();
   });
 
@@ -203,7 +203,6 @@ describe("a person's network storage (A-10 Part 1)", () => {
       view({
         health: "addon_unreachable",
         read: { state: "none", why: { reason: "addon_unreachable", cause: "no_answer" } },
-        home: { ...view().home!, used_bytes: undefined, quota_bytes: undefined },
       }),
     );
     expect(screen.getByText("TrueNAS's add-on isn't answering")).toBeInTheDocument();
@@ -211,7 +210,7 @@ describe("a person's network storage (A-10 Part 1)", () => {
     expect(screen.getByText(/Syndra can't reach TrueNAS's add-on\. Check that its container is running\./)).toBeInTheDocument();
     expect(screen.queryByText("Home folder")).toBeNull();
     expect(screen.queryByText("Folders")).toBeNull();
-    expect(screen.queryByText(/GB of/)).toBeNull();
+    expect(screen.queryByText(/ of \d/)).toBeNull();
   });
 
   it("not read while the add-on answers (a refusal): the why once, with no Notice and no rows", () => {
@@ -262,6 +261,17 @@ describe("a person's network storage (A-10 Part 1)", () => {
     show(view({ home: { ...view().home!, used_bytes: 46 * GB } }));
     expect(screen.getByText("nearly full")).toBeInTheDocument();
     expect(screen.getByRole("meter").firstElementChild).toHaveClass("bg-warn");
+  });
+
+  it("says a used amount with one decimal, in the limit's unit beside it", () => {
+    show(view({ home: { ...view().home!, used_bytes: 1536 * GB, quota_bytes: 2048 * GB } }));
+    expect(within(rowOf("Home folder")).getByText("1536.0 GiB of 2048 GiB")).toBeInTheDocument();
+  });
+
+  it("says what was in a folder as a used amount when an own limit ended", () => {
+    const home = { ...view().home!, own: undefined, used_bytes: 34 * GB, own_ended: { bytes: 50 * GB, ended_at: "2026-11-30T12:00:00Z" } };
+    show(view({ home }));
+    expect(within(rowOf("Home folder")).getByText(/ended on .* with 34\.0 GiB in their folder/)).toBeInTheDocument();
   });
 
   it("draws the home folder's month under its meter, before the limit lines (A-23 R1)", () => {
