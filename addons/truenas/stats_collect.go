@@ -469,7 +469,7 @@ func (s *server) collectUsage(ctx context.Context, now time.Time, snap Snapshot,
 	lockedHomeOf := map[string][]string{}
 	for _, sub := range snap.Subjects {
 		sh, inside, ok := shareAt(shares, sub.Home)
-		if _, locked := homeDataset(mounts, sub.Home); ok && inside != "" && locked {
+		if _, _, _, locked := homeAt(shares, mounts, sub.Home); ok && inside != "" && locked {
 			if subject, bound := bound[sub.UID]; bound {
 				lockedHomeOf[sh.Name] = append(lockedHomeOf[sh.Name], subject)
 			}
@@ -534,7 +534,7 @@ func (s *server) collectUsage(ctx context.Context, now time.Time, snap Snapshot,
 	}
 
 	// storage.home_bytes: the datasets holding home folders (each home's
-	// own, as the live read resolves it: homeDataset), read whole, or not
+	// own, as the live read resolves it: homeAt), read whole, or not
 	// sampled. A locked home affects only itself (owner, 21 Nov 2026): it
 	// has no point and a gap over its person's own series, everyone else's
 	// are sampled, and the total is partial, with a gap over the total alone
@@ -552,7 +552,7 @@ func (s *server) collectUsage(ctx context.Context, now time.Time, snap Snapshot,
 		if !ok || inside == "" {
 			continue
 		}
-		dataset, locked := homeDataset(mounts, sub.Home)
+		dataset, _, _, locked := homeAt(shares, mounts, sub.Home)
 		if locked { // never read, never a 0
 			where := sh.Name
 			if dir := path.Dir(inside); dir != "." {

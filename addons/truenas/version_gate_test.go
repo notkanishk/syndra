@@ -303,7 +303,7 @@ func TestALockIsNotHeldByAnOptionalRead(t *testing.T) {
 // is sent and the limit is not, read or written, so it stays unknown.
 func TestALockIsNotHeldByItsLimit(t *testing.T) {
 	const body = `{"call_id":"c1","subject":"sub-1","email":"charlotte@example.edu","desired":{"enabled":false,"home_quota":["10737418240"]}}`
-	for _, f := range []string{"", "pool.dataset.get_quota", "pool.dataset.set_quota", "sharing.smb.query", "filesystem.getacl"} {
+	for _, f := range []string{"", "pool.dataset.get_quota", "pool.dataset.set_quota", "sharing.smb.query", "pool.dataset.query"} {
 		s, m := homeServer(t, homeUser, map[string]string{"pool.dataset.get_quota": `[]`}, nil)
 		if f != "" {
 			changing(t, s, f)

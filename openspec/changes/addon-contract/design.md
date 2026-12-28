@@ -248,7 +248,7 @@ added where a role needs them.
 **Where TrueNAS's home folder limit goes (owner, 28 Dec 2026, tasks 6.10d).**
 A home is a folder `home_create` makes inside the one home dataset, and its
 limit is a ZFS user quota on that dataset (`convergeQuota`). Every home's limit
-is read from the dataset holding its files (`homeDataset`), whoever set it:
+is read from the dataset holding its files (`homeAt`), whoever set it, for every home in a share:
 `/subjects`, the card and `/homes` read the one quota table there
 (`homeLimits`, `homeUsage`), so a limit set by hand on a home that is a
 dataset of its own (made by hand) shows. The add-on never writes a limit

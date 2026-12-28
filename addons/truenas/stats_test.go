@@ -1247,7 +1247,7 @@ func TestALockedNestedDatasetIsNeverZero(t *testing.T) {
 // counted, /homes is whole, nobody else's card is partial, everyone else's
 // home series has its day, and only the total is partial, its gap saying
 // where the locked folder is without naming its account. Locked by its own
-// dataset or by its parent's (homeDataset, one rule for the card, /homes
+// dataset or by its parent's (homeAt, one rule for the card, /homes
 // and the collector).
 func TestALockedHomeAffectsOnlyThatHome(t *testing.T) {
 	for _, locked := range []string{"tank/main/home_dir/rey_mysterio", "tank/main/home_dir"} {
