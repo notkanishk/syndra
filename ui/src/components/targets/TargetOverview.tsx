@@ -705,12 +705,12 @@ function ReconcileControl({ target, addonNotRead }: { target: string; addonNotRe
             // step true of it: a refused read is fixed, not waited out.
             <span className="text-warn-text">
               The check stopped before it concluded anything.{" "}
-              {result.reason ? `${whyNotChecked(result.reason)} ` : ""}
+              {result.reason ? `${whyNotChecked(result.reason, name)} ` : ""}
               {result.reason === "read_refused"
                 ? `Check ${name}'s add-on, then check again.`
                 : result.reason === "addon_held" || result.reason === "addon_outdated"
                   ? // A version hold or an old add-on is lifted by an update, never by waiting (PR 282 fix round 3).
-                    "Check again once the add-on is updated."
+                    "Update the add-on, then check again."
                   : `Nothing was learned about ${name}; try again once it is reachable.`}
             </span>
           ) : (
@@ -732,7 +732,7 @@ function ReconcileControl({ target, addonNotRead }: { target: string; addonNotRe
         // A pass that concluded nothing must not read as a clean one.
         <CardRow>
           <span className="text-small text-warn-text">
-            Nothing was concluded: {result.reason ? whyNotChecked(result.reason) : `${name} could not be read.`}
+            Nothing was concluded: {result.reason ? whyNotChecked(result.reason, name) : `${name} could not be read.`}
           </span>
         </CardRow>
       )}

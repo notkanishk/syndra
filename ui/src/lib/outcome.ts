@@ -80,6 +80,8 @@ export const cooldownNext = (seconds: number) => (seconds > 0 ? `You can try aga
 
 /** The step a change waiting for its send leaves; ActionOutcome draws it as the NextStep link. */
 export const SEND_IT = "Press Send on Pending changes.";
+/** The step while the add-on holds changes for an update, the drain's outcome and the version notice alike. */
+export const UPDATE_THEN_WAITED = "Update the add-on. What waited is then sent, or waits for you in Pending changes.";
 
 /** A change that goes on its own, with nothing to say about when. */
 export const SENDS_ITSELF_NEXT = `${NOTHING_TO_DO} Syndra sends it on its own and says on Home if it stops sending it.`;

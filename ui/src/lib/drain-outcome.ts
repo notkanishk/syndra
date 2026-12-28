@@ -1,4 +1,4 @@
-import { DRAIN_UNKNOWN_NEXT, type ActionOutcome, type AutoRetry, type OutcomeKind } from "@/lib/outcome";
+import { DRAIN_UNKNOWN_NEXT, UPDATE_THEN_WAITED, type ActionOutcome, type AutoRetry, type OutcomeKind } from "@/lib/outcome";
 import { formatWhen } from "@/lib/format";
 import type { DrainResult } from "@/lib/queries/usePropagation";
 
@@ -203,12 +203,15 @@ export function describeDrain(
         next: DRAIN_UNKNOWN_NEXT,
       };
     }
+    // A held change still needs the update: never "Nothing for you to do." (drain off says it in the detail).
+    const update = auto && held ? { next: UPDATE_THEN_WAITED } : {};
     if (errored) {
       // The held and unanswered rows of the same send stay in the summary beside the unrecorded one.
       return auto
         ? {
             tone: "warning",
             sendsItself: true,
+            ...update,
             message: `${counts}.`,
             detail: ["Syndra could not record how a change went. It settles it on its own at the next try; each change below says when.", waitsSaid]
               .filter(Boolean)
@@ -228,6 +231,7 @@ export function describeDrain(
     return {
       tone: "warning",
       ...(auto ? { sendsItself: true } : {}),
+      ...update,
       message: `${counts}.`,
       detail: waitsSaid,
     };

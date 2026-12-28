@@ -337,7 +337,7 @@ function reasonWords(reason: string): string {
       return "Its add-on is older than this Syndra, so Syndra stopped checking it. Update the add-on from the same release as Syndra.";
     // A version hold (design-version-check §6.1, §14): the app changed under its add-on, which is not old.
     case "addon_held":
-      return "It changed functions Syndra uses, so Syndra can't check it until the add-on is updated. Update the add-on.";
+      return "It changed functions Syndra uses, so Syndra can't check it. Update the add-on.";
     default:
       // Never the code: a reason nobody has worded yet is still said in words.
       return "It could not be checked, and Syndra has no words for why.";

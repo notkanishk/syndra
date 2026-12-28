@@ -117,7 +117,7 @@ describe("why a system could not be checked", () => {
     state.reason = "addon_held";
     renderHome();
 
-    expect(await screen.findByText("It changed functions Syndra uses, so Syndra can't check it until the add-on is updated. Update the add-on.")).toBeTruthy();
+    expect(await screen.findByText("It changed functions Syndra uses, so Syndra can't check it. Update the add-on.")).toBeTruthy();
     expect(screen.queryByText(/older than this Syndra/)).toBeNull();
   });
 

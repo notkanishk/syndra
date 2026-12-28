@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { outcomeFromDrain, describeDrain } from "@/lib/drain-outcome";
-import { waitsForSend } from "@/lib/outcome";
+import { nextStepOf, waitsForSend } from "@/lib/outcome";
 import type { DrainResult } from "@/lib/queries/usePropagation";
 import { truenasName } from "@/lib/__fixtures__/field-schema-mock";
 
@@ -266,6 +266,13 @@ describe("a send that put an add-on system's changes back", () => {
     expect(named(r, false).detail).toBe(
       "TrueNAS is waiting for an add-on update, so one change was not sent. Once the add-on is updated, press Send on Pending changes to try again.",
     );
+  });
+
+  it("ends a held send with the add-on update, never nothing to do", () => {
+    const r = result({ requeued: 1, held: 1, passes: [{ target: "truenas", ...pass, requeued: 1, held: 1 }] });
+    const step = "Update the add-on. What waited is then sent, or waits for you in Pending changes.";
+    expect(nextStepOf(outcomeFromDrain(r, truenasName, true))).toBe(step);
+    expect(nextStepOf(outcomeFromDrain({ ...r, errored: 1 }, truenasName, true))).toBe(step);
   });
 
   it("says held and unanswered changes apart, each with its own step", () => {

@@ -17,7 +17,15 @@ const state: {
   revoked: Array<{ reason: string; reviewDate?: string }>;
   held: Array<Record<string, unknown>>;
   result: RevocationResult | null;
-} = { revoked: [], held: [], result: null };
+  versionCheck: string;
+} = { revoked: [], held: [], result: null, versionCheck: "unchanged" };
+
+vi.mock("@/lib/queries/useTargets", async (orig) => ({
+  ...(await orig<typeof import("@/lib/queries/useTargets")>()),
+  useTargetHealth: () => ({
+    data: { addon: { state: "now", data: { version_check: { state: state.versionCheck } }, takenAt: new Date().toISOString() } },
+  }),
+}));
 
 vi.mock("@/lib/queries/useFieldSchema", async (orig) => (await import("@/lib/__fixtures__/field-schema-mock")).withRosterNames(orig));
 vi.mock("@/lib/queries/useHolds", async () => {
@@ -44,8 +52,8 @@ vi.mock("@/lib/queries/useHolds", async () => {
   };
 });
 
-function renderRevoke() {
-  const client = seedAutoRetry(new QueryClient({ defaultOptions: { queries: { retry: false } } }), true);
+function renderRevoke(auto = true) {
+  const client = seedAutoRetry(new QueryClient({ defaultOptions: { queries: { retry: false } } }), auto);
   return render(
     <QueryClientProvider client={client}>
       <RevokeDialog target="truenas" subjectId="u1" subjectName="Charlotte Flair" onClose={() => {}} />
@@ -57,6 +65,7 @@ beforeEach(() => {
   state.revoked = [];
   state.held = [];
   state.result = null;
+  state.versionCheck = "unchanged";
 });
 
 describe("revoking access on a target", () => {
@@ -156,6 +165,19 @@ describe("revoking access on a target", () => {
     // The reply says it applies by itself; the step is only that, never said twice.
     expect(screen.getByText("Nothing for you to do.")).toBeInTheDocument();
     expect(screen.queryByText(/Syndra sends it on its own/)).toBeNull();
+  });
+
+  it.each([
+    ["unchanged", true, "Nothing for you to do."],
+    ["changed", true, "Update the add-on; Syndra then applies it by itself."],
+    ["unchanged", false, "Waiting for you to send"],
+    ["changed", false, "Update the add-on, then press Send on Pending changes."],
+  ])("ends on the step left, the version check %s and the drain %s", (versionCheck, auto, step) => {
+    state.versionCheck = versionCheck;
+    state.result = recorded({});
+    renderRevoke(auto);
+    confirm();
+    expect(screen.getByText(step, { exact: false })).toBeInTheDocument();
   });
 
   // The credential half that did not land is named with its own next step, never as a failed revocation.

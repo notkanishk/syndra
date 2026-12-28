@@ -11,6 +11,7 @@ import (
 	"syndra/internal/clock"
 	"syndra/internal/db"
 	"syndra/internal/services/addonop"
+	"syndra/internal/services/propagation"
 )
 
 // Revoking somebody's access to a target (design §10; change `addon-platform`
@@ -196,7 +197,8 @@ func handleRevokeTargetAccess(w http.ResponseWriter, r *http.Request) {
 
 // notYetLanded is what a recorded revocation says until it lands: recorded,
 // not yet applied, why when the monitor holds the system down, that the
-// account still works meanwhile, and that Syndra applies it by itself. While
+// account still works meanwhile, and that Syndra applies it by itself (with the
+// background drain off, that it waits for the operator's Send). While
 // the add-on's version report is changed, the add-on may hold this removal
 // for an update rather than for an answer (design-version-check §14); the
 // row is not sent before this reply, so the report is the one fact there is,
@@ -209,7 +211,10 @@ func notYetLanded(ctx context.Context, target, system string, rotated bool) stri
 		out = "Recorded. Not yet applied on " + system + ": " + whySentence(system, product, why, false)
 	} else if addonsHealthOf(target).VersionCheck.State == addons.CheckChanged {
 		out = "Recorded. Not yet applied on " + system + ". " + system + " changed functions Syndra uses, so this may wait until its add-on is updated."
-		ending = " Until it is applied, the account there still works. Syndra applies it by itself once it can."
+		ending = " Until it is applied, the account there still works. Syndra applies it by itself as soon as it can; if it waits, update the add-on."
+	}
+	if !propagation.AutoRetry() {
+		ending = " Until it is, the account there still works. It waits in Pending changes until you press Send."
 	}
 	out += ending
 	if rotated {

@@ -1,5 +1,5 @@
 import { sortByName } from "@/lib/sort";
-import { NOTHING_TO_DO, type AutoRetry } from "@/lib/outcome";
+import { NOTHING_TO_DO, UPDATE_THEN_WAITED, type AutoRetry } from "@/lib/outcome";
 
 /**
  * Every sentence a version hold says on the system page (addon-contract slice 9h, design-version-check
@@ -70,7 +70,7 @@ export function versionNotice({ system, product, version, changed = 0, people, a
     tone: "warn",
     title: changedSentence(product ?? system, version, changed),
     body: `Changes that need ${changed === 1 ? "it" : "them"} wait unsent.${changed > 0 ? ` ${ELSE_WORKS}` : ""}`,
-    next: `${UPDATE} What waited is then sent, or waits for you in Pending changes.`,
+    next: UPDATE_THEN_WAITED,
   };
 }
 

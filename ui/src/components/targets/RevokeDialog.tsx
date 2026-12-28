@@ -2,7 +2,7 @@
 
 import { useSystemNames } from "@/lib/queries/useFieldSchema";
 
-import { describeFailure, NOTHING_TO_DO, sentence, UNCONFIRMED, UNCONFIRMED_NEXT } from "@/lib/outcome";
+import { describeFailure, NOTHING_TO_DO, SEND_IT, sentence, UNCONFIRMED, UNCONFIRMED_NEXT } from "@/lib/outcome";
 import { useState } from "react";
 
 import { ConfirmByTyping, useTypedConfirmation } from "@/components/ui/Acknowledge";
@@ -12,6 +12,8 @@ import { FieldHint, FieldLabel, Input } from "@/components/ui/Input";
 import { Modal, ModalFooter, ModalHeader } from "@/components/ui/Modal";
 import { useAutoRetry } from "@/lib/queries/useIndicators";
 import { useRevokeTargetAccess, type RevocationResult } from "@/lib/queries/useHolds";
+import { dataOf } from "@/lib/queries/read";
+import { useTargetHealth } from "@/lib/queries/useTargets";
 import { useIsTouch } from "@/lib/useViewport";
 
 /**
@@ -50,6 +52,12 @@ function rotationNext(rotation: RevocationResult["rotation"]): string {
   return said ? sentence(said) : "The credential was not replaced. Replace it from this person's page.";
 }
 
+/** The step once the credential is replaced: the revocation itself may still wait for the reader. */
+function appliedNext(changed: boolean, auto: boolean | null): string {
+  if (changed) return auto === false ? "Update the add-on, then press Send on Pending changes." : "Update the add-on; Syndra then applies it by itself.";
+  return auto === false ? SEND_IT : NOTHING_TO_DO;
+}
+
 /** Held here, not composed, because it is a statement about what the system does. */
 function sessionSentence(name: string): string {
   return `If they are connected right now, they stay connected until they disconnect. ${name} cannot end a session. Their next connection is refused.`;
@@ -70,6 +78,8 @@ export function RevokeDialog({
   const nameOf = useSystemNames();
   const revoke = useRevokeTargetAccess(target, subjectId);
   const auto = useAutoRetry();
+  const health = useTargetHealth(target);
+  const changed = (health.data && dataOf(health.data.addon))?.version_check?.state === "changed";
   const touch = useIsTouch();
   const [reason, setReason] = useState("");
   const [reviewDate, setReviewDate] = useState("");
@@ -93,16 +103,15 @@ export function RevokeDialog({
         <div className="grid gap-3 px-6">
           {/* Only what was observed (A-24 §13, design §13.4): the deny is recorded now and lands on
               the system only when its add-on answers, so this is Recorded, never Revoked, and the
-              reply's own sentence says the account there still works until then. Syndra applies it
-              by itself: no step is left for the reader but the credential, when that did not land. */}
+              reply's own sentence says the account there still works until then. The step is the
+              credential's when that did not land, otherwise what the revocation still waits for. */}
           <ActionOutcome
             word="Recorded"
             outcome={{
               kind: "queued",
-              sendsItself: true,
+              sendsItself: auto !== false,
               message: result.detail,
-              // Replaced: the reply already says Syndra applies it by itself, so the step is only that.
-              next: result.rotated ? NOTHING_TO_DO : rotationNext(result.rotation),
+              next: result.rotated ? appliedNext(changed, auto) : rotationNext(result.rotation),
             }}
           />
         </div>
