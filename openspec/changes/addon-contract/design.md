@@ -245,6 +245,16 @@ added where a role needs them.
 | `flag` | one thing a role gives or does not (TrueNAS `home`, Ruby `materials`) | `["true"]` or `[]` | mappings + allowances | yes | any |
 | `limit` | a numeric ceiling with a `unit`; `unlimited` names the value meaning no ceiling (TrueNAS `home_quota`, `bytes`, `"0"`) | `["0","5368709120"]` | mappings + allowances | yes | `combine: max`, and **`unlimited` dominates**: max(`"0"`, 5 GiB) is unlimited, not 5 GiB. Combined in **one** place, the add-on (as `apply.go:270-282` does today), which reports the effective limit in observed `state`; every meter and every page reads the observed limit (holding is observed) |
 
+**Where TrueNAS's home folder limit goes (owner, 28 Dec 2026, tasks 6.10d).**
+A home is a folder `home_create` makes inside the one home dataset, and its
+limit is a ZFS user quota on that dataset (`convergeQuota`). A home that is a
+dataset of its own (made by hand) holds its bytes outside it, where that quota
+does not reach: the add-on writes no limit for it, the plan and the apply say
+so (`limitOwnDataset`, `quotaOwed`, one rule: `ownDataset` over
+`homeDatasets`), and the card and `/homes` show no limit on it (`homeUsage`).
+No new write path: a `refquota` comes only if homes ever move to one dataset
+each.
+
 The five are working names (owner decision 3). Whatever the final names,
 `feature` is reserved: the manifest already has a `features` list and a role
 of that name would make "the add-on declares a feature" mean two things.

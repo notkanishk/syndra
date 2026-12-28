@@ -69,6 +69,7 @@ func TestALimitNotSetSaysWhy(t *testing.T) {
 			"Home folder limit not set: the add-on could not write it to its mutation log, so it was not sent. The account change above was made. Check the add-on's log volume, then apply again."},
 		{"rate limited", fmt.Errorf("set the home folder limit: %w", ErrRateLimited),
 			fmt.Sprintf("Home folder limit not set: TrueNAS turned it away because it was asked too often. The account change above was made. Apply again in %d minutes.", int(breakerCooldown/time.Minute))},
+		{"own dataset", errHomeOwnDataset, limitOwnDataset},
 		{"sent, dropped", fmt.Errorf("set the home folder limit: %w", ErrTargetUnreachable), notKnown},
 		{"sent, answered busy", fmt.Errorf("%w: %w", ErrTargetUnreachable, ErrBusy), notKnown},
 		{"sent, answer unreadable", fmt.Errorf("%w: bad", errAnswerUnusable), notKnown},

@@ -162,6 +162,17 @@ func (s *server) convergeQuota(ctx context.Context, who caller, desired desiredS
 	return quotaWords(want), nil
 }
 
+// errHomeOwnDataset is a limit wanted on a home that is a dataset of its own
+// (quotaOwed): not sent, since it would not reach the home.
+var errHomeOwnDataset = errors.New("the home is a dataset of its own, which a limit on its parent does not reach")
+
+// limitOwnDataset is what the plan and the apply say of a limit wanted on a
+// home that is a dataset of its own (errHomeOwnDataset).
+//
+// Owner-pending: wording awaiting the owner's approval (tasks 6.10d).
+const limitOwnDataset = "Home folder limit not set: this home is a dataset of its own, and a limit on its parent does not reach it. " +
+	"Nothing for you to do unless you want this home limited; then make it a plain folder."
+
 // quotaWords is what an outcome says about a limit it sets.
 func quotaWords(want int64) string {
 	if want == 0 {
@@ -177,6 +188,11 @@ func quotaWords(want int64) string {
 // Only for a home that sits in one of the home places, a dataset of its own. A
 // user quota is per dataset, so on a home made by hand somewhere else (a share's
 // root, say) it would cap everything the person owns in the whole share.
+//
+// A home that is itself a dataset (made by hand: home_create makes a folder)
+// holds its bytes outside the home place's dataset, so a user quota there does
+// not reach them: a limit is never owed for it, and one wanted is
+// errHomeOwnDataset (owner, 28 Dec 2026: no refquota while homes are folders).
 func (s *server) quotaOwed(ctx context.Context, desired desiredState, home string, uid int64) (dataset string, want int64, owed bool, err error) {
 	if !desired.managed[FieldHomeQuota] || home == "" || (desired.homeQuota == 0 && !desired.homeUnlimited) {
 		return "", 0, false, nil
@@ -185,12 +201,15 @@ func (s *server) quotaOwed(ctx context.Context, desired desiredState, home strin
 	if desired.homeUnlimited {
 		want = 0 // TrueNAS's "no quota"
 	}
-	places, _, err := s.homePlaces(ctx)
+	read, _, err := s.reach(ctx, false)
 	if err != nil {
 		return "", 0, false, fmt.Errorf("read where home folders may go: %w", err)
 	}
-	if !slices.Contains(places, path.Dir(home)) {
+	if places, _ := homePlacesIn(read.shareRead); !slices.Contains(places, path.Dir(home)) {
 		return "", 0, false, nil
+	}
+	if want != 0 && ownDataset(read.mounts, home) {
+		return "", 0, false, errHomeOwnDataset // "no limit" lifts a stale row as before
 	}
 	dataset = datasetOf(path.Dir(home))
 	if dataset == "" {

@@ -1108,6 +1108,9 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		// Nothing for user.update. The limit is its own call, and may still be
 		// owed.
 		quota, err := s.convergeQuota(ctx, who, desired, homeAfter, current.UID)
+		if errors.Is(err, errHomeOwnDataset) {
+			home.note, err = notes(limitNotSet(err)), nil // nothing sent: said on whatever follows
+		}
 		if err != nil {
 			return ApplyOutcome{}, statusFor(err), err
 		}
@@ -1698,6 +1701,8 @@ func limitNotSet(err error) string {
 	const made = " The account change above was made."
 	var held *versionHeld
 	switch {
+	case errors.Is(err, errHomeOwnDataset):
+		return limitOwnDataset
 	case errors.As(err, &held):
 		return "Home folder limit not set: " + held.notSent("the limit was not sent") + made + " Update the add-on; the next apply after that sets the limit."
 	case busyNotSent(err):
