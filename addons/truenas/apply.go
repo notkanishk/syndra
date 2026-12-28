@@ -1705,7 +1705,10 @@ func limitNotSet(err error) string {
 		return "Home folder limit not set: TrueNAS could not be reached, so the limit was not sent." + made + " The next apply sets the limit."
 	case errors.As(err, new(limitUnread)):
 		return "Home folder limit not set: its current value could not be read from TrueNAS, so the limit was not sent." + made + " The next apply tries again."
-	case errors.Is(err, ErrTargetRefused):
+	case errors.Is(err, errNotLogged):
+		return "Home folder limit not set: the add-on could not write it to its mutation log, so it was not sent." + made + " Check the add-on's log volume, then apply again."
+	case errors.Is(err, ErrTargetRefused), errors.Is(err, ErrRateLimited):
+		// Rate limiting is TrueNAS answering no (classifyNASError).
 		return "Home folder limit not set: TrueNAS refused it." + made + " Check the home folders' dataset on TrueNAS, then apply again."
 	default:
 		// Sent, and no answer it could read: dropped, answered late, or unreadable.

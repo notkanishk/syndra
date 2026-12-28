@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -60,6 +61,12 @@ func TestALimitNotSetSaysWhy(t *testing.T) {
 		{"its read failed", limitUnread{fmt.Errorf("read the home folder limit: %w", ErrTargetRefused)},
 			"Home folder limit not set: its current value could not be read from TrueNAS, so the limit was not sent. The account change above was made. The next apply tries again."},
 		{"refused", fmt.Errorf("set the home folder limit: %w", ErrTargetRefused),
+			"Home folder limit not set: TrueNAS refused it. The account change above was made. Check the home folders' dataset on TrueNAS, then apply again."},
+		{"held, missing", fmt.Errorf("set the home folder limit: %w", &versionHeld{version: "TrueNAS-25.10.7", functions: []string{"pool.dataset.set_quota"}, verdict: compat.Missing}),
+			"Home folder limit not set: TrueNAS 25.10.7 no longer offers pool.dataset.set_quota, which this add-on needs, so the limit was not sent. The account change above was made. Update the add-on; the next apply after that sets the limit."},
+		{"not logged", fmt.Errorf("set the home folder limit: %w", errNotLogged),
+			"Home folder limit not set: the add-on could not write it to its mutation log, so it was not sent. The account change above was made. Check the add-on's log volume, then apply again."},
+		{"rate limited", fmt.Errorf("set the home folder limit: %w", ErrRateLimited),
 			"Home folder limit not set: TrueNAS refused it. The account change above was made. Check the home folders' dataset on TrueNAS, then apply again."},
 		{"sent, dropped", fmt.Errorf("set the home folder limit: %w", ErrTargetUnreachable), notKnown},
 		{"sent, answered busy", fmt.Errorf("%w: %w", ErrTargetUnreachable, ErrBusy), notKnown},
@@ -133,5 +140,25 @@ func TestAnAdoptedGroupThisCreateMayHaveMadeIsActedOn(t *testing.T) {
 	want := `"detail":"TrueNAS could not be reached, so the rest of this change was not sent."`
 	if problemCode(t, rr) != CodeApplyFailed || !strings.Contains(rr.Body.String(), want) || seen < 1 {
 		t.Fatalf("want APPLY_FAILED with %s, got %d %s (calls %v)", want, rr.Code, rr.Body.String(), m.calls)
+	}
+}
+
+// A call the version check holds before any write says so in one wording, the
+// contract's own: writeUnsupported's 503 detail is the fixture's, and a
+// missing function reads "no longer offers".
+func TestAHeldCallBeforeAnyWriteSaysItInTheContractsWords(t *testing.T) {
+	for _, tc := range []struct {
+		verdict compat.State
+		want    string
+	}{
+		{compat.Changed, v2JSON(t, "fixtures", "error_target_version_unsupported.json")["detail"].(string)},
+		{compat.Missing, "TrueNAS 26.04.0 no longer offers user.update, which this add-on needs, so nothing was sent. Update the add-on."},
+	} {
+		rr := httptest.NewRecorder()
+		writeUnsupported(rr, &versionHeld{version: "TrueNAS-26.04.0", functions: []string{"user.update"}, verdict: tc.verdict}, true)
+		var got struct{ Detail string }
+		if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || rr.Code != http.StatusServiceUnavailable || got.Detail != tc.want {
+			t.Fatalf("%s: got %d %q, want 503 %q", tc.verdict, rr.Code, got.Detail, tc.want)
+		}
 	}
 }
