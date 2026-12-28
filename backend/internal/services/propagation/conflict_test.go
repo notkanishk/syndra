@@ -339,9 +339,10 @@ func TestAReplanFromTheMirrorIsDeferredAndClearsTheHold(t *testing.T) {
 // words of what happened (design-version-check §14): a version refusal holds
 // the row on the functions it names, as an apply's; an outage or a busy app
 // defers it with an apply's sentence, the hold's line cleared; a capped read
-// defers it as capped. A refusal or a broken reply (a wrong outcome count
-// among them) has no sentence of Syndra's: left in flight and errored, as
-// before, and the next pass asks again.
+// defers it as capped, the refusal's code the test, not the functions it
+// names. A refusal or a broken reply (a wrong outcome count among them) has
+// no sentence of Syndra's: errored in flight by decision, and the next pass
+// asks again.
 func TestAReplanThatGivesNoFingerprintSaysWhy(t *testing.T) {
 	now := time.Now().UTC()
 	one := []addons.SubjectOutcome{{Subject: "sub-1", Effect: db.PlanEffectApply, Fingerprint: "fp"}}
@@ -355,9 +356,16 @@ func TestAReplanThatGivesNoFingerprintSaysWhy(t *testing.T) {
 	}{
 		"refused for the app's version": {
 			plan: addons.PlanResult{Outcome: addons.OutcomeUnreached, Status: 503,
-				Why: addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update", RetryAfter: 3600}, HeldBy: []string{"user.update"}},
+				Code: addons.CodeTargetVersionUnsupported,
+				Why:  addons.Why{Reason: addons.ReasonAddonOutdated, Detail: "user.update", RetryAfter: 3600}, HeldBy: []string{"user.update"}},
 			settle: deferred, why: "TrueNAS changed something this needs; nothing was sent. Update the add-on.",
 			held: []string{"user.update"}, delay: time.Hour,
+		},
+		"refused for the app's version, naming no function": {
+			plan: addons.PlanResult{Outcome: addons.OutcomeUnreached, Status: 503, Code: addons.CodeTargetVersionUnsupported,
+				Why: addons.Why{Reason: addons.ReasonAddonOutdated, RetryAfter: 3600}},
+			settle: deferred, why: "TrueNAS changed something this needs; nothing was sent. Update the add-on.",
+			delay: time.Hour,
 		},
 		"the app unreachable": {
 			plan:   addons.PlanResult{Outcome: addons.OutcomeUnreached, Status: 503, Why: addons.Why{Reason: addons.ReasonAppUnreachable}},

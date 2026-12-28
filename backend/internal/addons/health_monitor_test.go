@@ -338,8 +338,8 @@ func TestAChangedVersionReportReleasesTheTargetsHolds(t *testing.T) {
 	}
 }
 
-// A release that fails is tried again at the next probe: the monitor keeps
-// the report it had, so the next answer is still a change. The release runs
+// A release that fails is tried again at the next probe: the monitor serves
+// the new report but flags it unreleased, so the next answer is still a change. The release runs
 // on its own budget, never what is left of the probe's.
 func TestAFailedReleaseIsRetriedAtTheNextProbe(t *testing.T) {
 	m, r := monitor, releaseVersionHolds
@@ -367,6 +367,9 @@ func TestAFailedReleaseIsRetriedAtTheNextProbe(t *testing.T) {
 	_ = ProbeAll(context.Background())
 	if calls != 1 || budget <= probeTimeout {
 		t.Fatalf("a changed report releases on its own budget: %d calls, %s left (probe %s)", calls, budget, probeTimeout)
+	}
+	if st := monitor.state("truenas", timeNow()); st.VersionCheck.State != "changed" || len(st.VersionCheck.Functions) != 1 {
+		t.Fatalf("a failed release still serves the new report: %+v", st.VersionCheck)
 	}
 	fail = false
 	_ = ProbeAll(context.Background())

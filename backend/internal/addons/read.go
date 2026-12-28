@@ -147,6 +147,10 @@ type PlanResult struct {
 	LifecycleRefusal bool `json:"-"`
 	// Why is Unread of a plan that is not one: who is down, and why.
 	Why Why `json:"-"`
+	// Code is the add-on's own code on a refusal, as ApplyResponse.Code: a
+	// re-plan is held for the app's version on TARGET_VERSION_UNSUPPORTED,
+	// whatever functions it names.
+	Code string `json:"-"`
 	// HeldBy is a TARGET_VERSION_UNSUPPORTED refusal's details.functions, as
 	// ApplyResponse.HeldBy: what a held re-plan records (held_by,
 	// design-version-check §14). Nil on any other reply.
@@ -350,7 +354,7 @@ func planChunk(ctx context.Context, a *Addon, target string, subjects []PlanSubj
 
 	out := PlanResult{
 		Outcome: resp.Outcome, Status: resp.Status, Err: resp.Err,
-		LifecycleRefusal: resp.LifecycleRefusal,
+		LifecycleRefusal: resp.LifecycleRefusal, Code: resp.Code,
 	}
 	if resp.Code == CodeTargetVersionUnsupported {
 		out.HeldBy = heldFunctions(resp.Body)
@@ -818,7 +822,7 @@ func probe(ctx context.Context, target string) {
 	if _, err := Get(target); err != nil {
 		return
 	}
-	was, changed := monitor.observe(target, readHealth(ctx, target), timeNow().UTC())
+	changed := monitor.observe(target, readHealth(ctx, target), timeNow().UTC())
 	if !changed {
 		return
 	}
@@ -827,9 +831,8 @@ func probe(ctx context.Context, target string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
 	defer cancel()
 	if err := releaseVersionHolds(ctx, target); err != nil {
-		// The old report kept, so the next probe sees the change again and
-		// releases them then.
-		monitor.keepReport(target, was)
+		// Flagged, so the next probe sees a change again and releases them then.
+		monitor.markUnreleased(target)
 		log.Printf("[ADDON-HEALTH] %s's version report changed but its held changes could not be released: %v (tried again at the next probe)", target, err)
 	}
 }

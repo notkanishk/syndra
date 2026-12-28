@@ -88,6 +88,7 @@ type healthRecord struct {
 	firstMissAt time.Time
 	lifecycle   string
 	checked     VersionCheck // the last answered probe's version_check
+	unreleased  bool         // checked changed but its release failed (markUnreleased)
 	recent      []string
 	last        TargetHealth // the last probe's answer (LastHealth)
 }
@@ -116,10 +117,10 @@ var monitor = newHealthMonitor()
 // cause that opened it).
 //
 // It reports whether a success's version report differs from the last one
-// kept, the one place a change of report is seen (design-version-check §14),
-// and the report it replaced (keepReport puts it back). checked_at is left
-// out: it is re-dated to this clock on every probe (dated).
-func (m *healthMonitor) observe(target string, h TargetHealth, at time.Time) (was VersionCheck, reportChanged bool) {
+// kept, or a change whose release failed is still owed (markUnreleased): the
+// one place a change of report is seen (design-version-check §14). checked_at
+// is left out: it is re-dated to this clock on every probe (dated).
+func (m *healthMonitor) observe(target string, h TargetHealth, at time.Time) (reportChanged bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r := m.records[target]
@@ -141,11 +142,10 @@ func (m *healthMonitor) observe(target string, h TargetHealth, at time.Time) (wa
 	next, cause := StateAnswering, ""
 	if ok {
 		r.misses, r.firstMissAt, r.answeredAt, r.lifecycle = 0, time.Time{}, at, h.Lifecycle
-		was = r.checked
-		before, now := was, h.VersionCheck
+		before, now := r.checked, h.VersionCheck
 		before.CheckedAt, now.CheckedAt = "", ""
-		reportChanged = !reflect.DeepEqual(before, now)
-		r.checked = h.VersionCheck
+		reportChanged = !reflect.DeepEqual(before, now) || r.unreleased
+		r.checked, r.unreleased = h.VersionCheck, false
 	} else {
 		if r.misses == 0 {
 			r.firstMissAt = at
@@ -158,7 +158,7 @@ func (m *healthMonitor) observe(target string, h TargetHealth, at time.Time) (wa
 		}
 	}
 	if next == r.state && cause == r.cause {
-		return was, reportChanged
+		return reportChanged
 	}
 	switch {
 	case r.state == StateChecking:
@@ -175,17 +175,17 @@ func (m *healthMonitor) observe(target string, h TargetHealth, at time.Time) (wa
 	// One line per change, OpenTelemetry's error.type the cause.
 	log.Printf("[ADDON-HEALTH] %s: %s -> %s error.type=%s", target, r.state, next, errorType)
 	r.state, r.cause = next, cause
-	return was, reportChanged
+	return reportChanged
 }
 
-// keepReport puts back the report a changed one replaced (observe's was),
-// so the next probe sees the change again: what probe does when the release
-// the change asks for fails.
-func (m *healthMonitor) keepReport(target string, was VersionCheck) {
+// markUnreleased flags a changed report whose release failed, so the next
+// answered probe is a change again while the new report is still the one
+// served: what probe does when the release the change asks for fails.
+func (m *healthMonitor) markUnreleased(target string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r := m.records[target]; r != nil {
-		r.checked = was
+		r.unreleased = true
 	}
 }
 
