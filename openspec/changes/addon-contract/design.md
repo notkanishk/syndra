@@ -1500,14 +1500,14 @@ stands and closes any finding the add-on does not report.
   both people named, `conflictChoices`), whose line says only what stopping does to the system (nothing on it is changed):
   whether to adopt the holder, or what the next change does, is the add-on's `next`, said once and
   never inferred from `reason`. The holder's number is Advanced's Technical detail. A resolved row leaves with the list's leaving
-  motion. Pending changes and Withdrawn access say why a change stopped through one helper
+  motion. Pending changes and Unfinished revocations say why a change stopped through one helper
   (`stoppedLine`), a refusal's stored `last_error` after "{system} refused it:" (never twice). A
   row stopped on a binding's conflict says so by its own `wait_reason`, and while a `binding_conflict`
   finding still stands for that person on that system (`decideAt`, 7t-6; the system's findings read
   once per page, `useStandingBindingConflicts`) both pages give it the next step "Decide it under
   Waiting on you", linking the system page's `#waiting` region; once it is decided or closed the row
   has its ordinary next step, and while the findings are read the seat says "Looking up what to do
-  next." A revocation the conflict blocked carries it on Withdrawn access too
+  next." A revocation the conflict blocked carries it on Unfinished revocations too
   (`unconfirmed-revocations` sends `wait_reason`). The account list card says why a
   stopped pass was not read: a halted pass answers 503 with the inventory as its body, which the
   reader takes as data (`readInventory`: a 503 whose body says `halted: true`, which `ApiError.body`
@@ -2274,7 +2274,7 @@ actions and the revocation's rotation all answer through it):
 - *Landed*, per system: the add-on answered `succeeded` to the withdrawal.
   Nothing else counts, and a queued row is never drawn as done.
 - Between the two the person is told, on the reply and on the row
-  (Unfinished revocations, Withdrawn access): "Recorded. Not yet applied on
+  (Unfinished revocations): "Recorded. Not yet applied on
   {system}: {§13.1's sentence}. Until it is, the account there still works.
   Syndra applies it by itself when {system} answers." The row carries its
   age and leaves when it lands; the audit log holds both times.

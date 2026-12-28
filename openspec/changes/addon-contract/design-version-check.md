@@ -1059,6 +1059,12 @@ nothing. The next Try again overwrites it. While it is set:
 | nothing was sent (busy, unreachable, `TARGET_CHANGED`) | kept; arm kept |
 | any other ending (refused, stale plan, in doubt, `applied` and `Unverified`) | kept; arm spent |
 
+A narrowed record's trial row is queued by `convergeOn` (step 1) before
+`function.retry` (step 2). If `function.retry` is then refused (409), the
+row stays queued; the next pass sends it, the account still plans as
+`blocked`, and the row ends at `blocked` carrying Try again's reason, "Sent
+to see if it works now (Try again).", on Pending changes.
+
 Deleting, narrowing or rewriting a record re-runs the verdict in the same
 `mutate` and moves `version_check.checked_at` (§12.2). Arming or spending a
 trial does neither: the report is the same.
@@ -1205,7 +1211,11 @@ beside `…/bindings/{subject}/release`. Body, strictly decoded:
 - `seen_at` is that record's `seen_at` as the page read it: a precondition,
   as `releaseRequest.Version` is for a release (RFC 9110 §13.1.1, If-Match).
   A record rewritten, narrowed into another, or gone since the page was
-  read is not the record the person pressed.
+  read is not the record the person pressed. It is compared as the exact
+  string the add-on sent: the backend and the page carry it untouched and
+  never re-marshal it. A rewrite's `seen_at` is strictly later than the one
+  it replaces (the add-on's side, sub-second if needed), so a rewritten
+  record never shows the time of the one it replaced.
 - `confirmed` is the person's yes to the question.
 
 One call, in this order. The first step that ends the call answers.
@@ -1217,7 +1227,9 @@ One call, in this order. The first step that ends the call answers.
    taker today (`DrainAddon`, `DrainOne`, `DrainRevocations`) answers
    `drain_in_progress` at once when it is held, and none waits, so there is
    no existing wait to borrow; Try again's bound is the same, zero. Held:
-   ending `unsent`, `why` `{reason: "busy"}`. Nothing is armed or sent.
+   ending `unsent`, `why` `{reason: "drain_in_progress"}`, the reason those
+   takers already answer, which the page words "Another send was running".
+   Nothing is armed or sent.
 3. **The before read.** `/health` once, under the lock. It fails: ending
    `unsent` with the read's `why`. The function's `observed` has no record
    for `subject`, or that record's `seen_at` is not the body's: 409
@@ -1232,10 +1244,11 @@ One call, in this order. The first step that ends the call answers.
 
 **Every ending is 200**, the body below. **The only refusals are 422
 `CONFIRMATION_REQUIRED` and 409 `RETRY_REFUSED`**, as Syndra's error body,
-with no ending. 409's message is the add-on's sentence when it gave one
+with no ending, besides the errors every route can return (strict decoding
+400, 403, 404). 409's message is the add-on's sentence when it gave one
 (its refusal of `function.retry`), else Syndra's (copy guide §19): "Nothing
 was sent. What Syndra stopped has changed since this page was read, so there
-was nothing to try. Check again."
+was nothing to try. Press Read again."
 
 ```json
 {"ending": "took", "narrowed": false, "subject": "289471021834760197"}
@@ -1251,26 +1264,38 @@ was nothing to try. Check again."
 - `why` is present for `unsent` and `no_row` only. It has the shape of the
   `addons.Why` every 503 carries (`{reason, cause?, detail?, retry_after?}`),
   but the reply is 200: the press was answered, and what it found was that
-  nothing went out. The page words it with `whyLine`, section 13.1's table.
+  nothing went out. The page words it with `whyLine`, section 13.1's table;
+  `drain_in_progress` has its own §19 row.
+- `version_changed` is `true` on `unproved` only, when R's key is gone and
+  the after read's `version_check.version` is not the before read's (row
+  8). It picks §19's version-changed row, which claims nothing about what
+  stays stopped. Absent otherwise.
 
 How the backend picks the ending. "After" is the function's `observed` in
-the read made after the trial row was dispatched. Rows 3 to 5 decide by that
-read alone: whether a record stands is observed from the add-on, as every
-holding is, never inferred from the apply's answer. The first row that fits
+the read made after the trial row was dispatched. Rows 3 to 5 decide by the two reads alone:
+whether a record stands is observed from the add-on, as every holding is,
+never inferred from the apply's answer. Under the lock only two things
+delete a record: the trial's own read-back, and a connect on another
+TrueNAS version (§12.4). So a gone key proves the trial only while the
+after read's `version_check.version` is the before read's. The first row that fits
 wins.
 
 | # | What happened | `ending` | Copy guide §19 row (9j) |
 |---|---|---|---|
 | 1 | Step 1 found no row and `convergeOn` made none (no accepted manifest) | `no_row`, `why` = `WhyNoManifest` | After Try again, no change could be made |
-| 2 | Nothing went out: the drain lock was held (`why` busy), the before read failed, `function.retry` did not land (unreached, or sent and unanswered; the row is not sent), or the row's apply answered "nothing was sent" (busy, unreachable, `TARGET_CHANGED`, `ErrNotSent`; the row stays queued and the arm stands) | `unsent`, `why` = that step's | After Try again, nothing was sent |
-| 3 | After, R's key is gone. R was the function's own, and a narrowed record for S stands with R's `seen_at` | `other` | After Try again, it took for another account |
-| 4 | After, R's key is gone, and the apply answered 200 | `took` | After Try again, it took (narrowed: the same, an account's own) |
+| 2 | Nothing went out: the drain lock was held (`why` `drain_in_progress`), the before read failed, `function.retry` did not land (unreached, or sent and unanswered; the row is not sent), or the row's apply answered "nothing was sent" (busy, unreachable, `TARGET_CHANGED`, `ErrNotSent`; the row stays queued and the arm stands) | `unsent`, `why` = that step's | After Try again, nothing was sent (the lock held: After Try again, another send was running) |
+| 3 | After, R's key is gone and the version is the before read's. R was the function's own, and a narrowed record for S stands with R's `seen_at` | `other` | After Try again, it took for another account |
+| 4 | After, R's key is gone and the version is the before read's | `took` | After Try again, it took (narrowed: the same, an account's own) |
 | 5 | After, R's key stands with a new `seen_at` | `same` | After Try again, it didn't |
 | 6 | After, R's key stands as it was, and the apply answered 200 `applied` without `unverified`: it wrote no closed field that failed | `untested` | After Try again, nothing was tested |
 | 7 | After, R's key stands as it was, and the apply answered 200 `no_change` | `already` | narrowed: After Try again, an account already as Syndra wants it; the function's own: After Try again, nothing was tested |
-| 8 | Anything else: refused, `PLAN_STALE`, in doubt, `applied` and `unverified`, R's key gone without a 200, the read after failed | `unproved` | After Try again, any other ending (narrowed: the same, an account's own) |
+| 8 | Anything else: refused, `PLAN_STALE`, in doubt, `applied` and `unverified`, the read after failed; or R's key gone and the version changed (`version_changed: true`) | `unproved` | After Try again, any other ending (narrowed: the same, an account's own); with `version_changed`: After Try again, TrueNAS changed version |
 
-Rows 3 to 8 follow §12.4's table one to one. `seen_at` is what tells a
+Against §12.4's table: deleted is row 4, narrowed row 3, rewritten row 5,
+"wrote no closed field" rows 6 and 7 (by the apply's answer), "nothing was
+sent" row 2, and "any other ending" row 8. Rows 1 and 2 also end before
+the row is sent, and row 8 also takes a failed after read and a changed
+version. `seen_at` is what tells a
 rewritten record (row 5) from a kept one (rows 6 to 8), so no other field is
 needed on the wire. "Nothing was sent" and "no change could be made" carry
 §19's sentence for why and nothing else of Syndra's.
@@ -1282,7 +1307,7 @@ One PR, after 9i, in the order of `tasks.md` 9j. Add-on: `closed` and
 admission in `send`. Backend: the policy entry, the pick, `convergeOn`'s
 id, the one-row add-on pass, the three events, the Home item. UI: the
 reason, the button with its confirmation, the narrowed line; board first.
-Backend also: `convergeOn`'s reason, its empty id refused, and the
+Backend also: `convergeOn`'s reason, its empty id answered 200 `no_row`, and the
 narrowed account's removal in the count.
 
 *Tests,* against the fake NAS. Each fails without its step.
