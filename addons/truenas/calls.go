@@ -108,8 +108,8 @@ func (l *subjectLocks) lock(subject string) (unlock func()) {
 // once runs one write under the rules above. subject is whose account the
 // write touches (an apply, an operation), empty for a write that touches none
 // (lifecycle, a setting); every write but a lifecycle change passes the
-// lifecycle gate. run writes its reply as any handler does; once records it when it is
-// a 2xx and passes it on.
+// lifecycle gate. run writes its reply as any handler does; once records it
+// when it is a 2xx and passes it on.
 func (s *server) once(w http.ResponseWriter, callID, kind, subject string, identity any, run func(http.ResponseWriter)) {
 	digest := identityDigest(identity)
 	// The kind is part of what is leased: an apply and an operation under one

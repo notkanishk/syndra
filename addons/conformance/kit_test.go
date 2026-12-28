@@ -392,6 +392,7 @@ func TestEveryDefectFailsTheCheckThatCatchesIt(t *testing.T) {
 		reference.CreateOmitsAccount:        "(TestACreateNamingNoAccountIsListed)",
 		reference.IgnoresReadOnly:           "lifecycle",
 		reference.SettingIgnoresLifecycle:   "lifecycle",
+		reference.SettingOmitsRetryAfter:    "lifecycle",
 		reference.LimitEmptyClears:          "limit-empty",
 		reference.LogHeadEmpty:              "health",
 		reference.ReadsTakeCallID:           "operations.reads",
@@ -454,7 +455,7 @@ func TestEveryDefectFailsTheCheckThatCatchesIt(t *testing.T) {
 			t.Parallel()
 			url, _ := serveRewriting(t, testSecret, nil, nil, features[d], d)
 			cfg := config(url, true)
-			cfg.MutateSettings = d == reference.SettingIgnoresLifecycle // its probe writes a setting
+			cfg.MutateSettings = d == reference.SettingIgnoresLifecycle || d == reference.SettingOmitsRetryAfter // the probe writes a setting
 			if slices.Contains(features[d], "calls") {
 				cfg.Item = "item-0001"
 			}
@@ -469,6 +470,29 @@ func TestEveryDefectFailsTheCheckThatCatchesIt(t *testing.T) {
 				t.Error("the run would exit 0")
 			}
 		})
+	}
+}
+
+// A conformant add-on may check the value before the lifecycle, so a value it
+// no longer offers is not written back while read_only.
+func TestNoLifecycleProbeOfASettingValueNoLongerOffered(t *testing.T) {
+	url, _ := serveRewriting(t, testSecret, nil, func(r *http.Request, reply []byte) []byte {
+		if r.Method == http.MethodGet && r.URL.Path == "/settings" {
+			return bytes.Replace(reply, []byte(`"value":"`), []byte(`"value":"gone-`), 1)
+		}
+		return reply
+	}, nil)
+	cfg := config(url, true)
+	cfg.MutateSettings = true
+	r := run(t, cfg)
+	if r.Status("lifecycle") != "pass" {
+		t.Errorf("lifecycle %s: %v", r.Status("lifecycle"), r.Results)
+	}
+	const note = "no setting read with a value it still offers"
+	if !slices.ContainsFunc(r.Results, func(res Result) bool {
+		return res.ID == "lifecycle" && strings.Contains(strings.Join(res.Detail, " "), note)
+	}) {
+		t.Errorf("the report does not say the setting write was skipped: %v", r.Results)
 	}
 }
 

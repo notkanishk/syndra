@@ -249,3 +249,15 @@ func TestASettingWriteIsRefusedOutsideActive(t *testing.T) {
 		}
 	}
 }
+
+// A call already recorded is answered from the record before the lifecycle
+// gate: the replay writes nothing, so read_only does not refuse it.
+func TestARecordedSettingWriteIsReplayedWhileReadOnly(t *testing.T) {
+	s := testServer(t, reachFake())
+	first := putHomeRootKeyed(t, s, "/mnt/tank/main/home_dir", "op-replayed")
+	_ = s.life.Set(LifecycleReadOnly, "maintenance")
+	again := putHomeRootKeyed(t, s, "/mnt/tank/main/home_dir", "op-replayed")
+	if first.Code != http.StatusOK || again.Code != http.StatusOK || again.Body.String() != first.Body.String() {
+		t.Fatalf("first %d %s, replayed %d %s", first.Code, first.Body, again.Code, again.Body)
+	}
+}

@@ -90,6 +90,7 @@ const (
 	AdoptRefusesRepeat        Defect = "adopt-refuses-repeat"         // adopting the account a subject is already bound to is a 409, not done
 	ReleaseIgnoresAccountID   Defect = "release-ignores-account-id"   // account.release lets go whatever account_id says
 	SettingIgnoresLifecycle   Defect = "setting-ignores-lifecycle"    // a setting PUT is taken while draining or read_only
+	SettingOmitsRetryAfter    Defect = "setting-omits-retry-after"    // a setting PUT's lifecycle refusal carries no Retry-After
 )
 
 // Defects lists every defect, for the kit's self-tests and the binary's help.
@@ -103,7 +104,8 @@ var Defects = []Defect{IgnoresFingerprint, CreatesOnWithdraw, EchoesSecret, Repl
 	NoChangeAsSucceeded, CallsEchoParams, StatsUndeclaredDimension, StatsLocalNameSubject, StatsZeroForGap,
 	StatsWatermarkAhead, StatsSubjectsAboveTotal, StatsSinceIgnored, StatsFinalMoves, StatsUnknownMetricOK,
 	StatsPageOverlap, StatsNoBufferGap, StatsTotalMissing, StatsDimensionNamesPerson, StatsGapsAllBegan, FoldsNames, OffWaitsOnOperator,
-	OmitsSubject, ConflictAlsoAttributed, ReusedID, AdoptIgnoresAccountID, AdoptRefusesRepeat, ReleaseIgnoresAccountID, SettingIgnoresLifecycle}
+	OmitsSubject, ConflictAlsoAttributed, ReusedID, AdoptIgnoresAccountID, AdoptRefusesRepeat, ReleaseIgnoresAccountID, SettingIgnoresLifecycle,
+	SettingOmitsRetryAfter}
 
 // ParseDefects turns names into a set, refusing any name it does not know.
 func ParseDefects(names []string) (map[Defect]bool, error) {
@@ -354,9 +356,10 @@ func (a *Addon) deviate(route string, h func(*http.Request, []byte) reply, r *ht
 	}
 	if d[SettingIgnoresLifecycle] && route == "PUT /settings/{name}" && codeOf(rep) == "LIFECYCLE_REFUSAL" {
 		// The refusal overruled: the write the handler would have made.
-		a.setting = map[string]string{"value": req.Value, "set_by": req.Actor, "set_at": now()}
-		a.record("setting home_printer")
-		rep = ok(a.settingDoc())
+		rep = a.setHomePrinter(req.Value, req.Actor)
+	}
+	if d[SettingOmitsRetryAfter] && route == "PUT /settings/{name}" && codeOf(rep) == "LIFECYCLE_REFUSAL" {
+		rep.retryAfter = 0
 	}
 	if d[CallsEchoParams] && route == "POST /operations/{name}" && req.CallID != "" {
 		if a.dev.params == nil {

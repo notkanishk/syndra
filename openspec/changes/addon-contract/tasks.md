@@ -1091,6 +1091,10 @@ settings with the full §5 rules.
   Tests: `TestASettingWriteIsRefusedOutsideActive` (red before), the defect
   row; mutation-checked: gating the lifecycle change too, and the kit probe
   turned off.
+  *Review fixes (28 Dec 2026):* one `lifecycleRefused` asserts the 503 and
+  its `Retry-After` for both probes (defect `setting-omits-retry-after`); the
+  setting probe is sent only with a value that is empty or still offered, and
+  is otherwise noted as skipped.
 - [ ] 4.7 **The reference add-on's unserialised-pair test passes every time under `-race`.** `go test -race` in `addons/reference` fails `TestAConcurrentPairPassesTheLimitOnce/checkout-unserialised` about 1 in 5 runs: when a pair of that run does not overlap enough, the second checkout answers 409 `CALL_UNSETTLED`, which the iteration's one-ok-one-limited assertion fails on before the doubled count is judged.
 
 ## 5. The guide
