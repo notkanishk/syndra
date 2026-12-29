@@ -39,6 +39,7 @@ Every Agent call sets `model`. Builders run at effort `medium` and reviewers at 
    - A **prototype** gets at most one combined review, and only its P0s are fixed.
    - A **build** loops until no P0 or P1 is left, for at most 4 rounds. After that, stop and ask the owner, with the open items listed.
    - P2 and P3 go to the owner's list.
+   - **Until `feat/addon-contract` reaches main:** a PR into it fixes only P0, P1 and P2 findings before merge. Every P3 and every refinement goes to `addon-contract` 11.2, for after the switch.
    - Each round goes to a fresh builder with `templates/fix-note.md`. Every fix adds one test or layout-check rule that fails without it.
    - From round 2 on, review only that round's diff.
 6. **Owner.** Deploy to staging **only** when the owner will look. A UI change merges only on his yes.
@@ -93,3 +94,4 @@ New features (a new model, Code Mode, a saved workflow script for the build → 
   - The build spec template and this playbook ("make a directive for yourself … transferable … you dont forget … easier to make changes").
 - 2026-11-21 — Builders wait on a completion notice or Monitor, never a `pgrep -f` poll loop (it matches itself; owner found 26 left running: "what are these then, if useless please cleanup").
 - **2026-11-27.** Fable's scope (owner, 26 Nov: "fable is only used for design, decision, and sensitive architecture design decisions"; "final security also goes through fable. but only final after opus gives it a green pass."; for Syndra, 27 Nov: "yes add the fable security row"). Added the final security reviewer.
+- **2026-12-29.** Add-on contract, until main: P0 to P2 fixed before merge, P3 and refinements to 11.2 (owner: "yes to the rule", after the open-ticket count kept growing from review findings).
