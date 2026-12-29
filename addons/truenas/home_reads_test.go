@@ -126,10 +126,11 @@ func TestALooseHomeIsTheSameHomeToEveryReader(t *testing.T) {
 		}
 		inHomes := slices.ContainsFunc(homes.Homes, func(h HomeUsage) bool { return h.Username == "charlotte" })
 		_, inLimits := s.homeLimits(t.Context(), s.homeMapOnce(t.Context()), []Subject{{UID: 3001, Home: home}})[3001]
-		places, _, err := s.memberPlaces(t.Context(), false, nil, home, nil)
+		read, _, err := s.reach(t.Context(), false)
 		if err != nil {
 			t.Fatal(err)
 		}
+		places := memberPlaces(read, nil, home, nil)
 		onCard := slices.ContainsFunc(places, func(p Place) bool { return p.Home })
 		at := time.Now() // one instant: a sample and its query never straddle midnight
 		s.stats = statsClock{zone: time.UTC, now: func() time.Time { return at }, every: time.Hour}
@@ -172,5 +173,35 @@ func TestHumanBytesPicksTheUnitAfterRounding(t *testing.T) {
 		if got := humanBytes(n); got != want {
 			t.Errorf("humanBytes(%d) = %q, want %q", n, got, want)
 		}
+	}
+}
+
+// The member's card names a home's dataset and counts it from one read of
+// where homes are, reach's: a home its copy holds in the home place's dataset,
+// made a dataset of its own since, is counted in the dataset the card names,
+// never in the one a second, live read finds (tasks 6.10d-4).
+func TestTheCardPlacesAndCountsAHomeFromOneMap(t *testing.T) {
+	home := homePlace + "/charlotte"
+	s, _ := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],"home":"`+home+`"}]`, map[string]string{
+		// The NAS now: charlotte's home is a dataset of its own (homeServer's
+		// copy of reach still holds it in pool/main/home_dir).
+		"pool.dataset.query": `[{"name":"pool/main/home_dir","mountpoint":"` + homePlace + `"},
+			{"name":"` + ownHome + `","mountpoint":"` + home + `"}]`,
+		"pool.dataset.get_quota pool/main/home_dir": `[{"id":3001,"used_bytes":1,"quota":10737418240}]`,
+		"pool.dataset.get_quota " + ownHome:         `[{"id":3001,"used_bytes":2,"quota":5368709120}]`,
+	}, nil)
+	quota := map[string]int64{"pool/main/home_dir": 10737418240, ownHome: 5368709120}
+
+	res, _, err := s.storageStatus(t.Context(), OperationRequest{Subject: "sub-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(res.Result.(*StorageStatus).Places, func(p Place) bool { return p.Home })
+	if i < 0 {
+		t.Fatal("no home on the card")
+	}
+	p := res.Result.(*StorageStatus).Places[i]
+	if p.Usage == nil || p.Usage.QuotaBytes != quota[p.Dataset] {
+		t.Fatalf("the card names %s and counts %+v: placed and counted from two maps", p.Dataset, p.Usage)
 	}
 }
