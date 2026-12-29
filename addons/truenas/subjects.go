@@ -76,12 +76,13 @@ type nasUser struct {
 }
 
 // administers is the one fact of whether an account can administer the NAS: a
-// role from any privilege, or sudo of its own. Such an account is never Syndra's
-// to hand to a member: adopted, the member's password.set would make them its
-// administrator (security review, 29 Dec 2026).
+// role from any privilege, or sudo of its own. Such an account is handled like
+// any other (owner, 29 Dec 2026); its storage card says it can do more than the
+// card shows (StorageStatus.Administers).
 //
 // ponytail: sudo granted through a GROUP's sudo_commands is not seen; it needs
-// the group table on every password write. Add it if a NAS ever grants sudo so.
+// the group table on every account read. Add it if a NAS ever grants sudo so
+// (addon-contract 11.2).
 func (u nasUser) administers() bool {
 	return len(u.Roles) > 0 || len(u.SudoCommands) > 0 || len(u.SudoNoPasswd) > 0
 }

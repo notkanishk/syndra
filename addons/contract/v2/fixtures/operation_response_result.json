@@ -37,6 +37,7 @@
     "places_readable": true,
     "needs_password": true,
     "needs_new_password": false,
-    "quota_read": true
+    "quota_read": true,
+    "administers": false
   }
 }

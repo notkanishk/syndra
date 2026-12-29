@@ -70,6 +70,10 @@ type StorageStatus struct {
 	// otherwise. One share's table unread makes it false: a partial read is
 	// not a whole one.
 	QuotaRead bool `json:"quota_read"`
+	// Administers is the account able to administer the NAS itself
+	// (nasUser.administers): a member's card says it can do more than the
+	// card shows (owner, 29 Dec 2026).
+	Administers bool `json:"administers"`
 }
 
 // Meter is one share and what this member is holding in it
@@ -109,6 +113,7 @@ func (s *server) storageStatus(ctx context.Context, req OperationRequest) (Opera
 	status.Usable = status.Standing.Usable
 	status.NeedsPassword = !subject.PasswordSet
 	status.NeedsNewPassword = subject.needsNewPassword()
+	status.Administers = subject.admin
 
 	// One read of where homes are, reach's, places the home and counts it, so
 	// the card never names one dataset and counts another (tasks 6.10d-4); and

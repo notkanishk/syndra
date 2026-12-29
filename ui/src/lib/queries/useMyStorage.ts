@@ -230,6 +230,8 @@ export interface StorageStatus {
   places?: StoragePlace[];
   /** False is "couldn't read", never "none". */
   places_readable?: boolean;
+  /** The account can administer the system itself: the card says it can do more than the card shows. */
+  administers?: boolean;
 }
 
 /** The view as the backend sends it: the add-on's part beside Syndra's own, with a `read` of its own. */

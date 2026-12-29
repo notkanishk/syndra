@@ -311,6 +311,18 @@ describe("Q-02 states", () => {
     expect(screen.getByText("Set a new password to open these")).toBeTruthy();
   });
 
+  it("an account that administers the system: the account row says it can do more (owner, 29 Dec 2026)", () => {
+    state.targets = [view({ storage: { ...STORE, administers: true } })];
+    renderStorage();
+    expect(screen.getByText("This account is a TrueNAS admin: it can do more than this card shows.")).toBeTruthy();
+  });
+
+  it("a member's account: no admin line", () => {
+    state.targets = [view()];
+    renderStorage();
+    expect(screen.queryByText(/TrueNAS admin/)).toBeNull();
+  });
+
   it("a role that opens nothing: says so, names the role, offers no guide", () => {
     state.targets = [view({ storage: { ...STORE, places: [] } })];
     renderStorage();

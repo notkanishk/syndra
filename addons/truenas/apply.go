@@ -230,9 +230,6 @@ type BindingConflict struct {
 	// account.adopt refuses (refuseSelfAccount). Not on the wire: adoptable
 	// false already says the one thing Syndra acts on, and words says why.
 	serviceAccount bool
-	// admin is the holder able to administer the NAS, which account.adopt refuses (refuseAdmin):
-	// not on the wire either.
-	admin bool
 	// numberHeld is the recorded name gone and its uid (outside the add-on's range, which can be
 	// handed out again) now held by another name, which was: not on the wire.
 	numberHeld bool
@@ -258,8 +255,8 @@ func (s *server) unboundConflict(account *Subject, owner string) *BindingConflic
 	self := s.refuseSelfAccount(account.Username) != nil
 	return (&BindingConflict{
 		Username: account.Username, AccountID: accountID(account.UID),
-		Adoptable: owner == "" && known && !self && !account.admin, BoundTo: owner,
-		serviceAccount: self, admin: account.admin, selfUnknown: !known,
+		Adoptable: owner == "" && known && !self, BoundTo: owner,
+		serviceAccount: self, selfUnknown: !known,
 	}).worded()
 }
 
@@ -373,13 +370,6 @@ func (c BindingConflict) words() (detail, next string) {
 	case c.claimedTwice:
 		return fmt.Sprintf("The account %s is recorded for this person and for someone else, so Syndra changes it for neither.", c.Username),
 			"Stop tracking it for whichever of the two it does not belong to."
-	case c.admin:
-		// Before adoption's words: an administrator's account is never adopted, for anyone.
-		detail = fmt.Sprintf("An account named %s already exists and can administer TrueNAS, so it is never adopted.", c.Username)
-		if c.recorded {
-			return detail, "Stop tracking this person's old account; the next change creates a new one for them."
-		}
-		return detail, "Create this person's account on TrueNAS under another name, then adopt that."
 	case c.recorded && (c.Adoptable || c.sharedHolder):
 		// The holder is bound to nobody (attributeOver), so adopting it moves this person's
 		// binding to it in one step; unless another person's conflict names it too.

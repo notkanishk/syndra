@@ -38,7 +38,7 @@ import {
   type StoragePlace,
 } from "@/lib/queries/useMyStorage";
 import { Meter } from "@/components/ui/Meter";
-import { PLACE_NOT_COUNTED, roomLine } from "@/components/kinds/storage/captions";
+import { ADMINISTERS, PLACE_NOT_COUNTED, roomLine } from "@/components/kinds/storage/captions";
 import { HomeMonth } from "@/components/usage/UsageCard";
 import { oneShot } from "@/lib/secret";
 import dynamic from "next/dynamic";
@@ -160,6 +160,7 @@ export function StorageMemberCard({ view }: { view: MyTargetView }) {
             <div className="max-w-(--field-max)">
               <CopyableValue value={view.account.username} label="Your account name" />
             </div>
+            {storage?.administers && <span className="text-small text-faint">{ADMINISTERS}</span>}
           </div>
 
           {/* Nothing read: the line above says why once; no folders, no addresses, no usage. */}

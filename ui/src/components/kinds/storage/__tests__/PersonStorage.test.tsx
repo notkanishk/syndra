@@ -142,6 +142,16 @@ describe("a person's network storage (A-10 Part 1)", () => {
     expect(screen.queryByText("Not set yet")).toBeNull();
   });
 
+  it("an account that administers the system: the Account row says it can do more (owner, 29 Dec 2026)", () => {
+    show(view({ storage: { ...STORE, administers: true } }));
+    expect(within(rowOf("Account")).getByText("This account is a TrueNAS admin: it can do more than this card shows.")).toBeInTheDocument();
+  });
+
+  it("a member's account: no admin line", () => {
+    show(view());
+    expect(screen.queryByText(/TrueNAS admin/)).toBeNull();
+  });
+
   it("needs a new password after access was given back", () => {
     show(
       view({

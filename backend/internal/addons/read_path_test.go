@@ -181,6 +181,7 @@ func TestAResultMissingWhatItsSchemaRequiresIsNotAReading(t *testing.T) {
 		{"operation_response_result.json", "storage.status", "taken_at"},
 		{"operation_response_result.json", "storage.status", "current"},
 		{"operation_response_result.json", "storage.status", "places_readable"},
+		{"operation_response_result.json", "storage.status", "administers"},
 		{"operation_response_result.json", "storage.status", "meters[0].unit"},
 		{"operation_response_activity_result.json", "activity.get", "uncovered"},
 		{"operation_response_activity_result.json", "activity.get", "events[0].success"},
@@ -233,6 +234,25 @@ func TestAResultMissingWhatItsSchemaRequiresIsNotAReading(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// administers lands on the storage card's view (owner, 29 Dec 2026, addon-contract 11.1): the
+// card says the account can do more than the card shows.
+func TestAnAccountThatAdministersTheTargetLandsOnTheStorageView(t *testing.T) {
+	var doc map[string]any
+	_ = json.Unmarshal(contractFixture(t, "operation_response_result.json"), &doc)
+	doc["result"].(map[string]any)["administers"] = true
+	body, _ := json.Marshal(doc)
+	addonServing(t, body)
+	underManifest(t, "manifest_truenas.json")
+	st := Read(context.Background(), "truenas", "storage.status", "s", "s", nil, false).Storage()
+	if st.Outcome != OutcomeSucceeded || !st.Administers {
+		t.Fatalf("administers did not land: %+v", st)
+	}
+	out, _ := json.Marshal(st)
+	if !strings.Contains(string(out), `"administers":true`) {
+		t.Fatalf("the view does not carry administers: %s", out)
 	}
 }
 

@@ -270,8 +270,8 @@ type Subject struct {
 	// unnamed): what an account read without the group table (readAccountsWhere) knows of its
 	// groups. Not on the wire, not stored.
 	groupIDs []apiID
-	// admin is the account able to administer the NAS (nasUser.administers): never adopted, its
-	// password never written (refuseAdmin). Not on the wire, not stored.
+	// admin is the account able to administer the NAS (nasUser.administers), said only on
+	// storage.status (StorageStatus.Administers). Not on the wire otherwise, not stored.
 	admin bool
 	// wantsSMB is SMB wanted on: the binding's Binding.WantsSMB (subjects,
 	// storage.status) or the request's own wish (plan, apply), so every

@@ -31,6 +31,7 @@ import { formatBytes, formatList, formatShortDate } from "@/lib/format";
 import { Meter } from "@/components/ui/Meter";
 import { HomeMonth } from "@/components/usage/UsageCard";
 import { drawsHome } from "@/components/kinds/storage/limits";
+import { ADMINISTERS } from "@/components/kinds/storage/captions";
 import { Tinted } from "@/lib/motion";
 import type { PersonTargetView, RoleSource, StorageStatus, StoragePlace } from "@/lib/queries/useMyStorage";
 import { sortByName } from "@/lib/sort";
@@ -159,6 +160,7 @@ function SystemCard({ view, userId, name }: { view: PersonTargetView; userId: st
               <>Made by Syndra on {formatShortDate(view.account.bound_at)}</>
             )}
           </Faint>
+          {storage?.administers && <Faint>{ADMINISTERS}</Faint>}
         </Row>
         <PasswordRow view={view} name={name} storage={storage} />
         {drawRead && (
