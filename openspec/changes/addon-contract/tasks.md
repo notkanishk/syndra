@@ -986,8 +986,24 @@ settings with the full §5 rules.
   instance. Needs a design that names how an add-on proves an account is the
   kit's without the prefix (a manifest-declared label field, say) before any
   code. The guide states the rule meanwhile (The one create) #needs-triage
-- [ ] 4.5 **Run the kit read-only against production TrueNAS.** Reads-only run against production TrueNAS from the app host;
+- [x] 4.5 **Run the kit read-only against production TrueNAS.** Reads-only run against production TrueNAS from the app host;
   report attached to this change #ready-for-human
+  *Run (30 Dec 2026), from staging, not the app host:* production's add-on is
+  contract 1 until 1.10, so the contract-2 kit can only meet production's NAS
+  through staging's add-on (`TRUENAS_URL` is the production NAS). Kit and
+  add-on at `feat/addon-contract` `8c29d100`, TrueNAS 25.10.7, inside
+  `scripts/addon-quiet-run.sh` without `--writes` (add-on `read_only`
+  throughout, backend stopped for the one command). **33 pass, 0 fail (0
+  MUST), 41 skip; "left: nothing; reads only, no write was sent".** The
+  restore put `STATS_COLLECT_EVERY=PT1H` and `read_only` back, both verified,
+  and the backend answered. The skips are the write halves (`health`,
+  `required-fields`, `fingerprint`, `plan-equals-apply`, `create-is-new`,
+  `identity.not-reused`, …), which need `-mutate` (4.6), features this kit
+  does not check yet (`storage.reach`, `storage.homes`, `subjects.paged`),
+  and `dangerous-scopes` (health reports no `credential_scopes`). The network
+  path from the app host itself is proven by 1.10's deploy, whose rehearsal
+  reads the same NAS. Report: the JSON is kept off the repo (it names the
+  NAS's accounts).
 - [ ] 4.6 **Re-run `-mutate` on staging with a `home_root` chosen.** `-mutate` run against staging TrueNAS with a throwaway subject,
   against the **v2** add-on before 1.10; report attached; the kit's last
   line names the one disabled, labelled account it leaves (removal disables,
@@ -4004,7 +4020,7 @@ Source facts: the middleware at tags `TS-25.10.7` and `TS-27.0.1`. Nothing was r
 ## 11. The final security review (29 Dec 2026)
 
 - [x] 11.1 **Four findings of the final security review, fixed.** *Built (29 Dec 2026), branch `fix/security-final-review`.* P2, as first built: an account that can administer the NAS was refused adoption and password writes (`refuseAdmin`); replaced in fix round 1, below. The one fact stays: `nasUser.administers` (a role from any privilege, builtin_administrators' FULL_ADMIN among them, or sudo of its own), read from `user.query`'s `roles`, `sudo_commands` and `sudo_commands_nopasswd` on the reads already made. Not seen: sudo granted through a group's `sudo_commands` (a `ponytail:` note at `administers`, 11.2). P3-1: an armed trial admits only its own subject's apply (`admits`). P3-3: an unknown operation `outcome` is logged by its length, never its text (`readOutcome`). P3-4: two targets on one transport secret are refused on every credential load, not only at Init, both of them, with no fallback to either's old material (`credentialFor`, `sharesSecret`). One test each, each red without its fix.
-  - *Fix round 1 (29 Dec 2026)*, the owner's decision: a TrueNAS admin account is handled like any other account. A member's Google sign-in setting its password is acceptable, Syndra keeping built-in groups is acceptable, the default superadmin (`root`, `truenas_admin`, uid below 1000) is already never adopted, and rotation on revocation is acceptable (recover through `truenas_admin`). So `refuseAdmin` and the "never adoptable" plan, apply and conflict words are deleted. `administers` is said, never refused: `storage.status`'s new required `administers` (contract `profiles/storage/status.json`, CHANGELOG), decoded strictly by the backend (`storageExtra`, `StorageStatus.Administers`), and the storage card's account row says "This account is a TrueNAS admin: it can do more than this card shows." on the member's own card and on staff's view of a person (`kinds/storage/captions.ts` ADMINISTERS; copy guide section 15). The add-on's own account keeps its own conflict words (`refuseSelfAccount`, `serviceAccount`). The three P3 fixes are unchanged. The three `user.query` fields stay strict and listed as unrecorded in `read_shape_test.go`; the staging run against the real NAS proves them before production. The card line's layout gate is the staging run after deploy: this branch adds a field staging does not serve yet.
+  - *Fix round 1 (29 Dec 2026)*, the owner's decision: a TrueNAS admin account is handled like any other account. A member's Google sign-in setting its password is acceptable, Syndra keeping built-in groups is acceptable, the default superadmin (`root`, `truenas_admin`, uid below 1000) is already never adopted, and rotation on revocation is acceptable (recover through `truenas_admin`). So `refuseAdmin` and the "never adoptable" plan, apply and conflict words are deleted. `administers` is said, never refused: `storage.status`'s new required `administers` (contract `profiles/storage/status.json`, CHANGELOG), decoded strictly by the backend (`storageExtra`, `StorageStatus.Administers`), and the storage card's account row says "This account is a TrueNAS admin: it can do more than this card shows." on the member's own card and on staff's view of a person (`kinds/storage/captions.ts` ADMINISTERS; copy guide section 15). The add-on's own account keeps its own conflict words (`refuseSelfAccount`, `serviceAccount`). The three P3 fixes are unchanged. The three `user.query` fields stay strict and listed as unrecorded in `read_shape_test.go`; the staging run against the real NAS proves them before production. The card line's layout gate is the staging run after deploy: this branch adds a field staging does not serve yet. *Checked on staging (30 Dec 2026), reads only:* every person's `/users/{id}/targets` read; 6 have a TrueNAS status, all `administers: false`, and a person page shows no admin line. No person Syndra knows holds a NAS admin account, so the `true` case is held by the unit tests only (`PersonStorage`/`MyStorage` and the add-on's `administers` read); it shows the first time such an account is linked.
   - *Fix round 2 (29 Dec 2026)*, from review: the card line names the system it is drawn for (`administersLine(view.name)`, no hardcoded "TrueNAS": every storage system shares the card); `administers` is required in the UI type; the member's card draws it with `Faint`, as staff's does.
 - [ ] 11.2 P3 **The review's remaining findings, after cutover.** Also every P3 and refinement any review of a PR into `feat/addon-contract` finds from 29 Dec on (owner's rule: only P0 to P2 are fixed before merge). `needs-triage`
   - `TRUENAS_URL` accepts `ws://`; refuse anything but `wss://` (or say why a LAN `ws://` is allowed).
