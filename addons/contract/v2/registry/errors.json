@@ -112,7 +112,7 @@
       "meaning": "The subject is at a limit (items at once); limit, unit and count ride as extension members."
     },
     "NOT_A_HOME_PLACE": {
-      "title": "Not a home place",
+      "title": "Not a home location",
       "statuses": [
         422
       ],

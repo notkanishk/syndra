@@ -261,3 +261,31 @@ func TestARecordedSettingWriteIsReplayedWhileReadOnly(t *testing.T) {
 		t.Fatalf("first %d %s, replayed %d %s", first.Code, first.Body, again.Code, again.Body)
 	}
 }
+
+// A home location refused says "location", never "place" (owner, 29 Dec
+// 2026): the NAS not reached, its folders not read, and a value that is not one.
+func TestARefusedHomeLocationSaysLocation(t *testing.T) {
+	problem := func(rr *httptest.ResponseRecorder) (title, detail string) {
+		var p struct{ Title, Detail string }
+		_ = json.Unmarshal(rr.Body.Bytes(), &p)
+		return p.Title, p.Detail
+	}
+	fake := reachFake()
+	s := testServer(t, fake)
+	sessionGone(s.nas)()
+	if _, d := problem(putHomeRoot(t, s, "/mnt/tank/main/home_dir")); d != "The NAS could not be reached, so the location could not be checked and nothing was changed." {
+		t.Errorf("not reached: %q", d)
+	}
+	fake = reachFake()
+	fake.refuse = map[string]string{"filesystem.getacl": "[EACCES] no"}
+	s = testServer(t, fake)
+	if _, d := problem(putHomeRoot(t, s, "/mnt/tank/main/home_dir")); d != "The NAS's folders could not be read just now, so the location could not be checked." {
+		t.Errorf("not read: %q", d)
+	}
+	fake = reachFake()
+	fake.answers["filesystem.listdir /mnt/tank/main"] = `[{"name":"waddle","path":"/mnt/tank/main/waddle"}]`
+	s = testServer(t, fake)
+	if title, _ := problem(putHomeRoot(t, s, "/mnt/tank/main/home_dir")); title != "Not a home location" {
+		t.Errorf("not one: title %q", title)
+	}
+}

@@ -1123,14 +1123,14 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		return strings.TrimSpace(base)
 	}
 
-	where := s.homeMapOnce(ctx) // one read of where the home is, for the limit set and the limit read back
-	limitNote := ""             // as the plan says it (planOne)
+	where := s.homeMapOnce(ctx)               // one read of where the home is, for the limit set and the limit read back
+	limitNote, already := "", alreadyAsWanted // as the plan says them (planOne)
 	if !c.writes() {
 		// Nothing for user.update. The limit is its own call, and may still be
 		// owed.
 		quota, err := s.convergeQuota(ctx, who, where, desired, homeAfter, current.UID)
-		if note := ownDatasetWords(err); note != "" {
-			limitNote, err = note, nil // nothing sent: said last, as the plan says it
+		if note := limitDecision(err, ""); note != "" {
+			limitNote, already, err = note, "", nil // nothing sent: said last, as the plan says it
 		}
 		if err != nil {
 			return ApplyOutcome{}, statusFor(err), err
@@ -1174,7 +1174,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		// log with events that changed nothing.
 		return ApplyOutcome{
 			Subject: req.Subject, Effect: EffectNoChange,
-			Detail:      notes("Already in the requested state.", limitNote),
+			Detail:      notes(already, limitNote),
 			Consequence: describeHolding(*current),
 			Username:    current.Username,
 			AccountID:   accountID(current.UID),
@@ -1758,7 +1758,8 @@ func busyNotSent(err error) bool {
 }
 
 // limitUnread is a home folder limit whose current value could not be read
-// (convergeQuota), so it was not sent. The text is the read's own.
+// (quotaOwed's pool.dataset.get_quota), so it was not sent. The text is the
+// read's own.
 type limitUnread struct{ error }
 
 func (e limitUnread) Unwrap() error { return e.error }
@@ -1767,11 +1768,11 @@ func (e limitUnread) Unwrap() error { return e.error }
 // failed after the account's write, the first that matches. The cause, with
 // any error code, is logged.
 func limitNotSet(err error) string {
-	if note := ownDatasetWords(err); note != "" {
+	const made = " The account change above was made."
+	if note := limitDecision(err, made); note != "" {
 		return note // a decision, not a failure: nothing to log
 	}
 	log.Printf("[NAS] home folder limit not set: %v", err)
-	const made = " The account change above was made."
 	var held *versionHeld
 	switch {
 	case errors.As(err, &held):
@@ -1784,9 +1785,11 @@ func limitNotSet(err error) string {
 	case busyNotSent(err):
 		return "Home folder limit not set: TrueNAS was busy, so the limit was not sent." + made + " The next apply sets the limit."
 	case errors.Is(err, errStoreUnreadable):
-		return "Home folder limit not set: the add-on's own records could not be read, so the limit was not sent." + made + " Check the add-on's storage, then apply again."
+		return "Home folder limit not set: the add-on's own records could not be read, so the limit was not sent." + made + " Ask whoever runs Syndra's server to check the add-on's disk, then apply again."
 	case notReached(err):
 		return "Home folder limit not set: TrueNAS could not be reached, so the limit was not sent." + made + " The next apply sets the limit."
+	case errors.As(err, new(homeWhereUnread)):
+		return "Home folder limit not set: the home folder location could not be read from TrueNAS, so the limit was not sent." + made + " The next apply tries again."
 	case errors.As(err, new(limitUnread)):
 		return "Home folder limit not set: its current value could not be read from TrueNAS, so the limit was not sent." + made + " The next apply tries again."
 	case errors.Is(err, errNotLogged):
@@ -1800,6 +1803,21 @@ func limitNotSet(err error) string {
 		// Sent, and no answer it could read: dropped, answered late, or unreadable.
 		return "Home folder limit may not be set: it was sent and no answer this add-on could read came back, so whether TrueNAS set it is not known." + made + " The next apply reads the limit and sets it if it is still not set."
 	}
+}
+
+// limitPlanNote is what a plan says of a home folder limit quotaOwed did not
+// owe: "" for one read, the decision for one Syndra does not set, else that
+// it could not be read, so never "Already in the requested state." about it
+// (owner, 29 Dec 2026).
+func limitPlanNote(err error) string {
+	if note := limitDecision(err, ""); err == nil || note != "" {
+		return note
+	}
+	if errors.As(err, new(homeWhereUnread)) {
+		return "Home folder limit not checked: the home folder location could not be read from TrueNAS. The next apply tries again."
+	}
+	// limitUnread, the only error of quotaOwed's left (TestEveryErrorOfQuotaOwedIsNamed).
+	return "Home folder limit not checked: its current value could not be read from TrueNAS. The next apply tries again."
 }
 
 // wholeMinutes says d in whole minutes, rounded up: "1 minute", "11 minutes".

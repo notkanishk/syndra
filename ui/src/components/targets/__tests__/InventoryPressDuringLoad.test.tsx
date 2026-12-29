@@ -59,7 +59,7 @@ function renderPage(client = new QueryClient({ defaultOptions: { queries: { retr
 
 describe("an account list with nothing to give, as the API answers it", () => {
   it("says the backend's sentence once, above both cards, and never the empty list", async () => {
-    const detail = "Syndra's records of who has which account on TrueNAS can't be read. Check the add-on's storage, then try again.";
+    const detail = "Syndra's records of who has which account on TrueNAS can't be read. Ask whoever runs Syndra's server to check the add-on's disk, then try again.";
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => (String(input).endsWith("/inventory") ? Promise.resolve(notRead("read_refused", detail)) : never())));
     renderPage();
     const line = await screen.findByText(`The account list could not be read. ${detail}`);

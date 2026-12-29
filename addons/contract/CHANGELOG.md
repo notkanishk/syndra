@@ -3,6 +3,13 @@
 One entry per major or feature: what it is, the schema files it touches, and the
 fixture that changed. This file lives above both majors because it spans them.
 
+## A home location, never a home place (slice 6.10d, 29 Dec 2026)
+
+The owner's ruling, 29 Dec 2026: where home folders go is a "location" in
+every sentence. `NOT_A_HOME_PLACE` keeps its code; its title is now "Not a
+home location". An add-on that still sends "Not a home place" fails the kit's
+title check. Registry: `v2/registry/errors.json`. No fixture changed.
+
 ## The storage card says when an account administers the target (29 Dec 2026)
 
 The owner's decision, 29 Dec 2026 (addon-contract 11.1, fix round 1). A TrueNAS

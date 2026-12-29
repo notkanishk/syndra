@@ -94,11 +94,15 @@ func TestALimitNotSetSaysWhy(t *testing.T) {
 		{"both", fmt.Errorf("set the home folder limit: %w", bothHeld),
 			"Home folder limit not set: TrueNAS 25.10.7 changed user.create, and the add-on stopped user.update after a change didn't take. The limit was not sent. The account change above was made. Check the account in TrueNAS, update the add-on, then press Try again on the system's page; once that works, the next apply sets the limit."},
 		{"store unreadable", storeGone,
-			"Home folder limit not set: the add-on's own records could not be read, so the limit was not sent. The account change above was made. Check the add-on's storage, then apply again."},
+			"Home folder limit not set: the add-on's own records could not be read, so the limit was not sent. The account change above was made. Ask whoever runs Syndra's server to check the add-on's disk, then apply again."},
 		{"not logged", fmt.Errorf("set the home folder limit: %w", errNotLogged),
 			"Home folder limit not set: the add-on could not write it to its mutation log, so it was not sent. The account change above was made. Check the add-on's log volume, then apply again."},
 		{"rate limited", fmt.Errorf("set the home folder limit: %w", ErrRateLimited),
 			fmt.Sprintf("Home folder limit not set: TrueNAS turned it away because it was asked too often. The account change above was made. Apply again in %d minutes.", int(breakerCooldown/time.Minute))},
+		{"where the home is unread", limitUnread{homeWhereUnread{fmt.Errorf("read where home folders may go: %w", ErrTargetRefused)}},
+			"Home folder limit not set: the home folder location could not be read from TrueNAS, so the limit was not sent. The account change above was made. The next apply tries again."},
+		{"outside the home places", limitUnread{homeNotInPlace{}},
+			"Home folder limit not set: this home folder is outside the locations Syndra manages, so Syndra leaves its limit alone. The account change above was made. Nothing for you to do."},
 		{"own dataset", limitUnread{fmt.Errorf("read: %w", homeOwnDataset{held: 5 << 30})}, limitOwnDataset(5 << 30)},
 		{"sent, dropped", fmt.Errorf("set the home folder limit: %w", ErrTargetUnreachable), notKnown},
 		{"sent, answered busy", fmt.Errorf("%w: %w", ErrTargetUnreachable, ErrBusy), notKnown},
@@ -120,6 +124,7 @@ func TestALimitReadFailureOrRefusalAfterAWriteSaysWhich(t *testing.T) {
 	for method, want := range map[string]string{
 		"pool.dataset.get_quota": "its current value could not be read from TrueNAS",
 		"pool.dataset.set_quota": "TrueNAS refused it.",
+		"sharing.smb.query":      "the home folder location could not be read from TrueNAS",
 	} {
 		t.Run(method, func(t *testing.T) {
 			refuse := maps.Clone(noSuchPath)
@@ -262,6 +267,21 @@ func TestAHoldNamesSeveralFunctionsAsAList(t *testing.T) {
 	} {
 		if got := tc.held.Error(); got != tc.want {
 			t.Errorf("got  %q\nwant %q", got, tc.want)
+		}
+	}
+}
+
+// Every sentence for the add-on's own records being unreadable names the same
+// next step, with its own verb (owner, 29 Dec 2026): the person who can act on
+// the add-on's disk, never "storage".
+func TestEveryUnreadableRecordsSentenceAsksForTheDisk(t *testing.T) {
+	for got, want := range map[string]string{
+		storeUnreadableDetail:   "Syndra's record of this person's account on TrueNAS can't be read. Ask whoever runs Syndra's server to check the add-on's disk, then try again.",
+		planStoreUnreadable:     "Syndra's records of who has which account on TrueNAS can't be read, so nothing was planned. Ask whoever runs Syndra's server to check the add-on's disk, then try again.",
+		subjectsStoreUnreadable: "Syndra's records of who has which account on TrueNAS can't be read. Ask whoever runs Syndra's server to check the add-on's disk, then try again.",
+	} {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
 		}
 	}
 }

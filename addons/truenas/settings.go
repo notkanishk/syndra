@@ -130,7 +130,7 @@ func (s *server) putHomeRoot(ctx context.Context, w http.ResponseWriter, req put
 			// Nothing was sent, and nothing is stored until the place is
 			// checked: the one code Syndra reads as "nothing happened".
 			writeNotSent(w, err,
-				"The NAS could not be reached, so the place could not be checked and nothing was changed.")
+				"The NAS could not be reached, so the location could not be checked and nothing was changed.")
 			return
 		}
 		if err != nil && (writeUnsupported(w, err, false) || writeBusy(w, err)) {
@@ -138,7 +138,7 @@ func (s *server) putHomeRoot(ctx context.Context, w http.ResponseWriter, req put
 		}
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, CodeTargetUnreadable,
-				"The NAS's folders could not be read just now, so the place could not be checked.", nil)
+				"The NAS's folders could not be read just now, so the location could not be checked.", nil)
 			return
 		}
 		if places, _ := homePlacesIn(read); !slices.Contains(places, req.Value) {

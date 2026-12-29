@@ -242,7 +242,7 @@ func TestSubjectsReplyLands(t *testing.T) {
 // STORE_UNREADABLE is the add-on's records failing, never TrueNAS silent, and
 // the sentence carries the next step the sweep's result shows.
 func TestARefusedSubjectsReadLandsWithTheAddOnsWords(t *testing.T) {
-	const detail = "Syndra's records of who has which account on TrueNAS can't be read. Check the add-on's storage, then try again."
+	const detail = "Syndra's records of who has which account on TrueNAS can't be read. Ask whoever runs Syndra's server to check the add-on's disk, then try again."
 	addonServingStatus(t, http.StatusInternalServerError, []byte(`{"type":"urn:syndra:addon:error:STORE_UNREADABLE",
 		"title":"Store unreadable","status":500,"code":"STORE_UNREADABLE","retry":"backoff","detail":"`+detail+`"}`))
 	r := Subjects(context.Background(), "truenas", true)

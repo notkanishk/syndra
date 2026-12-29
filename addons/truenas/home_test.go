@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -98,7 +99,7 @@ func TestAHomeElsewhereStaysWhereItIs(t *testing.T) {
 
 // A role that gives a home folder on a system with no place chosen for them
 // makes none, says so, and everything else still lands.
-func TestNoHomeIsMadeUntilTheSystemHasAPlaceForThem(t *testing.T) {
+func TestNoHomeIsMadeUntilTheSystemHasALocationForThem(t *testing.T) {
 	s, m := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[],"home":"/var/empty"}]`, nil, noSuchPath)
 	if err := s.store.PutSetting(settingHomeRoot, Setting{}); err != nil {
 		t.Fatal(err)
@@ -110,7 +111,7 @@ func TestNoHomeIsMadeUntilTheSystemHasAPlaceForThem(t *testing.T) {
 	if _, set := m.updates[0]["home"]; set {
 		t.Fatalf("a home was made with nowhere chosen for it: %v", m.updates[0])
 	}
-	if !strings.Contains(out.Detail, "no place for home folders chosen") {
+	if !strings.Contains(out.Detail, "charlotte's role gives a home folder, and this system has no location for home folders chosen yet, so none was made.") {
 		t.Fatalf("the outcome must say why, got %q", out.Detail)
 	}
 }
@@ -353,7 +354,7 @@ func TestAnAccountChangeOnAHomeThatIsItsOwnDatasetSendsNoLimit(t *testing.T) {
 // The limit held is read where it applies, the home's own dataset, never its
 // parent's (whose 10 GiB row here does not reach it). One set there by hand
 // that is what the roles want is already so: nothing planned, nothing said.
-// One that differs is not overwritten, and the sentence says why. "No limit"
+// One that differs is not overwritten, and only the sentence says why. "No limit"
 // wanted where there is none is already so.
 func TestAnOwnDatasetHomesLimitIsReadThereAndNeverWritten(t *testing.T) {
 	for _, c := range []struct {
@@ -368,8 +369,9 @@ func TestAnOwnDatasetHomesLimitIsReadThereAndNeverWritten(t *testing.T) {
 		s, m := ownDatasetHome(t, `[42]`, c.held)
 		want := "Already in the requested state."
 		if c.said != "" {
-			// The owner's words (28 Dec 2026), with the limit held there.
-			want += " Syndra doesn't set this home's limit: it is a dataset of its own. " + c.said +
+			// The owner's words (28 Dec 2026), with the limit held there, and
+			// nothing before them: the limit wanted is not held (owner, 29 Dec 2026).
+			want = "Syndra doesn't set this home's limit: it is a dataset of its own. " + c.said +
 				" Nothing for you to do unless you want Syndra to set it; then make it a plain folder."
 		}
 		if out := planHome(t, s, c.desired); out.Effect != EffectNoChange || out.Detail != want {
@@ -495,7 +497,7 @@ func TestHomeLimitsReportEveryHomeInAShare(t *testing.T) {
 		t.Fatalf("want a home in no share left out, got %v", got)
 	}
 	_, _, owed, err := s.quotaOwed(t.Context(), s.homeMapOnce(t.Context()), mustDesired(t, wants50GiB), "/mnt/pool/main/charlotte", 3001)
-	if owed || err != nil || sentLimit(m) {
+	if owed || !errors.As(err, new(homeNotInPlace)) || sentLimit(m) {
 		t.Fatalf("a home outside a home place is never written: owed %v, err %v", owed, err)
 	}
 }
@@ -533,4 +535,72 @@ func mustDesired(t *testing.T, raw string) desiredState {
 		t.Fatal(err)
 	}
 	return d
+}
+
+// A limit whose current value could not be read is not checked, and the plan
+// says so, never "Already in the requested state." (owner, 29 Dec 2026).
+func TestAPlanSaysALimitWhoseValueWasNotReadIsNotChecked(t *testing.T) {
+	s, _ := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],"home":"`+homePlace+`/charlotte"}]`,
+		nil, map[string]string{"pool.dataset.get_quota": "[EFAULT] the dataset is locked"})
+	const want = "Home folder limit not checked: its current value could not be read from TrueNAS. The next apply tries again."
+	if out := planHome(t, s, wants50GiB); out.Effect != EffectNoChange || out.Detail != want {
+		t.Fatalf("want %s %q, got %s %q", EffectNoChange, want, out.Effect, out.Detail)
+	}
+}
+
+// A home outside the home locations (a share's root here): Syndra reads its
+// limit and never sets it, and says so in the plan and the apply alike (owner,
+// 29 Dec 2026), never "Already in the requested state.": beside an account
+// change after it, the apply saying the change was made; with none, alone.
+func TestAHomeOutsideTheHomePlacesGetsNoLimitAndSaysSo(t *testing.T) {
+	const datasets = `[{"name":"pool/main","mountpoint":"/mnt/pool/main"},{"name":"pool/main/home_dir","mountpoint":"` + homePlace + `"}]`
+	const (
+		said = "Home folder limit not set: this home folder is outside the locations Syndra manages, so Syndra leaves its limit alone. Nothing for you to do."
+		made = "Home folder limit not set: this home folder is outside the locations Syndra manages, so Syndra leaves its limit alone. The account change above was made. Nothing for you to do."
+	)
+	s, m := datasetHome(t, `[]`, datasets, "/mnt/pool/main/charlotte")
+	if plan := planHome(t, s, wants50GiB); plan.Effect != EffectApply || plan.Detail != "Joins lab_makers. "+said {
+		t.Fatalf("want the plan's change, then why; got %s %q", plan.Effect, plan.Detail)
+	}
+	if out := applyHome(t, s, wants50GiB); out.Effect != EffectApplied || !strings.HasSuffix(out.Detail, made) || sentLimit(m) {
+		t.Fatalf("want applied, no limit sent, and why; got %s %q (sent: %v)", out.Effect, out.Detail, sentLimit(m))
+	}
+	s, m = datasetHome(t, `[42]`, datasets, "/mnt/pool/main/charlotte")
+	if plan := planHome(t, s, wants50GiB); plan.Effect != EffectNoChange || plan.Detail != said {
+		t.Fatalf("want the plan to say why alone; got %s %q", plan.Effect, plan.Detail)
+	}
+	if out := applyHome(t, s, wants50GiB); out.Effect != EffectNoChange || out.Detail != said || sentLimit(m) {
+		t.Fatalf("want no change and why, as planned; got %s %q (sent: %v)", out.Effect, out.Detail, sentLimit(m))
+	}
+}
+
+// quotaOwed's every error is one of its four named kinds, so the plan's
+// limitPlanNote and the apply's limitNotSet each name its case: a limit Syndra
+// does not set (homeNotInPlace, homeOwnDataset), where the home is unread
+// (homeWhereUnread), or the limit's own read (limitUnread), the only one left
+// once the others are matched.
+func TestEveryErrorOfQuotaOwedIsNamed(t *testing.T) {
+	const datasets = `[{"name":"pool/main","mountpoint":"/mnt/pool/main"},{"name":"pool/main/home_dir","mountpoint":"` + homePlace + `"}]`
+	for _, c := range []struct {
+		name, home string
+		refuse     string
+		named      func(error) bool
+	}{
+		{"outside the locations", "/mnt/pool/main/charlotte", "", func(e error) bool { return errors.As(e, new(homeNotInPlace)) }},
+		{"where unread", homePlace + "/charlotte", "pool.dataset.query", func(e error) bool { return errors.As(e, new(homeWhereUnread)) }},
+		{"its value unread", homePlace + "/charlotte", "pool.dataset.get_quota", func(e error) bool { return errors.As(e, new(limitUnread)) }},
+	} {
+		s, m := datasetHome(t, `[42]`, datasets, c.home)
+		if c.refuse != "" {
+			m.fakeRPC.refuse = map[string]string{c.refuse: "[EFAULT] refused"}
+		}
+		_, _, _, err := s.quotaOwed(t.Context(), s.homeMapOnce(t.Context()), mustDesired(t, wants50GiB), c.home, 3001)
+		if err == nil || !c.named(err) {
+			t.Errorf("%s: want its named kind, got %T %v", c.name, err, err)
+		}
+	}
+	s, _ := ownDatasetHome(t, `[42]`, `[]`)
+	if _, _, _, err := s.quotaOwed(t.Context(), s.homeMapOnce(t.Context()), mustDesired(t, wants50GiB), homePlace+"/charlotte", 3001); !errors.As(err, new(homeOwnDataset)) {
+		t.Errorf("own dataset: want homeOwnDataset, got %T %v", err, err)
+	}
 }
