@@ -72,7 +72,7 @@ var problems = map[string]problemKind{
 	CodeLifecycleRefusal:         {"Lifecycle refusal", "retry_after"},
 	CodeNoCurrentRead:            {"No current read", "backoff"},
 	CodeNoSuchSetting:            {"No such setting", "never"},
-	CodeNotAHomePlace:            {"Not a home place", "never"},
+	CodeNotAHomePlace:            {"Not a home location", "never"},
 	CodeOperationFailed:          {"Operation failed", "by_status"},
 	CodeOperationMismatch:        {"Operation mismatch", "never"},
 	CodePlanStale:                {"Plan stale", "replan"},

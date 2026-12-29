@@ -93,7 +93,7 @@ func (s *server) decideHome(ctx context.Context, desired desiredState, username,
 		return homeDecision{}, nil
 	}
 	if desired.homeRoot == "" {
-		return homeDecision{note: fmt.Sprintf("%s's role gives a home folder, and this system has no place for home folders chosen yet, so none was made.", username)}, nil
+		return homeDecision{note: fmt.Sprintf("%s's role gives a home folder, and this system has no location for home folders chosen yet, so none was made.", username)}, nil
 	}
 	want := path.Join(desired.homeRoot, username)
 	switch current {
@@ -198,14 +198,11 @@ func limitDecision(err error, made string) string {
 	return ""
 }
 
-// alreadyHeld is what an account with nothing to change says before any
-// limit's words: "Already in the requested state.", or "" where the limit
-// wanted is not known to be held, outside the home locations or unread, so
-// never said of it (owner, 29 Dec 2026). A home that is a dataset of its own
-// keeps it, its sentence after (owner, 28 Dec 2026).
+const alreadyAsWanted = "Already in the requested state."
+
 func alreadyHeld(err error) string {
-	if err == nil || errors.As(err, new(homeOwnDataset)) {
-		return "Already in the requested state."
+	if err == nil {
+		return alreadyAsWanted
 	}
 	return ""
 }

@@ -1124,7 +1124,7 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 	}
 
 	where := s.homeMapOnce(ctx)                // one read of where the home is, for the limit set and the limit read back
-	limitNote, already := "", alreadyHeld(nil) // as the plan says them (planOne)
+	limitNote, already := "", alreadyAsWanted // as the plan says them (planOne)
 	if !c.writes() {
 		// Nothing for user.update. The limit is its own call, and may still be
 		// owed.
@@ -1805,14 +1805,15 @@ func limitNotSet(err error) string {
 	}
 }
 
-// limitNotChecked is what a plan says of a home folder limit it could not
-// read (quotaOwed), so never "Already in the requested state." about it
-// (owner, 29 Dec 2026); "" for a limit read, or one Syndra does not set.
-func limitNotChecked(err error) string {
-	switch {
-	case err == nil || limitDecision(err, "") != "":
-		return ""
-	case errors.As(err, new(homeWhereUnread)):
+// limitPlanNote is what a plan says of a home folder limit quotaOwed did not
+// owe: "" for one read, the decision for one Syndra does not set, else that
+// it could not be read, so never "Already in the requested state." about it
+// (owner, 29 Dec 2026).
+func limitPlanNote(err error) string {
+	if note := limitDecision(err, ""); err == nil || note != "" {
+		return note
+	}
+	if errors.As(err, new(homeWhereUnread)) {
 		return "Home folder limit not checked: the home folder location could not be read from TrueNAS. The next apply tries again."
 	}
 	// limitUnread, the only error of quotaOwed's left (TestEveryErrorOfQuotaOwedIsNamed).

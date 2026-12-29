@@ -337,7 +337,7 @@ func (s *server) planOne(ctx context.Context, where homeRead, req PlanSubject, i
 	// A limit that can't be read is not planned: the apply would fail to read
 	// it too, and planning it would queue a row every pass.
 	_, quota, quotaOwed, quotaErr := s.quotaOwed(ctx, where, desired, after.Home, current.UID)
-	limitNote := limitDecision(quotaErr, "") + limitNotChecked(quotaErr) // at most one; a decision as the apply says it
+	limitNote := limitPlanNote(quotaErr) // a decision as the apply says it
 
 	changes := c.writes()
 	if !changes && !quotaOwed {
