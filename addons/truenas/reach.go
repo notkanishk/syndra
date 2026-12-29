@@ -182,13 +182,12 @@ func sortPlaces(ps []Place) {
 	})
 }
 
-// shareRead is one read of where people connect: the enabled shares, the
-// datasets that hold them, and the ACLs at each share's root and first-level
-// folders.
+// shareRead is one read of where people connect: where homes are (homeMap:
+// the enabled shares and the datasets that hold them), and the ACLs at each
+// share's root and first-level folders.
 type shareRead struct {
 	places []aclPlace
-	shares []smbShare
-	mounts datasetMap
+	homeMap
 }
 
 // reachRead is one read of who opens what: the groups, and the folder ACLs
@@ -221,21 +220,17 @@ func (s *server) reach(ctx context.Context, fresh bool) (reachRead, Observed, er
 
 // readSharesACLs reads each enabled share's root and first-level folders.
 func (s *server) readSharesACLs(ctx context.Context) (shareRead, error) {
-	shares, err := s.enabledShares(ctx)
-	if err != nil {
-		return shareRead{}, err
-	}
-	datasets, err := s.datasetMounts(ctx)
+	where, err := s.homeMap(ctx)
 	if err != nil {
 		return shareRead{}, err
 	}
 	out := []aclPlace{}
-	for _, sh := range shares {
+	for _, sh := range where.shares {
 		root, err := s.readACL(ctx, sh.Path)
 		if err != nil {
 			return shareRead{}, err
 		}
-		root.share, root.dataset = sh.Name, datasetAt(datasets, sh.Path)
+		root.share, root.dataset = sh.Name, datasetAt(where.mounts, sh.Path)
 		out = append(out, root)
 
 		var dirs []dirEntry
@@ -251,11 +246,11 @@ func (s *server) readSharesACLs(ctx context.Context) (shareRead, error) {
 			if err != nil {
 				return shareRead{}, err
 			}
-			p.share, p.folder, p.dataset = sh.Name, d.Name, datasetAt(datasets, d.Path)
+			p.share, p.folder, p.dataset = sh.Name, d.Name, datasetAt(where.mounts, d.Path)
 			out = append(out, p)
 		}
 	}
-	return shareRead{places: out, shares: shares, mounts: datasets}, nil
+	return shareRead{places: out, homeMap: where}, nil
 }
 
 // dirEntry is one `filesystem.listdir` row, as selected.
@@ -567,16 +562,12 @@ func (s *server) handleReach(w http.ResponseWriter, r *http.Request, _ []byte) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// memberPlaces is everywhere one account can connect: what its own groups
-// open, then its home folder first. Usage is filled in for the places it can
-// change, by count (nil when it could not be made: no usage at all). The
-// folder permissions come through the fresher like /reach (fresh asks for a
-// read of the NAS now), and the places are as fresh as that read says.
-func (s *server) memberPlaces(ctx context.Context, fresh bool, groupIDs []apiID, home string, count *memberCount) ([]Place, Observed, error) {
-	read, seen, err := s.reach(ctx, fresh)
-	if err != nil {
-		return nil, Observed{}, err
-	}
+// memberPlaces is everywhere one account can connect in read (reach): what
+// its own groups open, then its home folder first. Usage is filled in for the
+// places it can change, by count (nil when it could not be made: no usage at
+// all), which is made from read's own map (countFor), so a place is counted
+// in the dataset it names.
+func memberPlaces(read reachRead, groupIDs []apiID, home string, count *memberCount) []Place {
 	byID := gidsOf(read.groups)
 	who := principals{}
 	for _, id := range groupIDs {
@@ -585,7 +576,7 @@ func (s *server) memberPlaces(ctx context.Context, fresh bool, groupIDs []apiID,
 		}
 	}
 	places := placesFor(read.places, who, nil)
-	if at := homeAt(homeMap{read.shares, read.mounts}, home); at.inShare {
+	if at := homeAt(read.homeMap, home); at.inShare {
 		places = append(places, Place{Share: at.share.Name, Folder: at.inside, Path: home,
 			Access: accessChange, Dataset: at.dataset, Home: true})
 		sortPlaces(places)
@@ -595,7 +586,7 @@ func (s *server) memberPlaces(ctx context.Context, fresh bool, groupIDs []apiID,
 			places[i].Usage, places[i].NotCounted = count.place(p)
 		}
 	}
-	return places, seen, nil
+	return places
 }
 
 // quotaRow is one `pool.dataset.get_quota` row: a uid's limit and use, for

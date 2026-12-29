@@ -225,8 +225,8 @@ func createWithHome(t *testing.T) (*server, *mutatingRPC) {
 		t.Fatal(err)
 	}
 	keepCopy(s, "reach", reachRead{shareRead: shareRead{
-		places: []aclPlace{{path: homePlace, share: "main", folder: "home_dir"}},
-		mounts: datasetMap{at: map[string]string{homePlace: "pool/main/home_dir"}},
+		places:  []aclPlace{{path: homePlace, share: "main", folder: "home_dir"}},
+		homeMap: homeMap{mounts: datasetMap{at: map[string]string{homePlace: "pool/main/home_dir"}}},
 	}}, time.Now())
 	return s, m
 }

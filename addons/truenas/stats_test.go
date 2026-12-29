@@ -1421,19 +1421,17 @@ func TestTheCardsPlacesAreItsMetersAndHomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	home := "/mnt/tank/main/home_dir/rey_mysterio"
-	c, err := s.countFor(t.Context(), 3051, false)
+	read, _, err := s.reach(t.Context(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
+	c := s.countFor(t.Context(), 3051, false, read.homeMap)
 	meters, err := c.meters()
 	if err != nil {
 		t.Fatal(err)
 	}
 	staff := []apiID{{raw: json.RawMessage("51")}}
-	places, _, err := s.memberPlaces(t.Context(), true, staff, home, &c)
-	if err != nil {
-		t.Fatal(err)
-	}
+	places := memberPlaces(read, staff, home, &c)
 	byShare := map[string]int64{}
 	for _, m := range meters {
 		byShare[m.Label] = m.Used
@@ -1613,20 +1611,21 @@ func TestCardLoadsShareOneReadPerDataset(t *testing.T) {
 
 // metersOf is storage.status's meters for uid, a member with no home.
 func metersOf(ctx context.Context, s *server, uid int64) ([]Meter, error) {
-	c, err := s.countFor(ctx, uid, false)
+	m, err := s.homeMap(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return c.meters()
+	return s.countFor(ctx, uid, false, m).meters()
 }
 
 // placesOf is storage.status's places for uid, counted as it counts them.
 func placesOf(ctx context.Context, s *server, uid int64, groups []apiID, home string) ([]Place, Observed, error) {
-	c, err := s.countFor(ctx, uid, false)
+	read, seen, err := s.reach(ctx, true)
 	if err != nil {
 		return nil, Observed{}, err
 	}
-	return s.memberPlaces(ctx, true, groups, home, &c)
+	c := s.countFor(ctx, uid, false, read.homeMap)
+	return memberPlaces(read, groups, home, &c), seen, nil
 }
 
 func TestStatsPagesFitTheContractsCeiling(t *testing.T) {
