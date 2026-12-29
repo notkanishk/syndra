@@ -516,7 +516,8 @@ func (s *server) attributeOver(bindings []Binding, subjects []Subject) attributi
 		if c := r.Conflict; c != nil && c.recorded {
 			holder, _ := ix.name(c.Username)
 			c.sharedHolder = claims[c.Username] > 1
-			c.Adoptable = holder != nil && known && !c.sharedHolder && !at.bound(holder.UID) && s.refuseSelfAccount(c.Username) == nil
+			c.admin = holder != nil && holder.admin
+			c.Adoptable = holder != nil && known && !c.sharedHolder && !at.bound(holder.UID) && s.refuseSelfAccount(c.Username) == nil && !c.admin
 			c.worded()
 		}
 	}

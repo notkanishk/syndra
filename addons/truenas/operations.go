@@ -361,6 +361,9 @@ func (s *server) setPassword(ctx context.Context, req OperationRequest) (Operati
 	if err != nil {
 		return OperationResult{}, status, err
 	}
+	if err := refuseAdmin(r.Account, "sets its password"); err != nil {
+		return OperationResult{}, http.StatusUnprocessableEntity, err
+	}
 	// Three fields, one call, and the grouping is forced by the target.
 	//
 	// `password_disabled` must be cleared in the SAME update: setting only
@@ -441,6 +444,16 @@ func (s *server) refuseSelfAccount(username string) error {
 	}
 	return fmt.Errorf("%s is the account this add-on authenticates to the target with; "+
 		"adopting or deleting it would remove Syndra's own access and cannot be undone", name)
+}
+
+// refuseAdmin rejects adopting, or writing the password of, an account that can administer the NAS
+// (Subject.admin). The account's member would set its password and so administer TrueNAS: Syndra
+// manages members' accounts, never the NAS's administrators.
+func refuseAdmin(a *Subject, doing string) error {
+	if !a.admin {
+		return nil
+	}
+	return fmt.Errorf("%s can administer TrueNAS, so Syndra never %s. Manage it on TrueNAS instead.", a.Username, doing)
 }
 
 // releaseAccount forgets a binding and touches the target not at all.
@@ -528,6 +541,9 @@ func (s *server) rotatePassword(ctx context.Context, req OperationRequest) (Oper
 	r, status, err := s.operatedAccount(ctx, req.Subject, &who)
 	if err != nil {
 		return OperationResult{}, status, err
+	}
+	if err := refuseAdmin(r.Account, "sets its password"); err != nil {
+		return OperationResult{}, http.StatusUnprocessableEntity, err
 	}
 	minted, err := mintCredential()
 	if err != nil {
@@ -1445,6 +1461,9 @@ func (s *server) adoptAccount(ctx context.Context, req OperationRequest) (Operat
 	}
 	if err := shown(account); err != nil {
 		return OperationResult{}, http.StatusConflict, err
+	}
+	if err := refuseAdmin(account, "adopts it"); err != nil {
+		return OperationResult{}, http.StatusUnprocessableEntity, err
 	}
 	// Somebody else's, by the one rule over this same read (attribution.bound, accountBound's):
 	// a binding that names the account by its name or by its number after a rename, or two that

@@ -21,7 +21,7 @@ import (
 // one key for another name, as a TrueNAS release that renamed it would.
 func charlotte(renamed string) string {
 	row := `{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],` +
-		`"password_disabled":false,"builtin":false,"home":"/var/empty"}`
+		`"password_disabled":false,"builtin":false,"home":"/var/empty","roles":[],"sudo_commands":[],"sudo_commands_nopasswd":[]}`
 	if renamed != "" {
 		row = strings.Replace(row, `"`+renamed+`":`, `"`+renamed+`_renamed":`, 1)
 	}

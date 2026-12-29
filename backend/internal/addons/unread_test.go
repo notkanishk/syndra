@@ -239,7 +239,8 @@ func TestProbeAllProbesInParallelEachBounded(t *testing.T) {
 	signedAddon(t, hang.URL, "a-parallel-secret")
 	a, _ := Get("truenas")
 	second := a.Registration
-	second.Target = "printers"
+	// Its own secret: two targets on one are refused on every load (sharedSecretError).
+	second.Target, second.Secret, second.SecretPath = "printers", []byte("another-parallel-secret"), ""
 	registryMu.Lock()
 	registry["printers"] = &Addon{Registration: second}
 	registryMu.Unlock()

@@ -3999,3 +3999,17 @@ Source facts: the middleware at tags `TS-25.10.7` and `TS-27.0.1`. Nothing was r
   - **Owner sets `TRUENAS_API_USER`** in production's and staging's `.env` once 10a is built.
 
 - [x] **The account button was cut off at 320px.** In an operator's Basic view the top bar (mark, Go to, view switch, account) was wider than the screen by about 21px. Under 360px the gaps and the right padding now close up, and the crumb, which has no room there, is hidden, links and all. Nothing wraps, moves with data or leaves. Main has the same bug.
+
+## 11. The final security review (29 Dec 2026)
+
+- [x] 11.1 **Four findings of the final security review, fixed.** *Built (29 Dec 2026), branch `fix/security-final-review`.* P2: an account that can administer the NAS (a role from any privilege, builtin_administrators' FULL_ADMIN among them, or sudo of its own; `nasUser.administers`, read from `user.query`'s `roles`, `sudo_commands` and `sudo_commands_nopasswd` on the reads already made) is never adopted, never offered as adoptable in a plan, an apply or a recorded conflict, and its password is never written by `password.set` or `password.rotate` (`refuseAdmin`, 422). Before it, a staff member's own admin account passed adoption, and the member's `password.set` then made them its administrator. Not seen: sudo granted through a group's `sudo_commands` (a `ponytail:` note at `administers`). P3-1: an armed trial admits only its own subject's apply (`admits`). P3-3: an unknown operation `outcome` is logged by its length, never its text (`readOutcome`). P3-4: two targets on one transport secret are refused on every credential load, not only at Init, both of them, with no fallback to either's old material (`credentialFor`, `sharesSecret`). One test each, each red without its fix.
+- [ ] 11.2 P3 **The review's remaining findings, after cutover.** `needs-triage`
+  - `TRUENAS_URL` accepts `ws://`; refuse anything but `wss://` (or say why a LAN `ws://` is allowed).
+  - The plan check trusts `Outcomes[0]` rather than finding the subject's own outcome.
+  - The member route answers 409 before 404, so a member can learn that a subject exists.
+  - `merge_findings` ignores `{target}` in its route.
+  - The fixture script passes the key with `docker run -e`, where `ps` and the daemon's inspect can see it.
+  - The images run as root.
+  - Compose falls back to `dev_auth_token_secret` when the secret is unset.
+  - The UI proxy decodes a path segment to `?` or `#`, which then changes the upstream URL.
+  - 11.1's own ceiling: sudo granted through a group's `sudo_commands` is not seen, which needs the group table on every password write.

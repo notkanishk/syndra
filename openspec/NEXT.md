@@ -23,7 +23,7 @@ Tasks are in [`changes/addon-contract/tasks.md`](changes/addon-contract/tasks.md
 
 **After cutover** (marked `P3`): 9l, 10a, 1.7b, 4.4b, 6.10t, 7u, 7w.
 
-*29 Dec 2026:* every build before main is merged (9j: PRs 301, 302, 304, 307, 309; 9k: 296; sync: 300; 7n.1: 305; 6.10d: 306, 310; follow-ups 311 to 313). What is left is the gates, each the owner's.
+*29 Dec 2026:* every build before main is merged (9j: PRs 301, 302, 304, 307, 309; 9k: 296; sync: 300; 7n.1: 305; 6.10d: 306, 310; follow-ups 311 to 313). What is left is the gates, each the owner's. *29 Dec 2026:* the final security review's P2 and three P3s are fixed on `fix/security-final-review` (addon-contract 11.1); the rest are P3, after cutover (11.2).
 
 ---
 

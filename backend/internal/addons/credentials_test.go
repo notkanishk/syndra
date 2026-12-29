@@ -271,3 +271,27 @@ func TestTheBackendDerivesTheSamePublicKeyTheAddOnServes(t *testing.T) {
 		t.Fatal("the derivation is not deterministic")
 	}
 }
+
+// Init refuses two targets on one secret; a rotation that writes another target's secret into a
+// file is the same misconfiguration arriving later, and is refused the same: both, with no
+// fallback to the material either had (security review, 29 Dec 2026).
+func TestARotationOntoAnotherTargetsSecretRefusesBoth(t *testing.T) {
+	resetRegistry(t)
+	a := secretRegistration(t, "truenas", "the-truenas-secret")
+	b := secretRegistration(t, "printers", "the-printers-secret")
+	register(t, a)
+	register(t, b)
+	for _, r := range []Registration{a, b} {
+		if _, err := credentialFor(r); err != nil {
+			t.Fatalf("%s: initial load: %v", r.Target, err)
+		}
+	}
+
+	touchLater(t, a.SecretPath, []byte("the-printers-secret"), time.Minute)
+
+	for _, r := range []Registration{a, b} {
+		if _, err := credentialFor(r); err == nil {
+			t.Fatalf("%s: a secret shared with another target was served", r.Target)
+		}
+	}
+}
