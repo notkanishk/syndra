@@ -109,11 +109,12 @@ func replacing(holds []Hold, h Hold) (put, del []Hold) {
 	return []Hold{h}, del
 }
 
-// admits is whether h's armed trial lets c's write through: an apply, and the
-// apply Try again named by its call_id. Both, so no other operation that ever
-// carried the same id could pass (§12.4).
+// admits is whether h's armed trial lets c's write through: an apply, the
+// apply Try again named by its call_id, for the trial's own subject. All three,
+// so no other operation, and no other subject's apply, that ever carried the
+// same id could pass (§12.4).
 func admits(h Hold, c caller) bool {
-	return h.Trial != nil && c.operation == "apply" && c.callID == h.Trial.CallID
+	return h.Trial != nil && c.operation == "apply" && c.callID == h.Trial.CallID && c.subject == h.Trial.Subject
 }
 
 // admit is the hold on one NAS write, inside its mutate, before it is sent: a

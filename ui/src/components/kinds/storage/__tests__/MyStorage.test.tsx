@@ -77,7 +77,7 @@ const WADDLE = place({ path: "main/waddle_share", usage: { used_bytes: 46 * 2 **
 const QUACK = place({ path: "main/quack_share", access: "read", usage: { used_bytes: 5 * 2 ** 30 }, roles: [{ project_id: "p1", role_key: "fab_lead" }] });
 
 /** What the add-on said, as the card reads it: only under a read that has data (design §13.6). */
-const STORE: StorageStatus = { usable: true, needs_password: false, places: [HOME, WADDLE, QUACK], places_readable: true };
+const STORE: StorageStatus = { usable: true, needs_password: false, administers: false, places: [HOME, WADDLE, QUACK], places_readable: true };
 const NOW = "2026-11-10T09:30:00Z";
 /** The add-on cannot be reached: Syndra holds nothing for anyone (design §13.3). */
 const NONE = { state: "none" as const, why: { reason: "addon_unreachable", cause: "no_answer" } };
@@ -219,9 +219,9 @@ describe("usage", () => {
   it.each([
     ["ready", {}, "card"],
     ["the system did not say which folders are open (unread)", { storage: undefined }, "usage"],
-    ["its places could not be read", { storage: { usable: true, needs_password: false, places: [HOME, WADDLE], places_readable: false } }, "usage"],
-    ["no folder is open to you", { storage: { usable: true, needs_password: false, places: [], places_readable: true } }, "usage"],
-    ["no home place among the folders", { storage: { usable: true, needs_password: false, places: [WADDLE], places_readable: true } }, "usage"],
+    ["its places could not be read", { storage: { usable: true, needs_password: false, administers: false, places: [HOME, WADDLE], places_readable: false } }, "usage"],
+    ["no folder is open to you", { storage: { usable: true, needs_password: false, administers: false, places: [], places_readable: true } }, "usage"],
+    ["no home place among the folders", { storage: { usable: true, needs_password: false, administers: false, places: [WADDLE], places_readable: true } }, "usage"],
   ] as const)("says the home folder's month once: %s", (_, over, where) => {
     state.targets = [view({ usage: { reported: true, metrics: [homeBytes({ against: "home_quota" }), sessions()], ...windows() }, ...(over as Partial<MyTargetView>) })];
     renderStorage();
@@ -309,6 +309,18 @@ describe("Q-02 states", () => {
     expect(screen.getByText(/given back on 12 Oct/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Set new password" })).toBeTruthy();
     expect(screen.getByText("Set a new password to open these")).toBeTruthy();
+  });
+
+  it("an account that administers the system: the account row says it can do more (owner, 29 Dec 2026)", () => {
+    state.targets = [view({ name: "Tape Vault", storage: { ...STORE, administers: true } })];
+    renderStorage();
+    expect(screen.getByText("This account is a Tape Vault admin: it can do more than this card shows.")).toBeTruthy();
+  });
+
+  it("a member's account: no admin line", () => {
+    state.targets = [view()];
+    renderStorage();
+    expect(screen.queryByText(/TrueNAS admin/)).toBeNull();
   });
 
   it("a role that opens nothing: says so, names the role, offers no guide", () => {

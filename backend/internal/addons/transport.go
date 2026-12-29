@@ -380,7 +380,8 @@ func readOutcome(resp CallResponse, calls bool) CallResponse {
 	case reply.Outcome == "no_change" && calls:
 		resp.NoChange = true
 	default:
-		resp.Outcome, resp.Err = OutcomeIndeterminate, fmt.Errorf("%w: %q", ErrUnknownOutcome, reply.Outcome)
+		// Its length only: the value is the add-on's text, and may echo the call's secret.
+		resp.Outcome, resp.Err = OutcomeIndeterminate, fmt.Errorf("%w (%d bytes)", ErrUnknownOutcome, len(reply.Outcome))
 	}
 	return resp
 }

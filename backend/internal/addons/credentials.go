@@ -2,6 +2,7 @@ package addons
 
 import (
 	"context"
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -82,6 +83,14 @@ func credentialFor(r Registration) (*credential, error) {
 	}
 
 	c, err := loadCredential(r, stamps)
+	var shared *sharedSecretError
+	if errors.As(err, &shared) {
+		// Both, never one in preference, as at Init: the other target's next load is refused too.
+		delete(credCache, shared.other)
+		delete(credCache, r.Target)
+		log.Printf("[ADDON] %v", err)
+		return nil, err
+	}
 	if err != nil {
 		if cached != nil {
 			log.Printf("[ADDON] %s: transport material changed but failed to load (%v); continuing on the previous material", r.Target, err)
@@ -133,6 +142,46 @@ func sameStamps(a, b map[string]time.Time) bool {
 	return true
 }
 
+// secretOf is a registration's secret as it is now: its file's, re-read, or the inline value.
+func secretOf(r Registration) ([]byte, error) {
+	if r.SecretPath == "" {
+		return r.Secret, nil
+	}
+	raw, err := os.ReadFile(r.SecretPath)
+	if err != nil {
+		return nil, fmt.Errorf("addon %s: read secret: %w", r.Target, err)
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" {
+		return nil, fmt.Errorf("addon %s: secret file %s is empty", r.Target, r.SecretPath)
+	}
+	return []byte(trimmed), nil
+}
+
+// sharesSecret names another registered target whose secret, as it is now, is this one.
+// ponytail: re-reads every other target's secret file on each load; loads are rotations, rare.
+func sharesSecret(target string, secret []byte) (string, bool) {
+	registryMu.RLock()
+	defer registryMu.RUnlock()
+	for name, a := range registry {
+		if name == target {
+			continue
+		}
+		if theirs, err := secretOf(a.Registration); err == nil && subtle.ConstantTimeCompare(theirs, secret) == 1 {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// sharedSecretError is two targets on one transport secret, refused at Init and on every load.
+type sharedSecretError struct{ other, target string }
+
+func (e *sharedSecretError) Error() string {
+	return fmt.Sprintf("%s and %s are configured with the SAME transport secret; neither is registered. "+
+		"Each target must have its own: a compromise of one add-on otherwise derives the other's keys.", e.other, e.target)
+}
+
 func loadCredential(r Registration, stamps map[string]time.Time) (*credential, error) {
 	c := &credential{mode: r.AuthMode(), sources: stamps}
 	if len(r.Secret) == 0 {
@@ -146,17 +195,14 @@ func loadCredential(r Registration, stamps map[string]time.Time) (*credential, e
 	// The secret may have been replaced on disk since registration — that is
 	// what the rotation watch above detects — so it is re-read here rather than
 	// taken from the Registration captured at startup.
-	secret := r.Secret
-	if r.SecretPath != "" {
-		raw, err := os.ReadFile(r.SecretPath)
-		if err != nil {
-			return nil, fmt.Errorf("addon %s: read secret: %w", r.Target, err)
-		}
-		trimmed := strings.TrimSpace(string(raw))
-		if trimmed == "" {
-			return nil, fmt.Errorf("addon %s: secret file %s is empty", r.Target, r.SecretPath)
-		}
-		secret = []byte(trimmed)
+	secret, err := secretOf(r)
+	if err != nil {
+		return nil, err
+	}
+	// Init's refusal (registry.go), again on every load: a rotation that writes another target's
+	// secret is the same misconfiguration, arriving later.
+	if other, dup := sharesSecret(r.Target, secret); dup {
+		return nil, &sharedSecretError{other: other, target: r.Target}
 	}
 
 	key, err := deriveHMACKey(secret, r.Target)

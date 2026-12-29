@@ -329,8 +329,11 @@ func isScalar(goType string) bool {
 // unrecorded are the fields the recorder does not ask for: the baseline
 // capture holds them (compat_deps.go), and the strict decode refuses a reply
 // without them. group.query's users: scripts/lib/record-truenas.py selects
-// four fields (groupMembers).
-var unrecorded = map[string]bool{"group.query.users": true}
+// four fields (groupMembers). user.query's roles and sudo lists (nasUser.administers, addon-contract
+// 11.1, 29 Dec 2026): the recorder selects them from then on, and the 25.10.7 method schema lists all
+// three on user.query's reply; the capture before it did not ask. Drop them at the next re-record.
+var unrecorded = map[string]bool{"group.query.users": true,
+	"user.query.roles": true, "user.query.sudo_commands": true, "user.query.sudo_commands_nopasswd": true}
 
 func TestEveryDecodedFieldMatchesWhatTheTargetAnswered(t *testing.T) {
 	recording := loadRecording(t)

@@ -206,8 +206,7 @@ func Init(ctx context.Context) error {
 		// credential opens both. Compared on RESOLVED bytes, because one target
 		// may be configured inline and the other by file.
 		if other, dup := seen[string(secret)]; dup {
-			log.Printf("[ADDON] %s and %s are configured with the SAME transport secret; neither is registered. "+
-				"Each target must have its own: a compromise of one add-on otherwise derives the other's keys.", other, target)
+			log.Printf("[ADDON] %v", &sharedSecretError{other: other, target: target})
 			delete(fresh, other)
 			refused[other] = true
 			refused[target] = true

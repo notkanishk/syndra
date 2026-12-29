@@ -526,6 +526,19 @@ func TestAnotherOperationWithTheTrialsCallIDSendsNothing(t *testing.T) {
 	}
 }
 
+// Admission is the trial's subject's: another subject's apply carrying the trial's call_id sends
+// nothing (security review, 29 Dec 2026).
+func TestAnotherSubjectsApplyWithTheTrialsCallIDSendsNothing(t *testing.T) {
+	s, m := heldServer(t, twoAccounts, charlotteAndBecky...)
+	armed(t, s, "sub-1", "rowA")
+	if rr := applyAs(t, s, "rowA", "sub-2", "becky@example.org", `{"enabled":false}`); rr.Code == http.StatusOK {
+		t.Fatalf("another subject's apply with the trial's call_id went through: %s", rr.Body.String())
+	}
+	if len(m.updates) != 0 {
+		t.Fatalf("want nothing sent, got %v", m.updates)
+	}
+}
+
 func TestATrialThatMismatchesTwiceStopsAgainWithItsReason(t *testing.T) {
 	s, m := boundServer(t, unlockedCharlotte)
 	putHold(t, s, Hold{Function: "user.update", Subject: "sub-1", Diff: "asked smb: false, read smb: true", CallID: "c0"})
