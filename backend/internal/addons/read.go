@@ -1276,6 +1276,10 @@ type StorageStatus struct {
 	// read. False is "the usage couldn't be read", in part or in full, never
 	// "nothing used".
 	QuotaRead bool `json:"quota_read"`
+	// Administers is the account able to administer the target itself
+	// (profiles/storage/status.json's administers): the card says it can do
+	// more than the card shows (owner, 29 Dec 2026).
+	Administers bool `json:"administers"`
 	// Standing is the account's standing as the add-on reports it in this
 	// reply (contract 2).
 	Standing *Standing `json:"standing,omitempty"`
@@ -1580,7 +1584,7 @@ type PlaceRole struct {
 // Storage is a storage.status reply read into Syndra's view.
 func (r ReadReply) Storage() StorageStatus {
 	// The storage profile (profiles/storage/status.json): the common status,
-	// plus the five keys the storage card decides on.
+	// plus the six keys the storage card decides on.
 	var w storageWire
 	raw, err := r.answer()
 	if err == nil {
@@ -1592,7 +1596,7 @@ func (r ReadReply) Storage() StorageStatus {
 		return out
 	}
 	return StorageStatus{Usable: w.Usable, NeedsPassword: w.NeedsPassword, NeedsNewPassword: w.NeedsNewPassword,
-		Places: placesOf(w.Places), PlacesReadable: w.PlacesReadable, QuotaRead: w.QuotaRead, Standing: w.Standing,
+		Places: placesOf(w.Places), PlacesReadable: w.PlacesReadable, QuotaRead: w.QuotaRead, Administers: w.Administers, Standing: w.Standing,
 		Observation: &w.Observation, Outcome: OutcomeSucceeded}
 }
 
@@ -1605,6 +1609,7 @@ type storageWire struct {
 	Places           []placeWire `json:"places"`
 	PlacesReadable   bool        `json:"places_readable"`
 	QuotaRead        bool        `json:"quota_read"`
+	Administers      bool        `json:"administers"`
 	Standing         *Standing   `json:"standing"`
 	Observation
 }

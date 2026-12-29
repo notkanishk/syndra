@@ -29,6 +29,10 @@
       "type": "boolean",
       "description": "Access was given back after it was taken away, and the account waits for a new password."
     },
+    "administers": {
+      "type": "boolean",
+      "description": "The account can administer the target itself (TrueNAS: a role from any privilege, or sudo of its own), so it can do more than the member's storage card shows. Said, never refused: such an account is adopted and its password set like any other."
+    },
     "quota_read": {
       "type": "boolean",
       "description": "Completeness, as in homes.json: true only when every share's usage was read. false means some or all of it could not be read, a partial read included, so a share may be missing from meters (or meters empty) for that reason and not because nothing is used; the meters present were read."
@@ -39,6 +43,7 @@
     "places_readable",
     "needs_password",
     "needs_new_password",
-    "quota_read"
+    "quota_read",
+    "administers"
   ]
 }

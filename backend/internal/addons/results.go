@@ -330,7 +330,7 @@ var shapes = map[string]resultShape{
 // the storage card decides on (storageExtra), decoded by Storage.
 const storageProfile = "profiles/storage/status.json"
 
-var storageExtra = []string{"places", "places_readable", "needs_password", "needs_new_password", "quota_read"}
+var storageExtra = []string{"places", "places_readable", "needs_password", "needs_new_password", "quota_read", "administers"}
 
 var (
 	statusKeys = keySpec{
@@ -362,7 +362,7 @@ var (
 		"events": {keys: []string{"at", "event", "success"}}}}
 	statusNeed = needSpec{keys: []string{"usable", "standing", "meters", "taken_at", "current"}, nested: map[string]needSpec{
 		"standing": standingNeed, "meters": metersNeed, "stale": staleNeed}}
-	// storageNeed is the status's, the storage card's five keys, and each
+	// storageNeed is the status's, the storage card's six keys, and each
 	// place's own (profiles/storage/reach.json, Place).
 	storageNeed = needSpec{keys: slices.Concat(statusNeed.keys, storageExtra), nested: map[string]needSpec{
 		"standing": standingNeed, "meters": metersNeed, "stale": staleNeed,

@@ -3,6 +3,16 @@
 One entry per major or feature: what it is, the schema files it touches, and the
 fixture that changed. This file lives above both majors because it spans them.
 
+## The storage card says when an account administers the target (29 Dec 2026)
+
+The owner's decision, 29 Dec 2026 (addon-contract 11.1, fix round 1). A TrueNAS
+administrator's account is handled like any other: adopted, its password set
+and rotated, never refused. `storage.status`'s `administers`, a required
+boolean: true when the account can administer the target itself (TrueNAS: a
+role from any privilege, or sudo of its own). Syndra's backend decodes it
+strictly and the storage card says so. No back-compat inside contract 2.
+Schema: `profiles/storage/status.json`. Fixture: `operation_response_result.json`.
+
 ## A refusal says when it is a stop (slice 9j, 29 Dec 2026)
 
 The owner's decision, 29 Dec 2026. `details.stopped`, optional, a boolean:

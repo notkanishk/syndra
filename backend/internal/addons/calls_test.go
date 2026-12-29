@@ -82,6 +82,16 @@ func TestInDoubtBoundIsTheContracts(t *testing.T) {
 	}
 }
 
+// An unknown outcome is the least trusted component's text, and the log line it lands in is
+// written on every failure: only its length is carried, never the value, which may be the
+// member's secret echoed back (security review, 29 Dec 2026).
+func TestAnUnknownOutcomeIsNeverCarriedVerbatim(t *testing.T) {
+	resp := readOutcome(CallResponse{Outcome: OutcomeSucceeded, Body: []byte(`{"outcome":"hunter2-the-password"}`)}, true)
+	if !errors.Is(resp.Err, ErrUnknownOutcome) || strings.Contains(resp.Err.Error(), "hunter2") {
+		t.Fatalf("err %v: want ErrUnknownOutcome with the outcome's length only", resp.Err)
+	}
+}
+
 // 6.3a: Syndra reads the reply's own outcome. succeeded is done; no_change is
 // done-nothing only from an add-on declaring calls (the feature it is listed
 // under); a missing or unknown outcome on a 2xx is indeterminate, because

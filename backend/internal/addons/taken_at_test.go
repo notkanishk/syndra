@@ -89,7 +89,7 @@ func TestEveryResultShapeIsClampedAlike(t *testing.T) {
 		"common/activity.json": `"events":[],"uncovered":[],"truncated":false`,
 		"common/status.json":   `"usable":true,"meters":[],` + standing,
 		storageProfile: `"usable":true,"meters":[],` + standing +
-			`,"places":[],"places_readable":true,"needs_password":false,"needs_new_password":false,"quota_read":true`,
+			`,"places":[],"places_readable":true,"needs_password":false,"needs_new_password":false,"quota_read":true,"administers":false`,
 	}
 	// read is the reply's taken_at as this backend reads it, through the
 	// reader each shape is read by; ok false is "not a reading".

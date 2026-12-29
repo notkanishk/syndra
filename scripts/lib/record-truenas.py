@@ -172,7 +172,7 @@ async def main():
             # for group; a recording that omits them is a recording those
             # decodes cannot be checked against, which is how `groups` sat
             # unrecorded while being read on every inventory pass.
-            ("user.query", [[["builtin", "=", False]], {"select": ["id", "uid", "username", "locked", "smb", "password_disabled", "groups", "group", "builtin", "home"], "limit": 1}]),
+            ("user.query", [[["builtin", "=", False]], {"select": ["id", "uid", "username", "locked", "smb", "password_disabled", "groups", "group", "builtin", "home", "roles", "sudo_commands", "sudo_commands_nopasswd"], "limit": 1}]),
             ("group.query", [[], {"select": ["id", "gid", "group", "builtin"], "limit": 1}]),
             # The home-folder check (home.go) stats the folder a role would
             # make. "/mnt" exists on every TrueNAS, so the shape is recorded

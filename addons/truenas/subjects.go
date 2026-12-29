@@ -66,6 +66,25 @@ type nasUser struct {
 	Groups []apiID `json:"groups"`
 	// Home is the account's home path; `/var/empty` when it has none.
 	Home string `json:"home"`
+	// Roles, SudoCommands and SudoNoPasswd are what this account may do to the
+	// NAS itself, read only so administers can answer. Roles is TrueNAS's own
+	// sum of every privilege the account's groups carry, builtin_administrators'
+	// FULL_ADMIN among them (middleware `user.query`, 25.10.7).
+	Roles        []string `json:"roles"`
+	SudoCommands []string `json:"sudo_commands"`
+	SudoNoPasswd []string `json:"sudo_commands_nopasswd"`
+}
+
+// administers is the one fact of whether an account can administer the NAS: a
+// role from any privilege, or sudo of its own. Such an account is handled like
+// any other (owner, 29 Dec 2026); its storage card says it can do more than the
+// card shows (StorageStatus.Administers).
+//
+// ponytail: sudo granted through a GROUP's sudo_commands is not seen; it needs
+// the group table on every account read. Add it if a NAS ever grants sudo so
+// (addon-contract 11.2).
+func (u nasUser) administers() bool {
+	return len(u.Roles) > 0 || len(u.SudoCommands) > 0 || len(u.SudoNoPasswd) > 0
 }
 
 type nasGroup struct {
@@ -163,8 +182,9 @@ func (s *server) readAccountsWhere(ctx context.Context, filters []any) ([]Subjec
 	query := []any{
 		filters,
 		map[string]any{
-			"select": []string{"id", "username", "uid", "locked", "smb", "groups", "builtin", "password_disabled", "home"},
-			"limit":  subjectReadCap + 1,
+			"select": []string{"id", "username", "uid", "locked", "smb", "groups", "builtin", "password_disabled", "home",
+				"roles", "sudo_commands", "sudo_commands_nopasswd"},
+			"limit": subjectReadCap + 1,
 		},
 	}
 	if err := s.nas.call(ctx, "user.query", query, &users); err != nil {
@@ -208,6 +228,7 @@ func (s *server) readAccountsWhere(ctx context.Context, filters []any) ([]Subjec
 			Self:     selfName != "" && strings.EqualFold(u.Username, selfName),
 			Home:     homeOf(u.Home),
 			groupIDs: u.Groups,
+			admin:    u.administers(),
 		})
 	}
 	return subjects, truncated, nil
