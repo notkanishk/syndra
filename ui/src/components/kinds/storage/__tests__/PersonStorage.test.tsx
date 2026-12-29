@@ -35,7 +35,7 @@ const homePlace = {
   usage: { used_bytes: 18.4 * GB, quota_bytes: 50 * GB },
 };
 
-const STORE: StorageStatus = { usable: true, needs_password: false, places: [homePlace, renders], places_readable: true };
+const STORE: StorageStatus = { usable: true, needs_password: false, administers: false, places: [homePlace, renders], places_readable: true };
 const NOW = "2026-11-10T09:30:00Z";
 type Over = Partial<PersonTargetView> & { storage?: StorageStatus; reads?: ReadView[] };
 
@@ -143,8 +143,8 @@ describe("a person's network storage (A-10 Part 1)", () => {
   });
 
   it("an account that administers the system: the Account row says it can do more (owner, 29 Dec 2026)", () => {
-    show(view({ storage: { ...STORE, administers: true } }));
-    expect(within(rowOf("Account")).getByText("This account is a TrueNAS admin: it can do more than this card shows.")).toBeInTheDocument();
+    show(view({ name: "Tape Vault", storage: { ...STORE, administers: true } }));
+    expect(within(rowOf("Account")).getByText("This account is a Tape Vault admin: it can do more than this card shows.")).toBeInTheDocument();
   });
 
   it("a member's account: no admin line", () => {

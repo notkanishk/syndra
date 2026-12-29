@@ -27,7 +27,7 @@ export const PLACE_NOT_COUNTED: Record<string, string> = {
  * Syndra handles it like any other account, and says it can do more than the card shows. The owner's words, 29 Dec
  * 2026. Copy guide section 15.
  */
-export const ADMINISTERS = "This account is a TrueNAS admin: it can do more than this card shows.";
+export const administersLine = (system: string) => `This account is a ${system} admin: it can do more than this card shows.`;
 
 /** Under this share of the limit there is plenty of room: a judgement, so it is one named number. */
 export const PLENTY_BELOW = 0.5;

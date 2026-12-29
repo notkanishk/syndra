@@ -377,7 +377,7 @@ describe("a person's view of a system", () => {
   const storage = (usage: Parameters<typeof view>[0]) =>
     ({
       ...view(usage, { kind: "storage", entitlement_schema: [{ name: "quota_field", role: "limit", unit: "bytes", label: "Limit" }] as never }),
-      read: readNow({ usable: true, needs_password: false, places_readable: true, places: [{ share: "a", path: "/a", access: "change" as const, home: true, usage: { used_bytes: 18.4 * GIB, quota_bytes: 20 * GIB } }] }),
+      read: readNow({ usable: true, needs_password: false, administers: false, places_readable: true, places: [{ share: "a", path: "/a", access: "change" as const, home: true, usage: { used_bytes: 18.4 * GIB, quota_bytes: 20 * GIB } }] }),
     });
 
   it("titles the member's card as theirs and the operator's by the person's name", () => {
@@ -679,7 +679,7 @@ describe("the band's fidelity", () => {
     const storage = (used: number) =>
       ({
         ...view({ reported: true, metrics: [homeBytes({ series: [{ dimensions: {}, latest: { day: ago(1), value: used }, days: Array.from({ length: 29 }, (_, i) => ({ day: ago(29 - i), value: i >= 25 ? used : Math.min(used, 19 * GIB) })) }] })], ...windows() }, { kind: "storage", entitlement_schema: [{ name: "quota_field", role: "limit", unit: "bytes", label: "Limit" }] as never }),
-        read: readNow({ usable: true, needs_password: false, places_readable: true, places: [{ share: "a", path: "/a", access: "change" as const, home: true, usage: { used_bytes: used, quota_bytes: 20 * GIB } }] }),
+        read: readNow({ usable: true, needs_password: false, administers: false, places_readable: true, places: [{ share: "a", path: "/a", access: "change" as const, home: true, usage: { used_bytes: used, quota_bytes: 20 * GIB } }] }),
       });
     const { unmount } = render(<HomeMonth view={storage(19 * GIB)} />);
     let svg = bands()[0];
@@ -700,7 +700,7 @@ describe("the band's fidelity", () => {
     const over = 22 * GIB;
     const v = {
       ...view({ reported: true, metrics: [homeBytes({ series: [{ dimensions: {}, latest: { day: ago(0), value: over }, days: Array.from({ length: 30 }, (_, i) => ({ day: ago(29 - i), value: over })) }] })], ...windows() }, { kind: "storage", entitlement_schema: [{ name: "quota_field", role: "limit", unit: "bytes", label: "Limit" }] as never }),
-      read: readNow({ usable: true, needs_password: false, places_readable: true, places: [{ share: "a", path: "/a", access: "change" as const, home: true, usage: { used_bytes: over, quota_bytes: 20 * GIB } }] }),
+      read: readNow({ usable: true, needs_password: false, administers: false, places_readable: true, places: [{ share: "a", path: "/a", access: "change" as const, home: true, usage: { used_bytes: over, quota_bytes: 20 * GIB } }] }),
     };
     render(<HomeMonth view={v} />);
     expect(bands()[0].querySelector("[data-limit]")).not.toBeNull();
@@ -826,7 +826,7 @@ describe("the storage kind's limit", () => {
   const field = (name: string, unit: string) => ({ name, role: "limit", unit, label: name });
   const read = (schema: unknown[], over = {}) => {
     const v = view({ reported: true, metrics: [homeBytes()], ...windows() }, { kind: "storage", entitlement_schema: schema as never, ...over });
-    return { ...v, read: readNow({ usable: true, needs_password: false, places: [{ share: "a", path: "/a", access: "change" as const, home: true, usage: { used_bytes: 1, quota_bytes: 20 * GIB } }] }), ...over };
+    return { ...v, read: readNow({ usable: true, needs_password: false, administers: false, places: [{ share: "a", path: "/a", access: "change" as const, home: true, usage: { used_bytes: 1, quota_bytes: 20 * GIB } }] }), ...over };
   };
 
   it("takes the one limit in bytes, and none when two are (it would be a guess) or none is", async () => {

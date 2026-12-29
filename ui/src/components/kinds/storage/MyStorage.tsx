@@ -17,6 +17,7 @@ import { Card } from "@/components/ui/Card";
 import { CopyableValue } from "@/components/ui/CopyableValue";
 import { FieldLabel, Input } from "@/components/ui/Input";
 import { Notice } from "@/components/ui/Notice";
+import { Faint } from "@/components/people/PersonSystems";
 import { Unfold } from "@/lib/motion";
 import { NotOpenYet } from "@/components/ui/NotOpenYet";
 import { Relative } from "@/components/ui/Time";
@@ -38,7 +39,7 @@ import {
   type StoragePlace,
 } from "@/lib/queries/useMyStorage";
 import { Meter } from "@/components/ui/Meter";
-import { ADMINISTERS, PLACE_NOT_COUNTED, roomLine } from "@/components/kinds/storage/captions";
+import { administersLine, PLACE_NOT_COUNTED, roomLine } from "@/components/kinds/storage/captions";
 import { HomeMonth } from "@/components/usage/UsageCard";
 import { oneShot } from "@/lib/secret";
 import dynamic from "next/dynamic";
@@ -160,7 +161,7 @@ export function StorageMemberCard({ view }: { view: MyTargetView }) {
             <div className="max-w-(--field-max)">
               <CopyableValue value={view.account.username} label="Your account name" />
             </div>
-            {storage?.administers && <span className="text-small text-faint">{ADMINISTERS}</span>}
+            {storage?.administers && <Faint>{administersLine(label)}</Faint>}
           </div>
 
           {/* Nothing read: the line above says why once; no folders, no addresses, no usage. */}
