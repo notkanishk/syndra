@@ -139,7 +139,7 @@ describe("an account list with nothing to give", () => {
   });
 
   it("says the add-on's own sentence and next step as written, and never an empty list", () => {
-    const detail = "Syndra's records of who has which account on TrueNAS can't be read. Check the add-on's storage, then try again.";
+    const detail = "Syndra's records of who has which account on TrueNAS can't be read. Ask whoever runs Syndra's server to check the add-on's disk, then try again.";
     state.read = none({ reason: "read_refused", detail });
     renderTarget();
     expect(screen.getByText(`The account list could not be read. ${detail}`)).toBeInTheDocument();

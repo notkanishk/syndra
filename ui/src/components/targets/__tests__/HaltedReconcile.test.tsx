@@ -123,7 +123,7 @@ describe("a reconcile pass that halted", () => {
 
   it("says the add-on's own words when it refused the read", () => {
     const detail =
-      "Syndra's records of who has which account on TrueNAS can't be read. Check the add-on's storage, then try again.";
+      "Syndra's records of who has which account on TrueNAS can't be read. Ask whoever runs Syndra's server to check the add-on's disk, then try again.";
     pass.data = undefined;
     pass.error = notRead("read_refused", detail);
     renderTarget();

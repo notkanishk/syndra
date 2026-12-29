@@ -102,7 +102,7 @@ func TestALimitNotSetSaysWhy(t *testing.T) {
 		{"where the home is unread", limitUnread{homeWhereUnread{fmt.Errorf("read where home folders may go: %w", ErrTargetRefused)}},
 			"Home folder limit not set: the home folder location could not be read from TrueNAS, so the limit was not sent. The account change above was made. The next apply tries again."},
 		{"outside the home places", limitUnread{homeNotInPlace{}},
-			"Home folder limit not set: this home folder is outside the places Syndra manages, so Syndra leaves its limit alone. The account change above was made. Nothing for you to do."},
+			"Home folder limit not set: this home folder is outside the locations Syndra manages, so Syndra leaves its limit alone. The account change above was made. Nothing for you to do."},
 		{"own dataset", limitUnread{fmt.Errorf("read: %w", homeOwnDataset{held: 5 << 30})}, limitOwnDataset(5 << 30)},
 		{"sent, dropped", fmt.Errorf("set the home folder limit: %w", ErrTargetUnreachable), notKnown},
 		{"sent, answered busy", fmt.Errorf("%w: %w", ErrTargetUnreachable, ErrBusy), notKnown},
@@ -267,6 +267,21 @@ func TestAHoldNamesSeveralFunctionsAsAList(t *testing.T) {
 	} {
 		if got := tc.held.Error(); got != tc.want {
 			t.Errorf("got  %q\nwant %q", got, tc.want)
+		}
+	}
+}
+
+// Every sentence for the add-on's own records being unreadable names the same
+// next step, with its own verb (owner, 29 Dec 2026): the person who can act on
+// the add-on's disk, never "storage".
+func TestEveryUnreadableRecordsSentenceAsksForTheDisk(t *testing.T) {
+	for got, want := range map[string]string{
+		storeUnreadableDetail:   "Syndra's record of this person's account on TrueNAS can't be read. Ask whoever runs Syndra's server to check the add-on's disk, then try again.",
+		planStoreUnreadable:     "Syndra's records of who has which account on TrueNAS can't be read, so nothing was planned. Ask whoever runs Syndra's server to check the add-on's disk, then try again.",
+		subjectsStoreUnreadable: "Syndra's records of who has which account on TrueNAS can't be read. Ask whoever runs Syndra's server to check the add-on's disk, then try again.",
+	} {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
 		}
 	}
 }

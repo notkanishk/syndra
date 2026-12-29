@@ -19,7 +19,7 @@ Four buckets, in the order they actually unblock each other:
 
 Tasks are in [`changes/addon-contract/tasks.md`](changes/addon-contract/tasks.md).
 
-**Before main:** 9j (PRs 301 and 302, plus the add-on build), 9k (PR 296), sync PR 300, the settings-lifecycle half of 7n.1, 6.10d (its words decided 29 Dec 2026; 6.10d-1 and 6.10d-3 built, PR pending). Then the gates: 6.10 (48 h of statistics on staging), 9i, 4.5, 4.6, 2.6, the Fable final security review, and 1.10 (rehearse on staging, then deploy).
+**Before main:** 9j (PRs 301 and 302, plus the add-on build), 9k (PR 296), sync PR 300, the settings-lifecycle half of 7n.1, 6.10d (its words decided 29 Dec 2026; 6.10d-1 and 6.10d-3 built in PR 317, fix round 1 pushed). Then the gates: 6.10 (48 h of statistics on staging), 9i, 4.5, 4.6, 2.6, the Fable final security review, and 1.10 (rehearse on staging, then deploy).
 
 **After cutover** (marked `P3`): 9l, 10a, 1.7b, 4.4b, 6.10t, 7u, 7w.
 

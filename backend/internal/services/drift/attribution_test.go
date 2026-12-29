@@ -270,7 +270,7 @@ func TestASubjectWithAnApplyInFlightIsNeverConcludedDeleted(t *testing.T) {
 // read_refused, with the add-on's sentence and its next step, never
 // target_unreachable ("It did not answer").
 func TestAnUnreadableStoreIsARefusedReadNeverAnOutage(t *testing.T) {
-	const detail = "Syndra's records of who has which account on TrueNAS can't be read. Check the add-on's storage, then try again."
+	const detail = "Syndra's records of who has which account on TrueNAS can't be read. Ask whoever runs Syndra's server to check the add-on's disk, then try again."
 	refused := addons.SubjectsResult{Outcome: addons.OutcomeIndeterminate, Status: 500, Code: "STORE_UNREADABLE", Detail: detail}
 
 	h := &addonReconcileHarness{read: refused}

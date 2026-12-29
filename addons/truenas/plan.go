@@ -184,9 +184,9 @@ func unreadable(err error) error {
 // record by subject id. One for a write or read about one person (apply, operations, adoption, a
 // create's binding), one for a plan, which is about many.
 const (
-	storeUnreadableDetail   = "Syndra's record of this person's account on TrueNAS can't be read. Check the add-on's storage, then try again."
-	planStoreUnreadable     = "Syndra's records of who has which account on TrueNAS can't be read, so nothing was planned. Check the add-on's storage, then try again."
-	subjectsStoreUnreadable = "Syndra's records of who has which account on TrueNAS can't be read. Check the add-on's storage, then try again."
+	storeUnreadableDetail   = "Syndra's record of this person's account on TrueNAS can't be read. Ask whoever runs Syndra's server to check the add-on's disk, then try again."
+	planStoreUnreadable     = "Syndra's records of who has which account on TrueNAS can't be read, so nothing was planned. Ask whoever runs Syndra's server to check the add-on's disk, then try again."
+	subjectsStoreUnreadable = "Syndra's records of who has which account on TrueNAS can't be read. Ask whoever runs Syndra's server to check the add-on's disk, then try again."
 )
 
 // planOne says what would happen to one subject, and issues no mutating call.
@@ -337,15 +337,11 @@ func (s *server) planOne(ctx context.Context, where homeRead, req PlanSubject, i
 	// A limit that can't be read is not planned: the apply would fail to read
 	// it too, and planning it would queue a row every pass.
 	_, quota, quotaOwed, quotaErr := s.quotaOwed(ctx, where, desired, after.Home, current.UID)
-	unchecked := limitNotChecked(quotaErr)
-	limitNote := ownDatasetWords(quotaErr) + unchecked // at most one; the own dataset's as the apply says it (limitNotSet)
+	limitNote := limitDecision(quotaErr, "") + limitNotChecked(quotaErr) // at most one; a decision as the apply says it
 
 	changes := c.writes()
 	if !changes && !quotaOwed {
-		detail := "Already in the requested state."
-		if unchecked != "" {
-			detail = "" // never said of a limit nobody read: limitNote says why
-		}
+		detail := alreadyHeld(quotaErr)
 		if desired.managed[FieldSMBEnabled] && desired.smbEnabled && !current.SMBEnabled {
 			// Not "already in the requested state": SMB is still off, and
 			// waiting on the member rather than on Syndra.

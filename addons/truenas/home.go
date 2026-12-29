@@ -151,7 +151,7 @@ func (s *server) convergeQuota(ctx context.Context, who caller, where homeRead, 
 	if err != nil || !owed {
 		// Only the limit's reads so far: the limit itself was not sent.
 		if err != nil {
-			err = limitUnread{readBeforeWrite(err)}
+			err = readBeforeWrite(err)
 		}
 		return "", err
 	}
@@ -183,12 +183,29 @@ func limitOwnDataset(held int64) string {
 		". Nothing for you to do unless you want Syndra to set it; then make it a plain folder."
 }
 
-// ownDatasetWords is limitOwnDataset's sentence when err is a homeOwnDataset,
-// else "": the one test the plan, the apply and limitNotSet share.
-func ownDatasetWords(err error) string {
+// limitDecision is what the plan and the apply say of a limit Syndra decided
+// not to set (quotaOwed), else "": a decision, not a failure, so never logged.
+// made, said before the next step, is limitNotSet's account change; the own
+// dataset's sentence is the same with or without one (owner, 28 Dec 2026).
+func limitDecision(err error, made string) string {
 	var own homeOwnDataset
-	if errors.As(err, &own) {
+	switch {
+	case errors.As(err, &own):
 		return limitOwnDataset(own.held)
+	case errors.As(err, new(homeNotInPlace)): // owner, 29 Dec 2026
+		return "Home folder limit not set: this home folder is outside the locations Syndra manages, so Syndra leaves its limit alone." + made + " Nothing for you to do."
+	}
+	return ""
+}
+
+// alreadyHeld is what an account with nothing to change says before any
+// limit's words: "Already in the requested state.", or "" where the limit
+// wanted is not known to be held, outside the home locations or unread, so
+// never said of it (owner, 29 Dec 2026). A home that is a dataset of its own
+// keeps it, its sentence after (owner, 28 Dec 2026).
+func alreadyHeld(err error) string {
+	if err == nil || errors.As(err, new(homeOwnDataset)) {
+		return "Already in the requested state."
 	}
 	return ""
 }
@@ -208,8 +225,11 @@ func quotaWords(want int64) string {
 // Only for a home that sits in one of the home places (homeAt's inPlace). A
 // user quota is per dataset, so on a home made by hand somewhere else (a
 // share's root, say) it would cap everything the person owns in the whole
-// share: such a home is homeNotInPlace. Where the home is is read live, once per plan or apply (where), as
-// homeLimits reads it.
+// share: such a home is homeNotInPlace. Where the home is is read live, once
+// per plan or apply (where), as homeLimits reads it.
+//
+// Its every error is named (TestEveryErrorOfQuotaOwedIsNamed): homeNotInPlace,
+// homeOwnDataset, homeWhereUnread, or limitUnread for the limit's own read.
 //
 // The limit held is read where it applies (homeAt). A home that is itself a
 // dataset (made by hand: home_create makes a folder) is never written to
@@ -234,7 +254,7 @@ func (s *server) quotaOwed(ctx context.Context, where homeRead, desired desiredS
 	dataset = at.dataset
 	var rows []quotaRow
 	if err := s.nas.call(ctx, "pool.dataset.get_quota", []any{dataset, "USER", []any{[]any{"id", "=", uid}}}, &rows); err != nil {
-		return "", 0, false, fmt.Errorf("read the home folder limit: %w", err)
+		return "", 0, false, limitUnread{fmt.Errorf("read the home folder limit: %w", err)}
 	}
 	var held int64 // no row is no limit
 	for _, r := range rows {
