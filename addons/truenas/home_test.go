@@ -39,8 +39,10 @@ func homeServer(t *testing.T, users string, answers map[string]string, refuse ma
 	// main › home_dir, a dataset of its own: the one home place.
 	keepCopy(s, "reach", reachRead{shareRead: shareRead{
 		places: []aclPlace{{path: homePlace, share: "main", folder: "home_dir"}},
-		shares: []smbShare{{Name: "main", Path: "/mnt/pool/main", Enabled: true}},
-		mounts: datasetMap{at: map[string]string{homePlace: "pool/main/home_dir"}},
+		homeMap: homeMap{
+			shares: []smbShare{{Name: "main", Path: "/mnt/pool/main", Enabled: true}},
+			mounts: datasetMap{at: map[string]string{homePlace: "pool/main/home_dir"}},
+		},
 	}}, time.Now())
 	return s, m
 }
