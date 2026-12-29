@@ -205,3 +205,28 @@ func TestTheCardPlacesAndCountsAHomeFromOneMap(t *testing.T) {
 		t.Fatalf("the card names %s and counts %+v: placed and counted from two maps", p.Dataset, p.Usage)
 	}
 }
+
+// A card whose reach read fails names no places but still counts the meters
+// over a live read of where homes are: the folder permissions are the
+// best-effort half, and a member is not left without their usage for them.
+func TestACardWhoseReachFailsStillCountsItsMeters(t *testing.T) {
+	s, _ := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],"home":"`+homePlace+`/charlotte"}]`, map[string]string{
+		"pool.dataset.query": `[{"name":"pool/main","mountpoint":"/mnt/pool/main"},
+			{"name":"pool/main/home_dir","mountpoint":"` + homePlace + `"}]`,
+		"pool.dataset.get_quota pool/main":          `[{"id":3001,"used_bytes":4}]`,
+		"pool.dataset.get_quota pool/main/home_dir": `[{"id":3001,"used_bytes":1,"quota":10737418240}]`,
+	}, map[string]string{"filesystem.getacl /mnt/pool/main": "[EACCES] permission denied"})
+	s.fresh = fresher{} // restarted: no copy of reach to fall back on
+
+	res, _, err := s.storageStatus(t.Context(), OperationRequest{Subject: "sub-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := res.Result.(*StorageStatus)
+	if got.PlacesReadable || len(got.Places) != 0 {
+		t.Fatalf("reach failed, yet the card names places: %+v", got.Places)
+	}
+	if !got.QuotaRead || len(got.Meters) == 0 {
+		t.Fatalf("reach failed and the meters went with it: quota read %t, meters %+v", got.QuotaRead, got.Meters)
+	}
+}

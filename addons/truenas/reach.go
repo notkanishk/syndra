@@ -224,14 +224,13 @@ func (s *server) readSharesACLs(ctx context.Context) (shareRead, error) {
 	if err != nil {
 		return shareRead{}, err
 	}
-	datasets := where.mounts
 	out := []aclPlace{}
 	for _, sh := range where.shares {
 		root, err := s.readACL(ctx, sh.Path)
 		if err != nil {
 			return shareRead{}, err
 		}
-		root.share, root.dataset = sh.Name, datasetAt(datasets, sh.Path)
+		root.share, root.dataset = sh.Name, datasetAt(where.mounts, sh.Path)
 		out = append(out, root)
 
 		var dirs []dirEntry
@@ -247,7 +246,7 @@ func (s *server) readSharesACLs(ctx context.Context) (shareRead, error) {
 			if err != nil {
 				return shareRead{}, err
 			}
-			p.share, p.folder, p.dataset = sh.Name, d.Name, datasetAt(datasets, d.Path)
+			p.share, p.folder, p.dataset = sh.Name, d.Name, datasetAt(where.mounts, d.Path)
 			out = append(out, p)
 		}
 	}

@@ -114,11 +114,11 @@ func (s *server) storageStatus(ctx context.Context, req OperationRequest) (Opera
 	// the card never names one dataset and counts another (tasks 6.10d-4); and
 	// one count for the places and the meters, so they never disagree.
 	read, seen, placesErr := s.reach(ctx, req.Fresh)
-	where, countErr := read.homeMap, error(nil)
+	var countErr error
 	if placesErr != nil {
-		where, countErr = s.homeMap(ctx) // no places to agree with: the meters alone
+		read.homeMap, countErr = s.homeMap(ctx) // no places to agree with: the meters alone
 	}
-	count := s.countFor(ctx, subject.UID, req.Fresh, where)
+	count := s.countFor(ctx, subject.UID, req.Fresh, read.homeMap)
 
 	// Best-effort like usage: whether the account works is the urgent half.
 	if placesErr == nil {
@@ -128,16 +128,11 @@ func (s *server) storageStatus(ctx context.Context, req OperationRequest) (Opera
 	// Usage is best-effort: a member who cannot be told their usage can still
 	// be told whether their account works, and that is the more urgent half.
 	// What was read is sent; QuotaRead is true only when all of it was.
-	counted := countErr == nil
-	if counted {
-		var meters []Meter
-		meters, countErr = count.meters()
-		status.Meters = meters
-	}
-	status.QuotaRead = countErr == nil
-	if counted {
+	if countErr == nil {
+		status.Meters, countErr = count.meters()
 		status.quotaSeen = *count.seen
 	}
+	status.QuotaRead = countErr == nil
 
 	return OperationResult{
 		Operation: "storage.status", Subject: req.Subject, Outcome: "succeeded",
