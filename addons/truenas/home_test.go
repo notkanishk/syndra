@@ -99,7 +99,7 @@ func TestAHomeElsewhereStaysWhereItIs(t *testing.T) {
 
 // A role that gives a home folder on a system with no place chosen for them
 // makes none, says so, and everything else still lands.
-func TestNoHomeIsMadeUntilTheSystemHasAPlaceForThem(t *testing.T) {
+func TestNoHomeIsMadeUntilTheSystemHasALocationForThem(t *testing.T) {
 	s, m := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[],"home":"/var/empty"}]`, nil, noSuchPath)
 	if err := s.store.PutSetting(settingHomeRoot, Setting{}); err != nil {
 		t.Fatal(err)

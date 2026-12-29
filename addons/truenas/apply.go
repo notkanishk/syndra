@@ -1123,14 +1123,14 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		return strings.TrimSpace(base)
 	}
 
-	where := s.homeMapOnce(ctx)                // one read of where the home is, for the limit set and the limit read back
+	where := s.homeMapOnce(ctx)               // one read of where the home is, for the limit set and the limit read back
 	limitNote, already := "", alreadyAsWanted // as the plan says them (planOne)
 	if !c.writes() {
 		// Nothing for user.update. The limit is its own call, and may still be
 		// owed.
 		quota, err := s.convergeQuota(ctx, who, where, desired, homeAfter, current.UID)
 		if note := limitDecision(err, ""); note != "" {
-			limitNote, already, err = note, alreadyHeld(err), nil // nothing sent: said last, as the plan says it
+			limitNote, already, err = note, "", nil // nothing sent: said last, as the plan says it
 		}
 		if err != nil {
 			return ApplyOutcome{}, statusFor(err), err

@@ -200,6 +200,8 @@ func limitDecision(err error, made string) string {
 
 const alreadyAsWanted = "Already in the requested state."
 
+// alreadyHeld says alreadyAsWanted only when the limit wanted is held: never
+// of a limit not read, not set or not Syndra's to set (owner, 28 and 29 Dec 2026).
 func alreadyHeld(err error) string {
 	if err == nil {
 		return alreadyAsWanted
