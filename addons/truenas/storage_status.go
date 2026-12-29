@@ -110,30 +110,29 @@ func (s *server) storageStatus(ctx context.Context, req OperationRequest) (Opera
 	status.NeedsPassword = !subject.PasswordSet
 	status.NeedsNewPassword = subject.needsNewPassword()
 
-	// One count for the places and the meters, so they never disagree.
-	count, countErr := s.countFor(ctx, subject.UID, req.Fresh)
-	counted := &count
-	if countErr != nil {
-		counted = nil
+	// One read of where homes are, reach's, places the home and counts it, so
+	// the card never names one dataset and counts another (tasks 6.10d-4); and
+	// one count for the places and the meters, so they never disagree.
+	read, seen, placesErr := s.reach(ctx, req.Fresh)
+	var countErr error
+	if placesErr != nil {
+		read.homeMap, countErr = s.homeMap(ctx) // no places to agree with: the meters alone
 	}
+	count := s.countFor(ctx, subject.UID, req.Fresh, read.homeMap)
 
 	// Best-effort like usage: whether the account works is the urgent half.
-	if places, seen, err := s.memberPlaces(ctx, req.Fresh, subject.groupIDs, subject.Home, counted); err == nil {
-		status.Places, status.PlacesReadable, status.placesSeen = places, true, seen
+	if placesErr == nil {
+		status.Places, status.PlacesReadable, status.placesSeen = memberPlaces(read, subject.groupIDs, subject.Home, &count), true, seen
 	}
 
 	// Usage is best-effort: a member who cannot be told their usage can still
 	// be told whether their account works, and that is the more urgent half.
 	// What was read is sent; QuotaRead is true only when all of it was.
 	if countErr == nil {
-		var meters []Meter
-		meters, countErr = count.meters()
-		status.Meters = meters
-	}
-	status.QuotaRead = countErr == nil
-	if counted != nil {
+		status.Meters, countErr = count.meters()
 		status.quotaSeen = *count.seen
 	}
+	status.QuotaRead = countErr == nil
 
 	return OperationResult{
 		Operation: "storage.status", Subject: req.Subject, Outcome: "succeeded",
@@ -154,13 +153,9 @@ type memberCount struct {
 	seen *Observed
 }
 
-// countFor makes uid's count. fresh asks for a read of each table now,
-// within its cooldown (fresh.go).
-func (s *server) countFor(ctx context.Context, uid int64, fresh bool) (memberCount, error) {
-	m, err := s.homeMap(ctx)
-	if err != nil {
-		return memberCount{}, err
-	}
+// countFor makes uid's count over m, where homes are. fresh asks for a read
+// of each table now, within its cooldown (fresh.go).
+func (s *server) countFor(ctx context.Context, uid int64, fresh bool, m homeMap) memberCount {
 	c := memberCount{uid: uid, homeMap: m, seen: &Observed{}}
 	tables := map[string]map[int64]PlaceUsage{} // each at most once per load: a second fresh ask would meet its own cooldown
 	c.table = func(dataset string) map[int64]PlaceUsage {
@@ -178,7 +173,7 @@ func (s *server) countFor(ctx context.Context, uid int64, fresh bool) (memberCou
 		}
 		return t
 	}
-	return c, nil
+	return c
 }
 
 // quotaTable is one dataset's user quota table for members' cards, nil when
