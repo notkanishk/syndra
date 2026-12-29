@@ -208,7 +208,7 @@ func quotaWords(want int64) string {
 // Only for a home that sits in one of the home places (homeAt's inPlace). A
 // user quota is per dataset, so on a home made by hand somewhere else (a
 // share's root, say) it would cap everything the person owns in the whole
-// share. Where the home is is read live, once per plan or apply (where), as
+// share: such a home is homeNotInPlace. Where the home is is read live, once per plan or apply (where), as
 // homeLimits reads it.
 //
 // The limit held is read where it applies (homeAt). A home that is itself a
@@ -225,11 +225,11 @@ func (s *server) quotaOwed(ctx context.Context, where homeRead, desired desiredS
 	}
 	m, err := where()
 	if err != nil {
-		return "", 0, false, fmt.Errorf("read where home folders may go: %w", err)
+		return "", 0, false, homeWhereUnread{fmt.Errorf("read where home folders may go: %w", err)}
 	}
 	at := homeAt(m, home)
 	if !at.inPlace {
-		return "", 0, false, nil
+		return "", 0, false, homeNotInPlace{}
 	}
 	dataset = at.dataset
 	var rows []quotaRow
@@ -470,3 +470,15 @@ func (s *server) readHomes(ctx context.Context) (HomesResponse, error) {
 	sort.Slice(out.Homes, func(i, j int) bool { return out.Homes[i].Username < out.Homes[j].Username })
 	return out, nil
 }
+
+// homeNotInPlace is a limit wanted on a home outside the home places
+// (quotaOwed): Syndra reads its limit and never sets it.
+type homeNotInPlace struct{}
+
+func (homeNotInPlace) Error() string { return "the home is outside the home places" }
+
+// homeWhereUnread is where the home is (the shares and datasets) failing to
+// read, so its limit was neither read nor sent.
+type homeWhereUnread struct{ error }
+
+func (e homeWhereUnread) Unwrap() error { return e.error }

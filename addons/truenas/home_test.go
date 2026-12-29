@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -493,7 +494,7 @@ func TestHomeLimitsReportEveryHomeInAShare(t *testing.T) {
 		t.Fatalf("want a home in no share left out, got %v", got)
 	}
 	_, _, owed, err := s.quotaOwed(t.Context(), s.homeMapOnce(t.Context()), mustDesired(t, wants50GiB), "/mnt/pool/main/charlotte", 3001)
-	if owed || err != nil || sentLimit(m) {
+	if owed || !errors.As(err, new(homeNotInPlace)) || sentLimit(m) {
 		t.Fatalf("a home outside a home place is never written: owed %v, err %v", owed, err)
 	}
 }
@@ -531,4 +532,32 @@ func mustDesired(t *testing.T, raw string) desiredState {
 		t.Fatal(err)
 	}
 	return d
+}
+
+// A limit whose current value could not be read is not checked, and the plan
+// says so, never "Already in the requested state." (owner, 29 Dec 2026).
+func TestAPlanSaysALimitWhoseValueWasNotReadIsNotChecked(t *testing.T) {
+	s, _ := homeServer(t, `[{"username":"charlotte","id":11,"uid":3001,"locked":false,"smb":true,"groups":[42],"home":"`+homePlace+`/charlotte"}]`,
+		nil, map[string]string{"pool.dataset.get_quota": "[EFAULT] the dataset is locked"})
+	const want = "Home folder limit not checked: its current value could not be read from TrueNAS. The next apply tries again."
+	if out := planHome(t, s, wants50GiB); out.Effect != EffectNoChange || out.Detail != want {
+		t.Fatalf("want %s %q, got %s %q", EffectNoChange, want, out.Effect, out.Detail)
+	}
+}
+
+// A home outside the home places (a share's root here): Syndra reads its limit
+// and never sets it. Beside an account change the apply says so (owner, 29 Dec
+// 2026); with nothing else to do it is already as wanted, as the plan says.
+func TestAHomeOutsideTheHomePlacesGetsNoLimitAndSaysSo(t *testing.T) {
+	const datasets = `[{"name":"pool/main","mountpoint":"/mnt/pool/main"},{"name":"pool/main/home_dir","mountpoint":"` + homePlace + `"}]`
+	const said = "Home folder limit not set: this home folder is outside the places Syndra manages, so Syndra leaves its limit alone. The account change above was made. Nothing for you to do."
+	s, m := datasetHome(t, `[]`, datasets, "/mnt/pool/main/charlotte")
+	if out := applyHome(t, s, wants50GiB); out.Effect != EffectApplied || !strings.HasSuffix(out.Detail, said) || sentLimit(m) {
+		t.Fatalf("want applied, no limit sent, and why; got %s %q (sent: %v)", out.Effect, out.Detail, sentLimit(m))
+	}
+	s, m = datasetHome(t, `[42]`, datasets, "/mnt/pool/main/charlotte")
+	plan := planHome(t, s, wants50GiB)
+	if out := applyHome(t, s, wants50GiB); out.Effect != EffectNoChange || out.Detail != "Already in the requested state." || out.Detail != plan.Detail || sentLimit(m) {
+		t.Fatalf("want no change, as planned (%q); got %s %q (sent: %v)", plan.Detail, out.Effect, out.Detail, sentLimit(m))
+	}
 }

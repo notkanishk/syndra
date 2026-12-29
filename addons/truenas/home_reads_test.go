@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -97,9 +96,12 @@ func TestAPlanReadsAFailedHomeMapOnce(t *testing.T) {
 	if err := json.Unmarshal(rr.Body.Bytes(), &plan); err != nil || len(plan.Outcomes) != 3 {
 		t.Fatalf("want three outcomes, got %s", rr.Body.String())
 	}
+	// Never "Already in the requested state." about a limit nobody read
+	// (owner, 29 Dec 2026).
+	const notChecked = "Home folder limit not checked: the home folder location could not be read from TrueNAS. The next apply tries again."
 	for _, o := range plan.Outcomes {
-		if strings.Contains(o.Detail, "limit set to") {
-			t.Errorf("%s: a limit planned without knowing where the home is: %q", o.Subject, o.Detail)
+		if o.Effect != EffectNoChange || o.Detail != notChecked {
+			t.Errorf("%s: want %s %q, got %s %q", o.Subject, EffectNoChange, notChecked, o.Effect, o.Detail)
 		}
 	}
 	for method, want := range map[string]int{"sharing.smb.query": 1, "pool.dataset.get_quota": 0} {

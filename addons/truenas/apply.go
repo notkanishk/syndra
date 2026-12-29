@@ -1132,6 +1132,9 @@ func (s *server) converge(ctx context.Context, req ApplyRequest, desired desired
 		if note := ownDatasetWords(err); note != "" {
 			limitNote, err = note, nil // nothing sent: said last, as the plan says it
 		}
+		if errors.As(err, new(homeNotInPlace)) {
+			err = nil // nothing to set, nothing changed: already as wanted, as the plan says
+		}
 		if err != nil {
 			return ApplyOutcome{}, statusFor(err), err
 		}
@@ -1770,8 +1773,11 @@ func limitNotSet(err error) string {
 	if note := ownDatasetWords(err); note != "" {
 		return note // a decision, not a failure: nothing to log
 	}
-	log.Printf("[NAS] home folder limit not set: %v", err)
 	const made = " The account change above was made."
+	if errors.As(err, new(homeNotInPlace)) { // a decision too (owner, 29 Dec 2026)
+		return "Home folder limit not set: this home folder is outside the places Syndra manages, so Syndra leaves its limit alone." + made + " Nothing for you to do."
+	}
+	log.Printf("[NAS] home folder limit not set: %v", err)
 	var held *versionHeld
 	switch {
 	case errors.As(err, &held):
@@ -1784,9 +1790,11 @@ func limitNotSet(err error) string {
 	case busyNotSent(err):
 		return "Home folder limit not set: TrueNAS was busy, so the limit was not sent." + made + " The next apply sets the limit."
 	case errors.Is(err, errStoreUnreadable):
-		return "Home folder limit not set: the add-on's own records could not be read, so the limit was not sent." + made + " Check the add-on's storage, then apply again."
+		return "Home folder limit not set: the add-on's own records could not be read, so the limit was not sent." + made + " Ask whoever runs Syndra's server to check the add-on's disk, then apply again."
 	case notReached(err):
 		return "Home folder limit not set: TrueNAS could not be reached, so the limit was not sent." + made + " The next apply sets the limit."
+	case errors.As(err, new(homeWhereUnread)):
+		return "Home folder limit not set: the home folder location could not be read from TrueNAS, so the limit was not sent." + made + " The next apply tries again."
 	case errors.As(err, new(limitUnread)):
 		return "Home folder limit not set: its current value could not be read from TrueNAS, so the limit was not sent." + made + " The next apply tries again."
 	case errors.Is(err, errNotLogged):
@@ -1800,6 +1808,19 @@ func limitNotSet(err error) string {
 		// Sent, and no answer it could read: dropped, answered late, or unreadable.
 		return "Home folder limit may not be set: it was sent and no answer this add-on could read came back, so whether TrueNAS set it is not known." + made + " The next apply reads the limit and sets it if it is still not set."
 	}
+}
+
+// limitNotChecked is what a plan says of a home folder limit it could not
+// read (quotaOwed), so never "Already in the requested state." about it
+// (owner, 29 Dec 2026); "" for a limit read, or one Syndra does not set.
+func limitNotChecked(err error) string {
+	switch {
+	case err == nil || errors.As(err, new(homeNotInPlace)) || errors.As(err, new(homeOwnDataset)):
+		return ""
+	case errors.As(err, new(homeWhereUnread)):
+		return "Home folder limit not checked: the home folder location could not be read from TrueNAS. The next apply tries again."
+	}
+	return "Home folder limit not checked: its current value could not be read from TrueNAS. The next apply tries again."
 }
 
 // wholeMinutes says d in whole minutes, rounded up: "1 minute", "11 minutes".

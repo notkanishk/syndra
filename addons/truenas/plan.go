@@ -337,21 +337,24 @@ func (s *server) planOne(ctx context.Context, where homeRead, req PlanSubject, i
 	// A limit that can't be read is not planned: the apply would fail to read
 	// it too, and planning it would queue a row every pass.
 	_, quota, quotaOwed, quotaErr := s.quotaOwed(ctx, where, desired, after.Home, current.UID)
-	limitNote := ownDatasetWords(quotaErr) // as the apply says it (limitNotSet)
+	unchecked := limitNotChecked(quotaErr)
+	limitNote := ownDatasetWords(quotaErr) + unchecked // at most one; the own dataset's as the apply says it (limitNotSet)
 
 	changes := c.writes()
 	if !changes && !quotaOwed {
 		detail := "Already in the requested state."
+		if unchecked != "" {
+			detail = "" // never said of a limit nobody read: limitNote says why
+		}
 		if desired.managed[FieldSMBEnabled] && desired.smbEnabled && !current.SMBEnabled {
 			// Not "already in the requested state": SMB is still off, and
 			// waiting on the member rather than on Syndra.
 			detail = smbWaiting(current)
 		}
-		if home.note != "" {
-			detail += " " + home.note
-		}
-		if limitNote != "" {
-			detail += " " + limitNote
+		for _, e := range []string{home.note, limitNote} {
+			if e != "" {
+				detail = strings.TrimSpace(detail + " " + e)
+			}
 		}
 		out := ApplyOutcome{
 			Subject: req.Subject, Effect: EffectNoChange,
