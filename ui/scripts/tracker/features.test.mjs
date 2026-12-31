@@ -39,6 +39,17 @@ test("a line naming no change and a change filed twice are errors", () => {
   ]);
 });
 
+test("a list line that is not exactly one slug is an error, never dropped or read as about", () => {
+  const root = makeRepo({ "openspec/FEATURES.md": "## People\n\n- note before the list\n- alpha\n* beta (wip)\n  - gamma\n" });
+  const { features, errors } = readFeatures(root, ["alpha", "beta", "gamma"]);
+  expect(features[0].about).toBe("");
+  expect(errors).toEqual([
+    'openspec/FEATURES.md:3: "note before the list" names no change.',
+    'openspec/FEATURES.md:5: "beta (wip)" names no change.',
+  ]);
+  expect(features[0].changes).toEqual(["alpha", "gamma"]);
+});
+
 test("a change listed nowhere goes to Not yet filed, last", () => {
   const root = makeRepo({ "openspec/FEATURES.md": MAP });
   const last = readFeatures(root, ["alpha", "beta", "gamma", "gamma"]).features.at(-1);

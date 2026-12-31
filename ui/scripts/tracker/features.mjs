@@ -23,7 +23,8 @@ export function readFeatures(root, slugs) {
     if (heading) return void features.push({ name: heading[1], about: "", changes: [] });
     const f = features.at(-1);
     if (!f) return;
-    const slug = /^- +(\S+)\s*$/.exec(line)?.[1];
+    // Every list item is a change line, so one that names no change is said, never dropped.
+    const slug = /^\s*[-*+]\s+(.+?)\s*$/.exec(line)?.[1];
     if (slug) {
       if (!known.has(slug)) errors.push(`${FILE}:${n + 1}: "${slug}" names no change.`);
       else if (filed.has(slug)) errors.push(`${FILE}:${n + 1}: "${slug}" is filed twice.`);

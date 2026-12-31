@@ -4040,3 +4040,12 @@ Source facts: the middleware at tags `TS-25.10.7` and `TS-27.0.1`. Nothing was r
     - Reverting a mapping leaves the first change's rows waiting beside the revert's (8 rows for a net change of none), and its preview says people move "from" the group they were never sent to.
     - The target page draws "Truenas" (from the id) for a moment before the name arrives.
     - Choosing where home folders go while the add-on is read-only says "The add-on is read_only and is not accepting changes. Try again in a minute.": the raw state name, and a wait that will not help; it should say what Pending changes says ("Press Make active under Maintenance").
+  - *From the review of PR 321 (the tracker's Map tab, 31 Dec 2026), P3 and refinements:*
+    - `features.mjs` reads a code fence's `## ` and `- ` lines as real ones; skip fences as `parse.mjs` does.
+    - `## Name ##` keeps its closing hashes in the name.
+    - Prose after a function's change list is dropped silently.
+    - The CLI and the page sort changes by different names (`name` against `plain(nameOf)`).
+    - A function with nothing open reads "all done, N done": say it once.
+    - `map` with no `FEATURES.md` prints an empty line, where the page says "No map yet".
+    - Two sections with one heading in one `tasks.md` merge at the first.
+    - Refinements: `page.html`'s second sort by line, the node header's `filter`/`flatMap` and the bar mutated after it, the CLI's per-section `tickets` lambda, `features.mjs`'s `void push` and `&&` one-liners, and "Not yet filed"'s sentence living in the data. A CLI test mirroring the page's ordering case, and a page test for "No map yet".
