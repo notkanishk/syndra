@@ -6,6 +6,7 @@ Identity & Access Management orchestration layer for an academic makerspace. Com
 
 - **Next steps:** `openspec/NEXT.md` — single pickup point: every open gap, operator-gated check, and spec/tooling debt in one place
 - **Tracker:** `cd ui && bun run tracker` — a local page and CLI over every `tasks.md` ticket (`ui/scripts/tracker/README.md`)
+- **Functions map:** `openspec/FEATURES.md` — every change filed under what Syndra does; the tracker's Map tab
 - **Spec index:** `openspec/INDEX.md` — master hub for all specs, capabilities, and changes
 - **Architecture:** `openspec/changes/syndra-core-architecture/design.md` — three-plane design, Zitadel interaction matrix, IdP chain
 - **Roadmap:** `openspec/changes/syndra-core-architecture/ROADMAP.md` — phase timeline (1-4 complete, 5-6 ahead)

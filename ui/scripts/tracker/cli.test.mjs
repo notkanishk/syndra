@@ -65,3 +65,28 @@ test("lead writes through the writer and shows in --json", () => {
   const [now] = JSON.parse(cli("show", "demo:1.1", "--json"));
   expect([now.lead, now.rest]).toEqual(["Short one", was.title]);
 });
+
+test("map prints the tree: function, change, section, open tickets", () => {
+  const root = makeRepo({
+    "openspec/FEATURES.md": "## Access\n\nWho holds what.\n\n- calm\n- busy\n\n## Empty\n\n- shut\n",
+    "openspec/changes/busy/tasks.md": "## 1. First\n\n- [ ] 1.1 open one\n- [x] 1.2 closed\n\n## 2. Second\n\n- [x] 2.1 closed too\n",
+    "openspec/changes/busy/proposal.md": "# Busy work\n",
+    "openspec/changes/calm/tasks.md": "- [ ] 1 a\n- [ ] 2 (claimed) b\n",
+    "openspec/changes/shut/tasks.md": "- [x] 1 gone\n",
+    "openspec/changes/stray/tasks.md": "- [ ] 1 lost\n",
+  });
+  const out = [];
+  run(["map"], { root, comments: join(root, "comments.json"), out: (s) => out.push(s) });
+  expect(out.at(-1)).toBe(`Access  3 open, 2 done
+  calm  2 open, 0 done
+      calm:1  a
+      calm:2  b
+  Busy work  1 open, 2 done
+    1. First  1 open
+      busy:1.1  open one
+    2. Second  all done
+Empty  all done, 1 done
+Not yet filed  1 open, 0 done
+  stray  1 open, 0 done
+      stray:1  lost`);
+});

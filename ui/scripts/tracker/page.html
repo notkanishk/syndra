@@ -79,12 +79,26 @@
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px; }
   .card { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 10px 12px; border-radius: 10px; }
   .card strong { display: flex; align-items: baseline; font-weight: 600; line-height: 1.35; }
-  .card .bar { display: block; height: 5px; border-radius: 3px; background: var(--line); margin-top: auto; }
-  .card .bar i { display: block; height: 100%; border-radius: 3px; background: light-dark(oklch(.56 .16 var(--hue)), oklch(.76 .14 var(--hue))); }
+  .bar { display: block; height: 5px; border-radius: 3px; background: var(--line); }
+  .bar i { display: block; height: 100%; border-radius: 3px; background: light-dark(oklch(.56 .16 var(--hue, 285)), oklch(.76 .14 var(--hue, 285))); }
+  .card .bar { margin-top: auto; }
   .card .counts { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; align-items: center; }
   .card .counts .m { margin-right: auto; }
   .finished { flex-direction: row; align-items: baseline; }
   .finished span:last-child { margin-left: auto; }
+
+  /* Map: a tree of folds; a node with nothing open is one line. */
+  .node { display: inline-flex; align-items: baseline; gap: 10px; width: calc(100% - 1.5em); }
+  .node .name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .node > .m { flex: none; white-space: nowrap; }
+  .node .bar { flex: none; width: 80px; margin-left: auto; align-self: center; }
+  /* A leaf wears the summary's marker, unseen, so its counts and bar line up with the folds. */
+  .leaf { display: list-item; list-style: inside disclosure-closed; padding: 6px 0; color: var(--mute); }
+  .leaf::marker { color: transparent; }
+  details details, details .leaf, details .about { margin-left: 18px; }
+  .about { margin-block: 0 6px; max-width: 72ch; }
+  .notice { --h: 25; margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: light-dark(oklch(.945 .04 var(--h)), oklch(.28 .055 var(--h))); }
+  .notice ul { margin: 4px 0 0; padding-left: 20px; overflow-wrap: anywhere; }
 
   .chart svg { display: block; width: 100%; height: 72px; }
   .chart rect { fill: var(--accent); }
@@ -123,7 +137,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const ROOT = document.querySelector('meta[name="root"]').content;
-const TABS = ["home", "later", "doing", "done"];
+const TABS = ["home", "later", "doing", "done", "map"];
 const TAGS = ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"];
 const PRIORITIES = ["P0", "P1", "P2", "P3"];
 // Plain words and one colour class per tag, the same everywhere.
@@ -139,7 +153,7 @@ const WAITS = [
   ["Unsorted", "none", (i) => !i.triage],
 ];
 const DAY = 864e5;
-let data = { items: [], changes: [], orphans: [] };
+let data = { items: [], changes: [], orphans: [], features: [], featureErrors: [] };
 const open = new Set(); // groups the reader opened
 const drafts = new Map(); // unsent comments, by ticket
 
@@ -445,11 +459,43 @@ function home() {
   ].filter(Boolean);
 }
 
+// Map: function, change, section, then its open tickets; the counts follow the filters.
+function map(found, selected) {
+  const opened = (list) => list.filter((i) => i.status !== "done");
+  const byName = (a, b) => plain(nameOf(a)).localeCompare(plain(nameOf(b)));
+  // A node with no tickets is dropped; one with nothing open is a single line that does not fold.
+  const node = (key, label, list, withDone, fill) => {
+    if (!list.length) return null;
+    const open = opened(list).length;
+    const bar = withDone && el("span", { className: "bar", ariaHidden: "true" }, el("i"));
+    if (bar) bar.firstChild.style.width = `${(100 * (list.length - open)) / list.length}%`;
+    const head = el("span", { className: "node" }, ...[el("span", { className: "name" }, ...label), el("span", { className: "m", textContent: open ? `${open} open` : "all done" }),
+      withDone && el("span", { className: "m", textContent: `${list.length - open} done` }), bar].filter(Boolean).flatMap((n, k) => (k ? [" ", n] : [n])));
+    return open ? fold(`map:${key}`, [head], fill) : el("div", { className: "leaf" }, head);
+  };
+  const tickets = (list) => opened(list).sort((a, b) => a.line - b.line).map((i) => row(i, selected));
+  const sections = (slug, list) => [...Map.groupBy(list.toSorted((a, b) => a.line - b.line), (i) => i.section)].flatMap(([title, rows]) =>
+    title ? [node(`${slug}:${title}`, inline(title), rows, false, () => tickets(rows))] : tickets(rows));
+  const changes = (list) => [...Map.groupBy(list, (i) => i.change)]
+    .sort(([a, x], [b, y]) => opened(y).length - opened(x).length || byName(a, b))
+    .map(([slug, rows]) => node(slug, [dot(slug), ...named(nameOf(slug), slug)], rows, true, () => sections(slug, rows)));
+  const tree = data.features.map((f) => {
+    const list = found.filter((i) => f.changes.includes(i.change));
+    return node(`fn:${f.name}`, inline(f.name), list, true, () => [f.about && el("p", { className: "m about" }, ...inline(f.about)), ...changes(list)].filter(Boolean));
+  }).filter(Boolean);
+  return [
+    data.featureErrors.length > 0 && el("div", { className: "notice" }, el("strong", { textContent: "The map has errors" }),
+      el("ul", {}, ...data.featureErrors.map((e) => el("li", { textContent: e })))),
+    ...(tree.length ? tree : [el("p", { className: "m", textContent: data.features.length ? "No tickets here." : "No map yet: openspec/FEATURES.md files each change under a function." })]),
+  ].filter(Boolean);
+}
+
 function renderList(v, found) {
-  const items = found.filter((i) => i.status === v.tab);
+  const items = v.tab === "map" ? found : found.filter((i) => i.status === v.tab);
   const selected = picked(v);
   let nodes;
   if (v.tab === "home") nodes = home();
+  else if (v.tab === "map") nodes = map(found, selected);
   else if (!items.length) nodes = [el("p", { className: "m", textContent: "No tickets here." })];
   else if (v.tab === "later") nodes = later(items, selected);
   else if (v.tab === "done") nodes = done(items, selected);
@@ -545,7 +591,7 @@ function render() {
   const keep = focused?.id || focused?.dataset?.id;
   document.body.classList.toggle("home", v.tab === "home");
   $("tabs").replaceChildren(...TABS.map((t, n) => attr(el("button", { id: `tab-${t}`, ariaPressed: String(v.tab === t), title: `Key ${n}`,
-    textContent: `${t[0].toUpperCase()}${t.slice(1)}${t === "home" ? "" : ` ${found.filter((i) => i.status === t).length}`}`, onclick: () => toTab(t) }), "aria-keyshortcuts", n)));
+    textContent: `${t[0].toUpperCase()}${t.slice(1)}${t === "home" || t === "map" ? "" : ` ${found.filter((i) => i.status === t).length}`}`, onclick: () => toTab(t) }), "aria-keyshortcuts", n)));
   options($("change"), "All changes", data.changes.map((c) => [c.slug, plain(c.name)]).sort((a, b) => a[1].localeCompare(b[1])), v.change);
   options($("triage"), "Any triage", [["you", "Needs you or info"], ...TAGS.map((t) => [t, TRIAGE[t][0]])], v.triage);
   options($("priority"), "Any priority", same(PRIORITIES), v.priority);
@@ -581,7 +627,7 @@ addEventListener("hashchange", render);
 addEventListener("keydown", (e) => {
   if (e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.("input, textarea, select")) return;
   if (e.key === "/") { e.preventDefault(); $("q").focus(); }
-  else if (/^[0-3]$/.test(e.key)) toTab(TABS[e.key]);
+  else if (/^[0-4]$/.test(e.key)) toTab(TABS[e.key]);
 });
 // Files change under the page (agents, git), so read again when it is looked at.
 addEventListener("focus", () => load().catch((e) => { $("status").textContent = `Could not read. ${e.message}`; }));

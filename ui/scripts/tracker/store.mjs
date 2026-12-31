@@ -2,6 +2,7 @@
 // Comments are never committed: the repo is public.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { readFeatures } from "./features.mjs";
 import { loadFiles } from "./parse.mjs";
 import { expect, find, writeAtomic } from "./write.mjs";
 
@@ -43,15 +44,19 @@ export function snapshot(root, path) {
   const comments = readComments(path);
   const items = files.flatMap((f) => f.doc.items.map((i) => ({ ...i, comments: comments[i.id] ?? [] })));
   const known = new Set(items.map((i) => i.id));
+  const changes = files.map((f) => {
+    const count = (status) => f.doc.items.filter((i) => i.status === status).length;
+    return { slug: f.change, ...describe(root, f), archived: f.archived, later: count("later"), doing: count("doing"), done: count("done") };
+  });
+  const { features, errors } = readFeatures(root, changes.map((c) => c.slug));
   return {
     generatedAt: new Date().toISOString(),
     items,
-    changes: files.map((f) => {
-      const count = (status) => f.doc.items.filter((i) => i.status === status).length;
-      return { slug: f.change, ...describe(root, f), archived: f.archived, later: count("later"), doing: count("doing"), done: count("done") };
-    }),
+    changes,
     orphans: Object.entries(comments)
       .filter(([id]) => !known.has(id))
       .map(([id, list]) => ({ id, comments: list })),
+    features,
+    featureErrors: errors,
   };
 }
