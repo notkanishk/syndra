@@ -229,7 +229,7 @@ test("the vscode link survives # and ? in a path, and tabs name their keys", asy
   const { all } = await open({ "openspec/changes/a#b?c/tasks.md": "- [ ] 1 x\n" }, "#tab=later", undefined, (data) => { data.items[0].id = "x:1"; });
   all(".row")[0].click();
   expect(all("#detail a")[0].getAttribute("href")).toContain("/a%23b%3Fc/tasks.md:1");
-  expect(all("#tabs button").map((b) => b.getAttribute("aria-keyshortcuts"))).toEqual(["0", "1", "2", "3"]);
+  expect(all("#tabs button").map((b) => b.getAttribute("aria-keyshortcuts"))).toEqual(["0", "1", "2", "3", "4"]);
 });
 
 test("the lead is the headline, and the rest stands muted under it", async () => {
@@ -248,4 +248,48 @@ test("a done ticket that opened with bold keeps its full title", async () => {
   const { all } = await open({ "openspec/changes/demo/tasks.md": "- [x] 1 **Closed.** Superseded by the planner\n" }, "#tab=done&q=Closed");
   const row = all(".row")[0];
   expect([row.querySelector(".t").textContent, row.querySelector(".r")]).toEqual(["Closed. Superseded by the planner", null]);
+});
+
+const MAPPED = {
+  "openspec/FEATURES.md": "## Access\n\nWho holds what.\n\n- busy\n- calm\n\n## Empty\n\n- shut\n- ghost\n",
+  "openspec/changes/busy/tasks.md": "## 1. First\n\n- [ ] 1.1 open apple\n- [ ] 1.3 (claimed) open pear\n- [x] 1.2 closed\n\n## 2. Second\n\n- [x] 2.1 closed too\n",
+  "openspec/changes/busy/proposal.md": "# Busy work\n",
+  "openspec/changes/calm/tasks.md": "## Only\n\n- [ ] 1 a\n- [ ] 2 b\n- [ ] 3 c\n",
+  "openspec/changes/shut/tasks.md": "- [x] 1 gone\n",
+  "openspec/changes/stray/tasks.md": "- [ ] 1 lost\n",
+};
+
+test("Map is a tree: function, change, section, tickets, with open counts", async () => {
+  const { all, window } = await open(MAPPED);
+  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "4" }));
+  expect(window.location.hash).toContain("tab=map");
+  const text = (n) => n.textContent.replace(/\s+/g, " ").trim();
+  expect(all("#list .notice li").map(text)).toEqual(['openspec/FEATURES.md:11: "ghost" names no change.']);
+  expect(all("#list > details > summary").map(text)).toEqual(["Access 5 open 2 done", "Not yet filed 1 open 0 done"]);
+  expect(all("#list > .leaf").map(text)).toEqual(["Empty all done 1 done"]);
+  const access = all("#list > details")[0];
+  access.open = true;
+  access.dispatchEvent(new window.Event("toggle"));
+  expect(access.querySelector(".about").textContent).toBe("Who holds what.");
+  expect([...access.querySelectorAll(":scope > details > summary")].map(text)).toEqual(["calm 3 open 0 done", "Busy work 2 open 2 done"]);
+  const busy = access.querySelectorAll(":scope > details")[1];
+  busy.open = true;
+  busy.dispatchEvent(new window.Event("toggle"));
+  expect([...busy.querySelectorAll(":scope > details > summary")].map(text)).toEqual(["1. First 2 open"]);
+  expect([...busy.querySelectorAll(":scope > .leaf")].map(text)).toEqual(["2. Second all done"]);
+  const first = busy.querySelector(":scope > details");
+  first.open = true;
+  first.dispatchEvent(new window.Event("toggle"));
+  expect([...first.querySelectorAll(".row .t")].map((t) => t.textContent)).toEqual(["open apple", "open pear"]);
+  first.querySelector(".row").click();
+  expect(window.location.hash).toContain("id=busy%3A1.1");
+  expect(window.location.hash).toContain("tab=map");
+});
+
+test("a filter narrows the Map's counts and opens its groups", async () => {
+  const { all, window } = await open(MAPPED, "#tab=map");
+  press(window, "apple");
+  const text = (n) => n.textContent.replace(/\s+/g, " ").trim();
+  expect(all("#list details > summary").map(text)).toEqual(["Access 1 open 0 done", "Busy work 1 open 0 done", "1. First 1 open"]);
+  expect(all("#list details[open] .row")).toHaveLength(1);
 });

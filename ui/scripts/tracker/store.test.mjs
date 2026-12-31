@@ -63,7 +63,7 @@ test("the snapshot has the documented shape and counts per change", () => {
     "openspec/changes/archive/old/tasks.md": "- [x] 1 d\n",
   });
   const data = snapshot(root, join(root, "comments.json"));
-  expect(Object.keys(data)).toEqual(["generatedAt", "items", "changes", "orphans"]);
+  expect(Object.keys(data)).toEqual(["generatedAt", "items", "changes", "orphans", "features", "featureErrors"]);
   expect(Object.keys(data.items[0]).sort()).toEqual(
     ["archived", "blockedBy", "body", "change", "comments", "file", "id", "lead", "line", "number", "priority", "rest", "section", "status", "title", "triage"],
   );

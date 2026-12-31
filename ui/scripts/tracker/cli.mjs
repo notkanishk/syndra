@@ -9,6 +9,7 @@ import { write } from "./write.mjs";
 const USAGE = `Usage:
   list [--json] [--status done|doing|later] [--change slug] [--triage tag] [--priority P0-P3] [--q text]
   show <id> [--json]
+  map
   claim|unclaim|done|reopen <id>
   priority <id> <P0-P3|none>
   triage <id> <tag|none>
@@ -16,6 +17,36 @@ const USAGE = `Usage:
   comment <id> <text>
   (those need --title <t>, and refuse unless the id still has that title)
   serve [--port 4319]`;
+
+// The Map tab as text: function, change, section, open tickets; a node with nothing open is one line.
+function mapText({ items, changes, features, featureErrors }) {
+  const lines = featureErrors.length ? ["The map has errors:", ...featureErrors.map((e) => `  ${e}`)] : [];
+  const node = (depth, label, list, kids) => {
+    const open = list.filter((i) => i.status !== "done");
+    const done = depth < 2 ? `, ${list.length - open.length} done` : "";
+    lines.push(`${"  ".repeat(depth)}${label}  ${open.length ? `${open.length} open` : "all done"}${done}`);
+    if (open.length) kids(open);
+  };
+  const name = (slug) => changes.find((c) => c.slug === slug)?.name ?? slug;
+  const opened = (list) => list.filter((i) => i.status !== "done").length;
+  for (const f of features) {
+    const mine = items.filter((i) => f.changes.includes(i.change));
+    if (!mine.length) continue;
+    node(0, f.name, mine, () => {
+      const byChange = [...Map.groupBy(mine, (i) => i.change)].sort(([a, x], [b, y]) => opened(y) - opened(x) || name(a).localeCompare(name(b)));
+      for (const [slug, list] of byChange) {
+        node(1, name(slug), list, () => {
+          for (const [section, rows] of Map.groupBy(list.toSorted((a, b) => a.line - b.line), (i) => i.section)) {
+            const tickets = (open) => lines.push(...open.map((i) => `      ${i.id}  ${i.title.slice(0, 100)}`));
+            if (section) node(2, section, rows, tickets);
+            else tickets(rows.filter((i) => i.status !== "done"));
+          }
+        });
+      }
+    });
+  }
+  return lines.join("\n");
+}
 
 export function run(argv, { root, comments, out = console.log }) {
   const { values: flags, positionals } = parseArgs({
@@ -58,6 +89,8 @@ export function run(argv, { root, comments, out = console.log }) {
           .join("\n\n"),
       );
     }
+    case "map":
+      return out(mapText(snapshot(root, comments)));
     case "claim":
     case "unclaim":
     case "done":

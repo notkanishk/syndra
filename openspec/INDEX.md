@@ -4,6 +4,7 @@
 > - What's built vs not? → [Feature Coverage](changes/syndra-core-architecture/specs/feature-coverage.md)
 > - What's the architecture? → [Core Design](changes/syndra-core-architecture/design.md)
 > - What's next? → **[NEXT.md](NEXT.md)** — every open gap in one place. Long-range framing: [Roadmap](changes/syndra-core-architecture/ROADMAP.md) (Phase 5-6)
+> - What is left, by what Syndra does? → [FEATURES.md](FEATURES.md) — every change filed under a function; the tracker's Map tab
 > - How was X decided? → Change Log below, then the relevant proposal
 
 ## Capability Specs
