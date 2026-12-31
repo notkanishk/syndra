@@ -72,7 +72,7 @@
 - [x] Proxy errors use the envelope; gateway text never reaches the screen
 - [x] `merge_findings.go` and `claim_shape.go` bodies use the envelope
 - [x] `writeUpstream` at every raw call site, `rawUpstreamCodes` deleted; guard `TestNoErrorTextReachesAFiveHundredBody` (branch `fix/one-name-path`)
-- [ ] **Route the other errors through one envelope.** Route `bundles.go`, `access.go`, `claimserve/door.go`, the add-on writer through one envelope type `needs-triage`
+- [ ] P3 **Route the other errors through one envelope.** After the add-on contract reaches main: `access.go` and the add-on writer differ on `feat/addon-contract` (owner, 31 Dec 2026). Route `bundles.go`, `access.go`, `claimserve/door.go`, the add-on writer through one envelope type `needs-triage`
 
 Branch `fix/one-addon-pipe`, 5 Nov 2026. Proposal: [proposal.md](proposal.md).
 
@@ -92,9 +92,13 @@ Branch `fix/one-addon-pipe`, 5 Nov 2026. Proposal: [proposal.md](proposal.md).
 ## Open
 
 - [x] The add-on's `PUT /settings/{name}` reads the `Idempotency-Key` header and dedupes on it through the same store as apply and operations (`kindSetting`): a replay is answered from the first call and writes nothing; a call without a key writes as before (`TestASettingReplayIsAnsweredFromTheFirstCall`, mutation-checked).
-- [ ] **Make plan and apply agree on new homes.** (architecture-deepening item 3's last gap) Create-path home: plan projects a new account's home from the desired state, apply asks `decideHome` (which reads the target). They can still disagree when the folder already exists. Fixing it makes plan read the filesystem for new accounts, which changes plan output, so it was left. #needs-triage
+- [ ] P3 **Make plan and apply agree on new homes.** After the add-on contract reaches main (owner, 31 Dec 2026). (architecture-deepening item 3's last gap) Create-path home: plan projects a new account's home from the desired state, apply asks `decideHome` (which reads the target). They can still disagree when the folder already exists. Fixing it makes plan read the filesystem for new accounts, which changes plan output, so it was left. #needs-triage
 - [x] (release/coherence: `UnconfirmedChanges.tsx` words `lifecycle.set` as the system's own state, "Set TrueNAS to read-only"; the audit vocabulary already had "a maintenance change") The Unconfirmed changes card (`ui/.../UnconfirmedChanges.tsx`) and `ui/src/lib/audit-vocabulary.ts` have no wording for `lifecycle.set`; it falls back to the default sentence. A lifecycle row that settles `indeterminate` is settled by a person, not from a read. #ready-for-agent
-- [ ] **Map outcomes to HTTP the same in every handler.** Outcome-to-HTTP mapping per handler (audit family 2, "differs per handler") and "reads drop the breaker reason" are not part of W1e. #needs-triage
+- [ ] P3 **Map outcomes to HTTP the same in every handler.** Outcome-to-HTTP mapping per handler (audit family 2, "differs per handler") and "reads drop the breaker reason" are not part of W1e. After the add-on contract reaches main (owner, 31 Dec 2026): every file it touches differs on `feat/addon-contract`. What `main` showed on 31 Dec 2026:
+  - A rejected write is a 409 in `inventory.go` but a 202 with `status: "rejected"` in `my_storage.go`.
+  - An unreached add-on is a 502 (`merge_findings.go`), a 503 (`entitlements.go`), a 202 (`inventory.go`, `my_storage.go`), a 200 with `reachable:false` (`targets.go`) or `read:false` (`target_settings.go`), or a 409 `VALUES_NEVER_READ` (`mappable_values.go`).
+  - `addons/read.go` `ReadValues`, `ReadSettings`, `ReadHomes` and `ReadReach` drop `resp.Err`, so `ErrCircuitOpen` never reaches the reply; only `readHealth` keeps it.
+  Re-read these on the merged branch first. #needs-triage
 
 ## W2b · One cache refresh (branch `fix/one-refresh-path`)
 
@@ -123,7 +127,7 @@ Branch `fix/one-addon-pipe`, 5 Nov 2026. Proposal: [proposal.md](proposal.md).
 - [x] Go `roleLabel` (`services/views.go`) now is `humanizeKey` character for character, pinned by `ui/src/lib/__fixtures__/humanize-key.json`, read by `services/role_label_test.go` and `lib/__tests__/names.test.ts`
 - [x] Review (Opus, 10 Nov 2026) follow-ups: the map's placeholder project has no label and `projectLabel(name)`/`ProjectName` read an empty name as the one signal (the `name !== id` defence is gone, 22 call sites); stored maps blanked by migration 000085 (production had none); a role the map hasn't drawn is said "Project · Role" through the one fallbacks (`insights/lens.ts`, `TrendsTab` reads it); a role created without a display name is named `roleLabel(key)`, never the key (`services/roles.go`); unnamed projects sort by id (`ExplainUserAccess`); `UNKNOWN_PROJECT` is imported only by the names components (lint `no-restricted-imports`, `ui/eslint.config.mjs`); the name catalog's key and fetch are one `queryOptions` each (`useNameCatalog.ts`). Open, the owner's call: existing roles whose display name is their key.
 - [ ] **Verify the database collation for name sorting.** SQL `ORDER BY name` (`db/bundle_includes.go`, `target_bindings.go`, `role_waits.go`): DB collation UNVERIFIED #needs-triage
-- [ ] **Use one error envelope type everywhere.** One envelope type for `bundles.go`, `access.go`, `claimserve/door.go`, add-on writer #needs-triage
+- [ ] P3 **Use one error envelope type everywhere.** Same work as "Route the other errors through one envelope" above; do them as one. #needs-triage
 
 ## Coherence group D (branch `fix/coherence-remaining`)
 
