@@ -274,7 +274,7 @@ Source: owner, 5 Nov 2026, "follow same pipe for same operation". Change: [`chan
 - Zitadel › People gives, replaces and removes through the person page's pipe. A role a bundle or a rule still gives is kept, not revoked.
 
 **Open:**
-- `POST /api/v1/roles` still maps its errors itself (task 1.13). #ready-for-agent
+- The code left (one error envelope, one outcome-to-HTTP map, plan and apply agreeing on new homes) touches add-on files, so it waits until the add-on contract reaches main (owner, 31 Dec 2026). Task 1.13 is done.
 - After deploy, delete an unheld role on the dev box and read both audit rows. #ready-for-human
 
 ## 1. Code
