@@ -18,6 +18,7 @@ requests, end dates and automatic rules.
 - bundle-lifecycle-repair
 - bundle-versioning
 - grant-expiration-scheduler
+- member-tiers
 - people-bulk-and-dashboard-depth
 - rules-on-the-pipeline
 

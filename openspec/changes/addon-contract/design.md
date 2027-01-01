@@ -1139,6 +1139,9 @@ is pending), and it makes "the add-on is the least trusted component" false
 in the one direction that matters. Push buys lower latency, which statistics
 do not need.
 
+Per-person facts that rules read will travel the same way, as a `facts`
+feature after cutover: [member-tiers](../member-tiers/tasks.md) 6.4.
+
 ### 9.2 The data model, against OpenTelemetry and OpenMetrics
 
 The two industry references agree on the vocabulary; this contract adopts
