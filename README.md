@@ -103,7 +103,10 @@ Requires Docker, Go 1.26+, and [Bun](https://bun.sh).
 ```bash
 git clone https://github.com/notkanishk/syndra.git
 cd syndra
-cp .env.example .env                      # local-dev defaults, no edits needed
+cp .env.example .env                      # local-dev defaults
+# Fill the two secrets; neither has a default, so compose refuses to start without them:
+sed -i.bak -e "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" \
+  -e "s/^SYNDRA_API_KEY=$/SYNDRA_API_KEY=$(openssl rand -hex 32)/" .env && rm .env.bak
 docker compose up -d postgres redis       # datastores only
 make dev                                  # backend :8080 + UI :3000
 ```

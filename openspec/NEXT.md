@@ -19,6 +19,10 @@ Four buckets, in the order they actually unblock each other:
 
 Source: `from-design/A-20-second-pass.md`; plan and tasks in [`changes/second-pass`](changes/second-pass/tasks.md). Built so far: **P5** (one word per state across the System group) and **P8** (the forecast on Drift, Remove, Give, bulk and Cancel; the rail's count set from the answer). Open from them: the plain-language guard for state words, "people" for counts in the System group, a backend `recent` array on `/zitadel/health` so Offline survives a reload, and the rail counts for bulk decisions. **P11** (Technical detail, the one fold for the machine's words across the System group) is built on `feat/a20-p11-system`; open from it: `ErrorState` body under Technical detail, `RoleRef` showing a role key outside System, and the signing key rotated by Syndra itself (owner chose hands-off; replaces the unbuilt four-step guide).
 
+## 0q. No default secrets; the backend still connects as a superuser (2 Jan 2027)
+
+Branch `fix/no-default-api-key`; [`changes/backend-invariants-guarded`](changes/backend-invariants-guarded/tasks.md) 4.4–4.7. Compose now refuses to start without `SYNDRA_API_KEY`, as it already did without `POSTGRES_PASSWORD`, and a guard keeps literal secret defaults out of both compose files. Open: 4.4, the backend's connection moves off the bootstrap superuser to an owner role for migrations and a narrow runtime role; it changes every `.env`, so staging first (owner gate).
+
 ## 0i. Dependency hygiene (28 Dec 2026)
 
 Branch `fix/security-patch-dec`. Next.js 15.5.31, Go 1.27.5 (both modules and every build image), pgx 5.9.2, golang.org/x/text bumped, and the high and critical npm advisories fixed within their majors. `govulncheck` and `bun audit --audit-level=high` now fail CI. Open, all the owner's: enable Dependabot alerts and security updates in the repo settings. Production Zitadel runs v4.23.2, the fixed version for GHSA-p245-g2qx-8h8p (confirmed by the owner, 28 Dec 2026). **Next 16 slice: starts right after contract 2 reaches main, must land before 31 Jan 2027 (the date Next 15 reaches end of life).**

@@ -116,7 +116,10 @@ services:
       # only when pointing at a database outside this compose file.
       - DB_DSN=${DB_DSN:-postgres://syndra:${POSTGRES_PASSWORD}@postgres:5432/syndradb?sslmode=disable}
       - REDIS_URL=${REDIS_URL:-redis:6379}
-      - SYNDRA_API_KEY=${SYNDRA_API_KEY:-dev_auth_token_secret}
+      # No default, like POSTGRES_PASSWORD: a published literal here meant a
+      # deployment that forgot the key shipped a shared secret. Compose refuses
+      # to start without it.
+      - SYNDRA_API_KEY=${SYNDRA_API_KEY:?SYNDRA_API_KEY is required (see scripts/gen-prod-env.sh)}
       # Rate limits (openspec/changes/rate-limits): failed signatures per
       # source and a member's own writes per person; signed calls are never
       # counted. Empty is the default; SYNDRA_RATE_LIMITS=off turns all off.
@@ -280,7 +283,7 @@ services:
     environment:
       - TZ=${TZ:-Asia/Kolkata}
       - BACKEND_URL=${BACKEND_URL:-http://backend:8080}
-      - SYNDRA_API_KEY=${SYNDRA_API_KEY:-dev_auth_token_secret}
+      - SYNDRA_API_KEY=${SYNDRA_API_KEY:?SYNDRA_API_KEY is required (see scripts/gen-prod-env.sh)}
       # HMAC key for the session cookie. The UI falls back to SYNDRA_API_KEY
       # when this is unset, which coupled cookie integrity to the backend API
       # key — rotating one silently invalidated every session. Pass it through

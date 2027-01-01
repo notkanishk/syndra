@@ -133,7 +133,8 @@ health check ever exercises — a wrong value fails silently and permanently.
 This writes `/opt/syndra/.env` at mode 600 with fresh random values for
 `POSTGRES_PASSWORD`, `SYNDRA_API_KEY`, and `SESSION_SECRET`. It refuses to
 overwrite an existing `.env`, because a regenerated `POSTGRES_PASSWORD` no
-longer matches an already-initialized database volume.
+longer matches an already-initialized database volume. The stack refuses to start
+without `POSTGRES_PASSWORD` or `SYNDRA_API_KEY`: neither has a default.
 
 The Zitadel identifiers are intentionally left blank — fill them in step 4.
 
@@ -1099,7 +1100,7 @@ and always consistent.
 
 | Symptom | Cause |
 |---|---|
-| `POSTGRES_PASSWORD is required` on `up` | `.env` missing or not in the compose directory. Run `scripts/gen-prod-env.sh`. |
+| `POSTGRES_PASSWORD is required` or `SYNDRA_API_KEY is required` on `up` | `.env` missing or not in the compose directory. Run `scripts/gen-prod-env.sh`. |
 | Backend logs `Source=demo` / `Source=local` | `ZITADEL_DOMAIN` or the machine key path is wrong; backend fell back to local-policy-only mode. |
 | Login loops back to `/login` | Redirect URI mismatch. Zitadel's registered URI must be byte-identical to `https://syndra.example.org/auth/callback`. |
 | Logged in but the console is empty | Project role not granted to your user, or **Assert Roles on Authentication** is off. |
