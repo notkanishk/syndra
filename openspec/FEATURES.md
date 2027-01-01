@@ -10,7 +10,7 @@ shows under **Not yet filed**, and a line that names no change shows there as
 an error. So a new change is filed by adding one line here.
 
 What may be built at all is decided in `docs/adr/009-what-syndra-is.md`: the
-console, the dashboard, the access core, the member module, or an add-on.
+console, the dashboard, the access core, the member module, the notify module, or an add-on.
 
 ## People and access
 

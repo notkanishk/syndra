@@ -13,6 +13,8 @@ ADR-008 made Syndra each member's dashboard and put the console on its own host.
 
 - **The core owns access only.** Tiers, clearances, roles, holds, stamps, vouches and the rules over them. It applies them (Zitadel and add-ons; one mutation path, trace first), observes and reconciles them, and records every change. Everything else is read live from the app that owns it.
 - **Member module, outside the core.** Each person's profile, preferences and cosmetic extras. It is separate code, data and database role, like the vouch module (`openspec/changes/member-tiers/design.md`, "Member module").
+- **Notify module, outside the core.** The same isolation again (design.md, "Notify module"). It tells a person about their own access events and the tasks waiting on them, and carries personal notices from staff. The dashboard inbox comes first, email later. Core, vouch and member only add events; if notify is down, nothing waits for it and it catches up.
+- **Personal notices from staff.** Staff send a notice to one person from the console, always under an access topic. Only that person and staff see it. There is no reply thread, and a notice is never edited.
 - **Console: staff only, local network or VPN only, extremely focused.**
   - Test: does it decide, apply, observe or record access? If not, it is not console.
   - One view only, the old Advanced. The Basic view is retired (2 Jan 2027). The code still has both (`ui/src/lib/nav.ts:20`).
@@ -42,6 +44,12 @@ ADR-008 made Syndra each member's dashboard and put the console on its own host.
 Good ideas from the research that are not Syndra's. The list, with the app each belongs to, is in `openspec/changes/member-tiers/design.md`, "Satellite ideas".
 
 ### Rejected
+
+Messaging that is not about one person's access:
+
+- **Broadcasts** ("space closed Friday"): the mailing list or Discord.
+- **Group messages** ("all laser users, the laser is down"): machine status, in the machines app.
+- **Chat, direct messages and threads.**
 
 Add-on UI:
 

@@ -110,3 +110,13 @@ Access-policy research (outside this repo), cited by file number. All P3, after 
 - [ ] 12.1 P3 **Guard the `Scope:` line on every proposal.** A tracker check: every `openspec/changes/*/proposal.md` starts with `Scope: console | dashboard | core | member | add-on` and the ADR-009 clause it serves. Add the lines to existing proposals. `ready-for-agent`
 - [ ] 12.2 P3 **Audit existing features against ADR-009.** Once; the owner rules on anything borderline. The Basic view is retired by the ADR and still in the code (`ui/src/lib/nav.ts:20`). `ready-for-human`
 - [ ] 12.3 **Design the member journey and the dashboard home.** A `syndra-designer` pass on first visit, Welcome, passport, first clearance and everyday use, plus the home's structure and the list of cosmetic extras, on interactive boards. `ready-for-human`
+
+## 13. Notify module
+
+A person's own access events, and personal notices from staff ([ADR-009](../../../docs/adr/009-what-syndra-is.md); design.md, "Notify module"). All after cutover.
+
+- [ ] 13.1 P2 **Give the notify module its own schema and role.** Schema `notify`, role `syndra_notify` with no rights on `public`, `vouch` or `member`, own pool, DSN and timeouts; live-DB test that the role cannot read or write them. Settle the design's open point (how events cross) first. `ready-for-agent`
+- [ ] 13.2 P2 **Guard the notify module's border.** `backend/internal/notify` imports no access code, and other modules only add events; repoguard tests for imports and for SQL and migrations staying on their side. `ready-for-agent`
+- [ ] 13.3 P3 **Build the inbox and its outbox consumer.** Read and unread, notices on the dashboard home; only a person's own events and waiting tasks. Down or behind, it blocks nothing and catches up. `needs-triage`
+- [ ] 13.4 P3 **Let staff send a personal notice.** One member, a required access topic, attached to the record when sent with an action; no reply, no edit; audit of sender, time and topic; text untrusted everywhere. `needs-triage`
+- [ ] 13.5 P3 **Send email through one `Sender` port.** No detail in the email; rate limits; each kind can be turned off except safety and legal; channel choices live in the member module. `needs-triage`

@@ -212,6 +212,27 @@ Owner, 2 Jan 2027: keep the data and logic for members' cosmetic things apart fr
 - Holds profile, preferences and cosmetic extras. Reads name and email from the core's identity read, read-only.
 - Never imports access code. A failure shows only its own sections.
 
+## Notify module
+
+Owner, 2 Jan 2027 ([ADR-009](../../../docs/adr/009-what-syndra-is.md)). Nothing here is built yet; tasks 13.
+
+- Package `backend/internal/notify`, schema `notify`, role `syndra_notify` with no rights on `public`, `vouch` or `member`, own pool and timeouts.
+- One way. The core, vouch and member modules only add events to the existing outbox. Notify consumes them on its own. If notify is down, nothing else waits, and it catches up.
+- Scope: a person's own access events (a clearance ending, a hold placed and why, a request answered, a training slot), tasks waiting on them (a vouch that needs their co-sign), and personal notices.
+- Channels. First the in-app inbox (read and unread) and notices on the dashboard home. Email later, behind one `Sender` port (for example the Google Workspace relay). The member module stores each person's channel choices.
+- Rules. An email carries no detail, only "you have something new, open your dashboard". Sends are rate limited. A person can turn off each kind except safety and legal.
+
+**Open, settle before building.** `syndra_notify` has no rights on `public`, and `syndra_vouch` and `syndra_member` cannot write there. The existing outbox is in `public`. So how vouch and member add events, and how notify reads them, needs one narrow crossing (for example an events table in `notify` that the others may only insert into). It is not decided.
+
+### Personal notices
+
+- Staff send a notice to one member from the console, always with an access topic they pick: clearance, hold, tier, vouch, training, request or exception.
+- A notice is attached to the record when sent with an action, so a hold never arrives unexplained. It can also be sent alone, still with a topic.
+- Seen only by that member and staff: in the member's inbox, and beside the clearance or hold on their dashboard. Example: "Your laser hold lifts once you redo the brief with Rey Mysterio."
+- No reply thread. The member replies in person or by the makerspace's usual email.
+- The audit log records sender, time and topic. A notice is never edited; a correction is a new notice.
+- The text is untrusted everywhere (ADR-009 build rule).
+
 ## Satellite ideas
 
 Good ideas from the research that are not Syndra's (ADR-009). File numbers are the research files.
