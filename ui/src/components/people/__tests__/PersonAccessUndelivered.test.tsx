@@ -19,7 +19,6 @@ import { PersonAccess } from "@/components/people/PersonAccess";
 
 const state = vi.hoisted(() => ({
   projects: [] as Array<Record<string, unknown>>,
-  advanced: false,
   // What Zitadel reports. A role Syndra records and Zitadel does not have is
   // not "granted" — it is a discrepancy, and the page must say so.
   zitadel: [] as Array<{ id: string; projectId: string; roleKeys: string[] }>,
@@ -29,10 +28,6 @@ const state = vi.hoisted(() => ({
   observedAt: undefined as string | undefined,
 }));
 
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => state.advanced,
-  useUiView: () => ({ revealInAdvanced: vi.fn() }),
-}));
 
 vi.mock("@/lib/queries/useUpstream", () => ({
   useUpstreamUserGrants: () => ({
@@ -94,7 +89,6 @@ function renderPerson() {
 
 beforeEach(() => {
   state.zitadel = [];
-  state.advanced = false;
   state.unreachable = false;
   state.loading = false;
   state.grantsFailed = false;
@@ -174,7 +168,6 @@ describe("a role whose grant has not been sent", () => {
 
 describe("the project header when Zitadel has no grant", () => {
   it("says it has not been sent, rather than sending the operator to Drift", () => {
-    state.advanced = true;
     state.projects = project([
       { kind: "bundle", bundle_id: "b1", bundle_name: "Ops Admin", description: "", queued: true },
     ], "waiting");
@@ -188,7 +181,6 @@ describe("the project header when Zitadel has no grant", () => {
   });
 
   it("still points at Drift when the grant was sent and is missing anyway", () => {
-    state.advanced = true;
     state.projects = project([
       { kind: "bundle", bundle_id: "b1", bundle_name: "Ops Admin", description: "" },
     ], "not_held");

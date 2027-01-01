@@ -8,13 +8,12 @@ import { GESTURE, GO_TO_FLARE, GoTo } from "@/components/ui/GoTo";
 import { SETTLE_MS } from "@/lib/motion";
 import { forgetLately, keepLately } from "@/lib/go-to";
 import { NAME_CATALOG_KEY } from "@/lib/queries/useNameCatalog";
-import { ADVANCED_NAV, BASIC_NAV, memberNav } from "@/lib/nav";
+import { OPERATOR_NAV, memberNav } from "@/lib/nav";
 import { motionInTests } from "@/test-utils/motion";
 
-const view = vi.hoisted(() => ({ audience: "advanced" as "basic" | "advanced" | "member" }));
-vi.mock("@/lib/ui-view", () => ({
-  useUiView: () => ({ audience: view.audience, view: view.audience, isOperator: view.audience !== "member", setView: () => {}, revealInAdvanced: () => {} }),
-  useIsAdvanced: () => view.audience === "advanced",
+const view = vi.hoisted(() => ({ audience: "operator" as "operator" | "member" }));
+vi.mock("@/lib/viewer", () => ({
+  useViewer: () => ({ audience: view.audience, isOperator: view.audience !== "member" }),
 }));
 
 const catalog = {
@@ -37,15 +36,14 @@ const type = (text: string) => fireEvent.change(screen.getByRole("combobox"), { 
 const names = () => screen.getAllByRole("option").map((o) => within(o).getAllByText(/./)[0].textContent);
 
 beforeEach(() => {
-  view.audience = "advanced";
+  view.audience = "operator";
   forgetLately();
 });
 
 describe("Go to's placeholder says what this session can reach (A-26 §0)", () => {
   it.each([
     ["member", memberNav([]), "A page"],
-    ["basic", BASIC_NAV, "A person, a role, or a page"],
-    ["advanced", ADVANCED_NAV, "A person, a role, a page, or a question"],
+    ["operator", OPERATOR_NAV, "A person, a role, a page, or a question"],
   ] as const)("%s", (audience, nav, words) => {
     view.audience = audience;
     renderIn(<GoTo open onClose={() => {}} nav={nav} />);
@@ -60,7 +58,7 @@ const scrim = () => screen.getByRole("dialog", { name: "Go to" });
 
 describe("Go to, as chosen (A-26 §0)", () => {
   it("is one glass pane pinned at the top, the lamp the field's first glyph, and its dialog wears the hand", () => {
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     expect(scrim()).toHaveClass("go-to-scrim", "items-start");
     expect(scrim()).not.toHaveClass("items-end");
     // The edge under your hand, the same rule as every card's: the dialog opts in, the pane wears `rim`.
@@ -78,7 +76,7 @@ describe("Go to, as chosen (A-26 §0)", () => {
   it("at rest holds one quiet line: the last place, with Lately at its right; ↓ brings the rest", () => {
     keepLately("/applications");
     keepLately("/users/u2");
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     expect(names()).toEqual(["Primo Colon"]);
     expect(within(screen.getByRole("option")).getByText("Lately")).toBeInTheDocument();
     press("ArrowDown");
@@ -87,7 +85,7 @@ describe("Go to, as chosen (A-26 §0)", () => {
 
   it("lists what needs you only after ↓, last, and only when something waits", () => {
     keepLately("/users/u2");
-    const { client } = renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    const { client } = renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     expect(screen.queryByText("Needs you")).toBeNull();
     act(() => client.setQueryData(["governance", "indicators"], { pending_propagation: 3 }));
     expect(screen.queryByText("Needs you")).toBeNull();
@@ -98,7 +96,7 @@ describe("Go to, as chosen (A-26 §0)", () => {
   });
 
   it("grows one list as you type, best match first, seven at most, each with its kind", () => {
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     type("pri");
     // "Primo", "Print Lab", "Print Queue", "Printing basics" start with it; "Damian Priest" has a word that does.
     expect(names()).toEqual(["Primo Colon", "Print Lab", "Print Queue", "Printing basics", "Damian Priest"]);
@@ -107,7 +105,7 @@ describe("Go to, as chosen (A-26 §0)", () => {
   });
 
   it("moves with the arrow keys, wrapping, and says which row is active", () => {
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     type("pri");
     const options = screen.getAllByRole("option");
     expect(field()).toHaveAttribute("aria-activedescendant", options[0].id);
@@ -119,7 +117,7 @@ describe("Go to, as chosen (A-26 §0)", () => {
   });
 
   it("never moves the selection under the hand: hovering a row only tints it", () => {
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     type("pri");
     const options = screen.getAllByRole("option");
     fireEvent.pointerMove(options[2]);
@@ -139,7 +137,7 @@ describe("Go to, as chosen (A-26 §0)", () => {
 
   it("opens the selected row on Enter, as a link does, and closes", () => {
     const onClose = vi.fn();
-    renderIn(<GoTo open onClose={onClose} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={onClose} nav={OPERATOR_NAV} />);
     type("primo");
     const link = screen.getByRole("option", { name: /Primo Colon/ });
     expect(link).toHaveAttribute("href", "/users/u2");
@@ -151,7 +149,7 @@ describe("Go to, as chosen (A-26 §0)", () => {
   });
 
   it("says Nothing by that name, beside the list and not in it, and tells a screen reader", () => {
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     type("zzzz");
     const said = screen.getAllByText("Nothing by that name.").find((el) => !el.closest('[role="status"]'))!;
     expect(said.closest('[role="listbox"]')).toBeNull();
@@ -160,7 +158,7 @@ describe("Go to, as chosen (A-26 §0)", () => {
   });
 
   it("holds only options in its listbox, and one status line outside it", () => {
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     type("pri");
     const listbox = screen.getByRole("listbox", { hidden: true });
     for (const child of Array.from(listbox.children)) expect(child).toHaveAttribute("role", "option");
@@ -170,7 +168,7 @@ describe("Go to, as chosen (A-26 §0)", () => {
 
   it("ignores every key while an input method is composing: Enter opens nothing, Esc clears nothing", () => {
     const onClose = vi.fn();
-    renderIn(<GoTo open onClose={onClose} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={onClose} nav={OPERATOR_NAV} />);
     type("primo");
     const link = screen.getByRole("option", { name: /Primo Colon/ });
     const click = vi.fn((event: Event) => event.preventDefault());
@@ -198,10 +196,10 @@ describe("Go to, as chosen (A-26 §0)", () => {
   });
 
   it("is closed when not open", () => {
-    const { rerender } = renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    const { rerender } = renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     rerender(
       <QueryClientProvider client={new QueryClient()}>
-        <GoTo open={false} onClose={() => {}} nav={ADVANCED_NAV} />
+        <GoTo open={false} onClose={() => {}} nav={OPERATOR_NAV} />
       </QueryClientProvider>,
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -210,7 +208,7 @@ describe("Go to, as chosen (A-26 §0)", () => {
 
 describe("a scope: entered, kept, and left (A-26 §0, the state machine)", () => {
   it("offers a kind's scope while its word is typed, and Tab takes it; Tab with nothing offered is the browser's", () => {
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     type("p");
     expect(screen.queryByText(/only people/)).toBeNull();
     press("Tab"); // nothing is offered: Tab is not Go to's
@@ -233,7 +231,7 @@ describe("a scope: entered, kept, and left (A-26 §0, the state machine)", () =>
   });
 
   it("is entered by a tap on the offer, too, and the caret comes back to the field (the keyboard stays up)", () => {
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     type("role");
     const offer = screen.getByRole("button", { name: /only roles/ });
     // A tap moves the focus to what was tapped, and the offer is gone once it is taken.
@@ -250,7 +248,7 @@ describe("a scope: entered, kept, and left (A-26 §0, the state machine)", () =>
   });
 
   it("takes a pasted sigil's words as the typing inside the scope", () => {
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     type("@pri");
     expect(pill()).toHaveTextContent("People");
     expect(field()).toHaveValue("pri");
@@ -266,7 +264,7 @@ describe("a scope: entered, kept, and left (A-26 §0, the state machine)", () =>
     ["#", "Roles"],
     ["/", "Pages"],
   ])("is entered by %s first, which is not kept as typing", (sigil, word) => {
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     type(sigil);
     expect(pill()).toHaveTextContent(word);
     expect(field()).toHaveValue("");
@@ -277,7 +275,7 @@ describe("a scope: entered, kept, and left (A-26 §0, the state machine)", () =>
   });
 
   it("gives the typing back on Backspace in an empty field: 'peo' comes back", () => {
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     type("peo");
     press("Tab");
     type("pr");
@@ -292,7 +290,7 @@ describe("a scope: entered, kept, and left (A-26 §0, the state machine)", () =>
   });
 
   it("leaves and clears on a press of the pill", () => {
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     type("@");
     type("da");
     fireEvent.click(pill()!);
@@ -302,7 +300,7 @@ describe("a scope: entered, kept, and left (A-26 §0, the state machine)", () =>
 
   it("takes Esc in two stages: what is typed or chosen first, then the dialog", () => {
     const onClose = vi.fn();
-    renderIn(<GoTo open onClose={onClose} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={onClose} nav={OPERATOR_NAV} />);
     type("@");
     type("da");
     press("Escape");
@@ -317,7 +315,7 @@ describe("a scope: entered, kept, and left (A-26 §0, the state machine)", () =>
   });
 
   it("answers the hand as a filled button does: the pill wears the edge, and the offer's hover is colour only", () => {
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     type("@");
     expect(pill()).toHaveClass("rim", "rim-filled");
     const offer = /\.go-to-offer \{([\s\S]*?)\n  \}\n/.exec(css)?.[1] ?? "";
@@ -343,7 +341,7 @@ describe("entering a scope: one gesture at the lamp, and still under less motion
   it("presses the bar 2% and runs the lamp's light through it, once, on entering", () => {
     motionInTests();
     const calls = animated();
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     type("peo");
     press("Tab");
     expect(calls.some((c) => c.includes("go-to-pane"))).toBe(true);
@@ -361,7 +359,7 @@ describe("entering a scope: one gesture at the lamp, and still under less motion
   it("does nothing but turn the colour when less motion is asked for: no press, no beam, no wave", () => {
     motionInTests(false);
     const calls = animated();
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     type("peo");
     press("Tab");
     expect(calls).toEqual([]);
@@ -371,7 +369,7 @@ describe("entering a scope: one gesture at the lamp, and still under less motion
   });
 });
 
-describe("a question, in Advanced (A-26 §0, §0a)", () => {
+describe("a question, an operator's (A-26 §0, §0a)", () => {
   const topology = {
     nodes: [
       { id: "role:p1:trained", kind: "role", label: "Trained", project_id: "p1", meta: { role_key: "trained" } },
@@ -381,7 +379,7 @@ describe("a question, in Advanced (A-26 §0, §0a)", () => {
   };
 
   it("answers in place from Insights' own reads, lists what it names beneath, and ⌘↵ from there follows the answer on the map", async () => {
-    const { client } = renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    const { client } = renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     // The reads, as the server would answer them, and fresh: nothing here reaches a server.
     client.setQueryDefaults(["topology"], { staleTime: Infinity });
     client.setQueryDefaults(["insights"], { staleTime: Infinity });
@@ -403,20 +401,14 @@ describe("a question, in Advanced (A-26 §0, §0a)", () => {
     expect(click).toHaveBeenCalledTimes(1);
   });
 
-  it("is not asked in Basic or by a member: Basic has no Insights to follow it to, and no read goes out", async () => {
+  it("is not asked by a member: a member has no Insights to follow it to, and no read goes out", async () => {
     const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
-    for (const [audience, nav] of [
-      ["basic", BASIC_NAV],
-      ["member", memberNav([])],
-    ] as const) {
-      view.audience = audience;
-      const { unmount } = renderIn(<GoTo open onClose={() => {}} nav={nav} />);
-      type("who has trained");
-      await act(() => new Promise((done) => setTimeout(done, SETTLE_MS + 50)));
-      expect(screen.queryByText(/Follow it on the map/)).toBeNull();
-      expect(screen.queryByText(/isn't a question/)).toBeNull();
-      unmount();
-    }
+    view.audience = "member";
+    renderIn(<GoTo open onClose={() => {}} nav={memberNav([])} />);
+    type("who has trained");
+    await act(() => new Promise((done) => setTimeout(done, SETTLE_MS + 50)));
+    expect(screen.queryByText(/Follow it on the map/)).toBeNull();
+    expect(screen.queryByText(/isn't a question/)).toBeNull();
     const reads = fetched.mock.calls.map(([url]) => String(url));
     expect(reads.filter((url) => /insights|topology/.test(url))).toEqual([]);
     fetched.mockRestore();
@@ -424,7 +416,7 @@ describe("a question, in Advanced (A-26 §0, §0a)", () => {
 
   it("asks once the typing has rested, not on every key, and says it is working meanwhile", async () => {
     const fetched = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
-    renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     for (const text of ["w", "wh", "who", "who ", "who h", "who ha", "who has"]) type(text);
     expect(screen.getByRole("status")).toHaveTextContent("Working it out.");
     expect(fetched.mock.calls.filter(([url]) => /topology/.test(String(url)))).toHaveLength(0);
@@ -435,7 +427,7 @@ describe("a question, in Advanced (A-26 §0, §0a)", () => {
 
   it("never follows an answer to a question no longer in the field: it waits, quieted, until the new one settles", async () => {
     const onClose = vi.fn();
-    const { client } = renderIn(<GoTo open onClose={onClose} nav={ADVANCED_NAV} />);
+    const { client } = renderIn(<GoTo open onClose={onClose} nav={OPERATOR_NAV} />);
     client.setQueryDefaults(["topology"], { staleTime: Infinity });
     client.setQueryDefaults(["insights"], { staleTime: Infinity });
     client.setQueryData(["topology", "graph"], topology);
@@ -467,7 +459,7 @@ describe("a question, in Advanced (A-26 §0, §0a)", () => {
   });
 
   it("says when an answer could not be read, and what to do: try again, or open Insights", async () => {
-    const { client } = renderIn(<GoTo open onClose={() => {}} nav={ADVANCED_NAV} />);
+    const { client } = renderIn(<GoTo open onClose={() => {}} nav={OPERATOR_NAV} />);
     client.setQueryDefaults(["topology"], { staleTime: Infinity });
     client.setQueryDefaults(["insights"], { staleTime: Infinity, retry: false });
     client.setQueryData(["topology", "graph"], topology);

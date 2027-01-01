@@ -24,8 +24,6 @@ import { useSeededProjectName } from "@/lib/queries/seed";
 import { useProjects } from "@/lib/queries/useProjects";
 import { useGlobalRoleCatalog } from "@/lib/queries/useRoles";
 
-import { Tinted } from "@/lib/motion";
-import { useIsAdvanced } from "@/lib/ui-view";
 import { roleName } from "@/lib/names";
 
 /**
@@ -53,7 +51,6 @@ export default function ProjectDetailPage({
   const projects = useProjects();
   const roles = useGlobalRoleCatalog();
   const apps = useApplications();
-  const advanced = useIsAdvanced();
 
   const project = (projects.data ?? []).find(
     (entry) => entry.project.id === id,
@@ -160,9 +157,7 @@ export default function ProjectDetailPage({
                 {people ? `${people.headline}${peopleSuffix(people.headline)} · ` : ""}
                 {projectRoles.length} {projectRoles.length === 1 ? "role" : "roles"}
               </span>
-              <Tinted show={advanced}>
-                <CopyableValue inline value={id} label="Project ID" />
-              </Tinted>
+              <CopyableValue inline value={id} label="Project ID" />
             </span>
           )
         }

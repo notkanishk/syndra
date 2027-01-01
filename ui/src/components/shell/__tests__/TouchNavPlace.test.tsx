@@ -8,12 +8,11 @@ import { motionInTests } from "@/test-utils/motion";
 
 // A-25 moment 4 on the phone: the tab bar marks your place as the rail does, one box shaped as the
 // tab, gliding across with its light only when a tap on one of the bar's own tabs took you there.
+// A member's bar: an operator's eleven destinations are a sheet, never tabs.
 
 const pathname = vi.hoisted(() => ({ value: "/" }));
 vi.mock("next/navigation", () => ({ usePathname: () => pathname.value }));
-vi.mock("@/lib/ui-view", () => ({
-  useUiView: () => ({ audience: "basic", isOperator: true, view: "basic", setView: () => {}, revealInAdvanced: () => {} }),
-}));
+vi.mock("@/lib/viewer", () => ({ useViewer: () => ({ audience: "member", isOperator: false }) }));
 vi.mock("next/link", () => ({
   default: ({ href, replace: _replace, children, ...rest }: React.ComponentProps<"a"> & { replace?: boolean }) => (
     <a href={href} {...rest}>
@@ -46,9 +45,9 @@ describe("your place in the tab bar", () => {
     render(bar());
     expect(pill()).not.toBeNull();
     expect(pill()).not.toHaveClass("rounded-pill");
-    expect(tab("Home")).not.toHaveClass("bg-accent-soft");
+    expect(tab("My access")).not.toHaveClass("bg-accent-soft");
     // The rail's one timing for a current place: the fill snaps, the press keeps press's.
-    expect(tab("Home")).toHaveClass("place-current");
+    expect(tab("My access")).toHaveClass("place-current");
     // The bar is the room its light lives in, under everything in it.
     expect(nav()).toHaveAttribute("data-place-room");
     expect(nav()).toHaveClass("relative", "isolate");
@@ -57,8 +56,8 @@ describe("your place in the tab bar", () => {
   it("glides only after a tap on one of the bar's tabs; a key, Back and a first paint land it at once", () => {
     const view = render(bar());
     expect(pill()!.className).not.toMatch(/indicator-glide/);
-    fireEvent.click(tab("People"), { detail: 1 });
-    pathname.value = "/users";
+    fireEvent.click(tab("Requests"), { detail: 1 });
+    pathname.value = "/requests";
     view.rerender(bar());
     expect(pill()!.className).toMatch(/indicator-glide/);
     expect(light()!.className).toMatch(/place-light-glide/);
@@ -67,8 +66,8 @@ describe("your place in the tab bar", () => {
     view.rerender(bar());
     expect(pill()!.className).not.toMatch(/indicator-glide/);
     // A key (Enter on a tab) clicks with no pointer press.
-    fireEvent.click(tab("Requests"));
-    pathname.value = "/requests";
+    fireEvent.click(tab("Network storage"));
+    pathname.value = "/storage";
     view.rerender(bar());
     expect(pill()!.className).not.toMatch(/indicator-glide/);
   });

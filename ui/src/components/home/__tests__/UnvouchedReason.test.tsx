@@ -13,7 +13,6 @@ import type { SessionUser } from "@/lib/session";
  * there, and then leaves them assuming they misread the page.
  */
 const state = vi.hoisted(() => ({
-  advanced: true,
   reason: "target_unreachable",
   stopped: [] as Array<{ target: string; product?: string; removals: number }>,
   unvouched: true,
@@ -67,10 +66,6 @@ vi.mock("@/lib/queries/useOperations", () => ({
     refetch: vi.fn(),
   }),
 }));
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => state.advanced,
-  useUiView: () => ({ view: "basic", setView: () => {} }),
-}));
 vi.mock("@/components/home/Makerspace", () => ({ Makerspace: () => <div /> }));
 
 // One object, as the query cache gives: a fresh one per render reads as a new list.
@@ -88,7 +83,6 @@ function renderHome() {
 }
 
 beforeEach(() => {
-  state.advanced = true;
   state.reason = "target_unreachable";
   state.stopped = [];
   state.unvouched = true;
@@ -176,16 +170,12 @@ describe("a system that didn't do what Syndra asked", () => {
 
   // Fix round 1, P1: the group's own Unfold once left it out, so a stopped
   // system alone was counted by the headline and drawn nowhere.
-  it("shows when it is the only thing, in Advanced and in Basic", async () => {
+  it("shows when it is the only thing", async () => {
     state.unvouched = false;
     state.stopped = [{ target: "storage", product: "TrueNAS", removals: 0 }];
-    for (const advanced of [true, false]) {
-      state.advanced = advanced;
-      const { unmount } = renderHome();
-      expect(await screen.findByText("Systems that didn't do what Syndra asked")).toBeTruthy();
-      expect(screen.getByText(/TrueNAS didn.t do what Syndra asked on Storage\./)).toBeTruthy();
-      unmount();
-    }
+    renderHome();
+    expect(await screen.findByText("Systems that didn't do what Syndra asked")).toBeTruthy();
+    expect(screen.getByText(/TrueNAS didn.t do what Syndra asked on Storage\./)).toBeTruthy();
   });
 
   it("says the system once when its product is not known", async () => {

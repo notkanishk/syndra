@@ -27,7 +27,7 @@ import { sortByName } from "@/lib/sort";
 
 /**
  * The version check on the system page (addon-contract slice 9h, option B; design-version-check §9, §14):
- * a Notice that says who still has access and what to do, and in Advanced the health report's own row,
+ * a Notice that says who still has access and what to do, and the health report's own row,
  * "Functions Syndra uses", whose button opens every function in a dialog. Calm at rest: an `unchanged`
  * check, on any version, draws no notice, no word and no dot.
  */
@@ -241,7 +241,7 @@ export function uncheckedReach(check: VersionCheck | undefined, product: string,
 }
 
 /**
- * "Functions Syndra uses", the last row of what the system reports (Advanced only). Not a button: its
+ * "Functions Syndra uses", the last row of what the system reports. Not a button: its
  * seat holds one, which opens the dialog, and the seat keeps its width when there is none (`unread`).
  */
 export function FunctionsRow({ name, health, labelOf }: {

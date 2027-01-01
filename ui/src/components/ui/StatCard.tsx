@@ -1,4 +1,4 @@
-import { AdvancedLink } from "@/components/ui/AdvancedLink";
+import Link from "next/link";
 
 /**
  * The 3-tile stat row: label caps / big value / one-line sub.
@@ -52,14 +52,14 @@ export function StatCard({
   // `card` frame carries the edge.
   const frame = "card min-w-[260px] flex-1 px-5 py-4";
   return href ? (
-    <AdvancedLink
+    <Link
       href={href}
       aria-label={label}
       data-stat-tile
       className={`${frame} block text-inherit no-underline motion-tint active:[background-image:linear-gradient(var(--tint-3),var(--tint-3))]`}
     >
       {body}
-    </AdvancedLink>
+    </Link>
   ) : (
     <div data-stat-tile className={frame}>
       {body}

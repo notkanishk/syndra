@@ -1,4 +1,4 @@
-import { AdvancedLink } from "@/components/ui/AdvancedLink";
+import Link from "next/link";
 
 import { StatusDot } from "@/components/ui/Badge";
 
@@ -41,12 +41,12 @@ export function NextStep({
     <span className={`inline-flex flex-col gap-0.5 ${className}`}>
       <span className="inline-flex items-center gap-2">
         {dot && <StatusDot tone="warn" />}
-        <AdvancedLink
+        <Link
           href={to}
           className="text-small font-semibold text-accent-text link-hover"
         >
           Waiting for you to send <span aria-hidden>→</span>
-        </AdvancedLink>
+        </Link>
       </span>
       {why && <span className="pl-(--dot-indent) text-fine text-faint">{why}</span>}
     </span>

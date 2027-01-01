@@ -7,7 +7,7 @@ import { TouchNav } from "@/components/shell/TouchNav";
 import type { Indicators } from "@/lib/queries/useIndicators";
 
 const pathname = vi.hoisted(() => ({ value: "/" }));
-const view = vi.hoisted(() => ({ audience: "basic" as string, isOperator: true }));
+const view = vi.hoisted(() => ({ audience: "operator" as string, isOperator: true }));
 const indicators = vi.hoisted(() => ({
   data: undefined as Indicators | undefined,
   isPlaceholderData: false,
@@ -16,9 +16,7 @@ const targets = vi.hoisted(() => ({ data: [] as Array<{ target: string; name: st
 const mine = vi.hoisted(() => ({ data: [] as Array<{ target: string; name: string; kind?: string }> | undefined, isLoading: false }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => pathname.value }));
-vi.mock("@/lib/ui-view", () => ({
-  useUiView: () => ({ ...view, view: "basic", setView: () => {}, revealInAdvanced: () => {} }),
-}));
+vi.mock("@/lib/viewer", () => ({ useViewer: () => view }));
 // Next's link has no router to talk to here; what matters is how it is asked to navigate.
 vi.mock("next/link", () => ({
   default: ({ href, replace, children, ...rest }: React.ComponentProps<"a"> & { replace?: boolean }) => (
@@ -48,7 +46,7 @@ function tabLabels(): string[] {
 
 beforeEach(() => {
   pathname.value = "/";
-  view.audience = "basic";
+  view.audience = "operator";
   view.isOperator = true;
   indicators.data = undefined;
   indicators.isPlaceholderData = false;
@@ -58,13 +56,13 @@ beforeEach(() => {
 });
 
 describe("the tab bar carries the rail's own tree", () => {
-  it("gives a member three tabs and no view switch", () => {
+  it("gives a member three tabs and no Go to", () => {
     view.audience = "member";
     view.isOperator = false;
     renderNav();
 
     expect(tabLabels()).toEqual(["My access", "Requests", "Network storage"]);
-    expect(screen.queryByRole("button", { name: /go to|advanced/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /go to/i })).toBeNull();
   });
 
   // The existing count rule, unchanged (owner, 11 Nov): four tabs fit, a fifth
@@ -97,46 +95,9 @@ describe("the tab bar carries the rail's own tree", () => {
     renderNav();
     expect(tabLabels()).toEqual(["My access", "Requests", "Network storage", "Big laser"]);
   });
-
-  // Basic has four entries and six leaves. Six tabs would be the rail again.
-  it("gives Basic four tabs, the third keeping the group's own word", () => {
-    renderNav();
-    expect(tabLabels()).toEqual(["Home", "People", "Access", "Requests"]);
-  });
-
-  it("marks the group current when any of its children is the page", () => {
-    pathname.value = "/roles";
-    renderNav();
-    const access = screen.getByRole("link", { name: /Access/ });
-    expect(access).toHaveAttribute("aria-current", "page");
-  });
-
-  it("lands the group's tab on its first child rather than nowhere", () => {
-    renderNav();
-    expect(screen.getByRole("link", { name: /Access/ })).toHaveAttribute("href", "/projects");
-  });
-
-  it("shows a count on a destination that has one", () => {
-    indicators.data = { pending_requests: 4 } as Indicators;
-    renderNav();
-    expect(within(screen.getByRole("link", { name: /Requests/ })).getByText("4")).toBeTruthy();
-  });
-
-  // Until the first payload lands the counts are the query's placeholder
-  // zeros, and a badge drawn from them is a claim nobody made.
-  it("shows no count while the read is still the placeholder", () => {
-    indicators.data = { pending_requests: 4 } as Indicators;
-    indicators.isPlaceholderData = true;
-    renderNav();
-    expect(within(screen.getByRole("link", { name: /Requests/ })).queryByText("4")).toBeNull();
-  });
 });
 
-describe("Advanced does not get a tab bar", () => {
-  beforeEach(() => {
-    view.audience = "advanced";
-  });
-
+describe("an operator does not get a tab bar", () => {
   it("offers one bar naming where you are", () => {
     pathname.value = "/bundles";
     renderNav();
@@ -175,6 +136,21 @@ describe("Advanced does not get a tab bar", () => {
     expect(within(sheet).queryByRole("link", { name: /Change history/ })).toBeNull();
   });
 
+  it("shows a count on a row that has one, and none while the read is still the placeholder", () => {
+    indicators.data = { pending_requests: 4 } as Indicators;
+    const first = renderNav();
+    fireEvent.click(screen.getByRole("button", { name: /Go to|Home/ }));
+    expect(within(screen.getByRole("link", { name: /Requests/ })).getByText("4")).toBeTruthy();
+    first.unmount();
+
+    // Until the first payload lands the counts are the placeholder zeros, and a badge drawn from them
+    // is a claim nobody made.
+    indicators.isPlaceholderData = true;
+    renderNav();
+    fireEvent.click(screen.getByRole("button", { name: /Go to|Home/ }));
+    expect(within(screen.getByRole("link", { name: /Requests/ })).queryByText("4")).toBeNull();
+  });
+
   it("keeps a seat for a destination with nothing outstanding", () => {
     pathname.value = "/governance/drift";
     indicators.data = { drift: 0 } as Indicators;
@@ -193,11 +169,6 @@ describe("Advanced does not get a tab bar", () => {
  * rather than abandoned when the sheet is dismissed by hand.
  */
 describe("the sheet is one level of history", () => {
-  // The sheet is Advanced's entry to the rail; Basic has no trigger for it.
-  beforeEach(() => {
-    view.audience = "advanced";
-  });
-
   // These spy on `window.history`, which outlives the test. Without this the
   // second spy in the file finds the first one still installed and counts its
   // calls too.
@@ -297,10 +268,6 @@ describe("the sheet is one level of history", () => {
  * was 22px in a product whose floor is 44.
  */
 describe("the sheet's grabber", () => {
-  beforeEach(() => {
-    view.audience = "advanced";
-  });
-
   function openSheet() {
     fireEvent.click(screen.getByRole("button", { name: /Go to|Home/ }));
     return screen.getByRole("dialog", { name: "Go to a page" });

@@ -11,7 +11,6 @@ import type { SessionUser } from "@/lib/session";
 // like a quiet one. The home page is where that lie would be told out loud.
 
 const state = vi.hoisted(() => ({
-  advanced: true,
   every: [] as Array<{ id: string; created_at: string }>,
   pending: [] as Array<{ id: string; created_at: string }>,
   governance: {
@@ -72,10 +71,6 @@ vi.mock("@/lib/queries/useOperations", () => ({
     refetch: vi.fn(),
   }),
 }));
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => state.advanced,
-  useUiView: () => ({ view: "basic", setView: () => {} }),
-}));
 vi.mock("@/components/home/Makerspace", () => ({ Makerspace: () => <div /> }));
 
 // One object, as the query cache gives: a fresh one per render reads as a new list.
@@ -94,7 +89,6 @@ function renderHome() {
 
 describe("the home queue and a target nobody can read", () => {
   beforeEach(() => {
-    state.advanced = true;
     state.governance.unreconciled_targets = [];
   });
 
@@ -131,7 +125,6 @@ describe("the home queue and a target nobody can read", () => {
 
 describe("the headline's count is not the nav's count", () => {
   beforeEach(() => {
-    state.advanced = true;
     state.governance.unreconciled_targets = [];
     state.governance.merge_findings = 0;
     state.governance.pending_propagation = { count: 0, zitadel_reachable: true };
@@ -160,7 +153,6 @@ describe("the headline's count is not the nav's count", () => {
 
 describe("pending changes says one true thing, once", () => {
   beforeEach(() => {
-    state.advanced = true;
     state.governance.unreconciled_targets = [];
     state.governance.merge_findings = 0;
   });
@@ -189,7 +181,6 @@ describe("Home's first paint", () => {
 
 describe("quiet hours and the first welcome", () => {
   beforeEach(() => {
-    state.advanced = true;
     state.governance.unreconciled_targets = [];
     state.governance.merge_findings = 0;
     state.governance.pending_propagation = { count: 0, zitadel_reachable: true };
@@ -266,7 +257,6 @@ describe("since they were last here (A-20 P18)", () => {
   const withPrevious = (iso: string) => ({ ...session, previousSignIn: iso }) as SessionUser;
   const weekday = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { weekday: "long" });
   beforeEach(() => {
-    state.advanced = true;
     state.every = [];
     state.pending = [];
     state.governance.unreconciled_targets = [];

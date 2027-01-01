@@ -63,8 +63,7 @@ import type { ShapeDraft } from "./shape-draft";
  * "What <app> is told" (A-14 behaviour, laid out by A-16): one list of the
  * claims the app gets, the roles claim first and the rest A to Z, each line in
  * words. The list is the editor: a line opens its own editor in place, one at a
- * time. In Basic only the roles line opens, to its words and Included. In
- * Advanced, Add a claim (a menu of finished claims) and Lands in follow the
+ * time. Add a claim (a menu of finished claims) and Lands in follow the
  * list; the template line sits at the card's foot. Save unfolds with the first
  * edit. An app with no shape of its own shows what its project's default sends
  * now, and the offer: start from a template, or copy another app's shape.
@@ -80,7 +79,6 @@ export function ShapeCard({
   previewRowError,
   unreached,
   templates,
-  advanced,
   projectName,
   heldBack,
   onSave,
@@ -101,7 +99,6 @@ export function ShapeCard({
   /** Check 1 fails because the claims don't reach where the app reads (its `reads` key). */
   unreached?: string;
   templates: ClaimTemplate[];
-  advanced: boolean;
   projectName: string;
   /** Why a save would not reach the app yet (claim-words heldBackLine). */
   heldBack?: string;
@@ -149,7 +146,6 @@ export function ShapeCard({
           previewRowError={previewRowError}
           unreached={unreached}
           templates={templates}
-          advanced={advanced}
           project={projectName}
           heldBack={heldBack}
           onSave={onSave}
@@ -320,7 +316,6 @@ function ShapeForm({
   previewRowError,
   unreached,
   templates,
-  advanced,
   project,
   heldBack,
   onSave,
@@ -337,7 +332,6 @@ function ShapeForm({
   previewRowError?: { row: number; message: string };
   unreached?: string;
   templates: ClaimTemplate[];
-  advanced: boolean;
   project: string;
   heldBack?: string;
   onSave: () => void;
@@ -406,11 +400,11 @@ function ShapeForm({
   const words = roleWords(profile, shape.project_roles);
   const savedWords = saved ? new Map(roleWords(saved, shape.project_roles).map((w) => [w.role.key, w])) : null;
 
-  // A line holding the row that stops Save opens by itself, once per problem
-  // (Advanced), so the reason is never folded away; then it stays as you leave it.
+  // A line holding the row that stops Save opens by itself, once per problem,
+  // so the reason is never folded away; then it stays as you leave it.
   const problemRow = firstProblem >= 0 ? firstProblem : (previewRowError?.row ?? -1);
   const [forced, setForced] = useState(-1);
-  if (forced !== problemRow && (problemRow < 0 || (advanced && profile.claims[problemRow]))) {
+  if (forced !== problemRow && (problemRow < 0 || profile.claims[problemRow])) {
     setForced(problemRow);
     if (problemRow >= 0) setOpen(lineOf(profile, problemRow));
   }
@@ -478,7 +472,7 @@ function ShapeForm({
   const beforeLine = !dirty
     ? { warn: false, text: "" }
     : firstProblem >= 0
-      ? { warn: false, text: advanced ? `Fix \`${problemPath}\` to save.` : `Fix \`${problemPath}\` in Advanced to save.` }
+      ? { warn: false, text: `Fix \`${problemPath}\` to save.` }
       : breaking.length > 0
         ? { warn: true, text: breakingLine(breaking, { app, roles: shape.project_roles, reach: preview?.reach, templateId: appTemplateId(shape, draft) }) }
         : { warn: Boolean(heldBack), text: heldBack ?? `Takes effect at each person's next sign-in to ${app}.` };
@@ -513,7 +507,6 @@ function ShapeForm({
       ctx={ctx}
       row={hero}
       rows={rows}
-      advanced={advanced}
       nameNote={NAME_SET_IN[appTemplateId(shape, draft) ?? ""]}
       onWord={(key, word) => edit(setRole(profile, key, { as: word.trim() === key ? "" : word }))}
       onIncluded={(key, inc) => edit(setRole(profile, key, { included: inc }))}
@@ -527,20 +520,19 @@ function ShapeForm({
       {!lines.some((l) => l.roles) && <NoRoles app={app} first />}
       {shown.map((l, i) => {
         const id = l.rows[0];
-        const opens = advanced || l.roles;
-        const isOpen = open === id && opens;
+        const isOpen = open === id;
         const body = (
           <div>
             <LineHead
               line={l}
               first={i === 0 && lines.some((x) => x.roles)}
               open={isOpen}
-              onToggle={opens ? () => setOpen(isOpen ? null : id) : undefined}
+              onToggle={() => setOpen(isOpen ? null : id)}
             />
             <Unfold open={isOpen}>
               <div className="flex flex-col pb-1.5">
-                {l.object && advanced ? <ObjectEditor ctx={ctx} line={l} /> : null}
-                {!l.object && advanced && !l.roles ? <ClaimEditor ctx={ctx} row={l.rows[0]} /> : null}
+                {l.object ? <ObjectEditor ctx={ctx} line={l} /> : null}
+                {!l.object && !l.roles ? <ClaimEditor ctx={ctx} row={l.rows[0]} /> : null}
                 {l.roles ? rolesPart : null}
               </div>
             </Unfold>
@@ -559,35 +551,30 @@ function ShapeForm({
         </p>
       ) : null}
 
-      {advanced && (
-        <>
-          <div className="row-divider pb-3.5 pl-5 pr-[22px] pt-2.5 tablet:pl-[67px]">
-            <AddClaim label="Add a claim" app={app} profile={profile} onPick={(e) => add(e)} />
-          </div>
-          <div className="row-divider flex flex-wrap items-start gap-x-[18px] gap-y-2 px-[22px] py-3">
-            <span className="w-[130px] flex-none pt-[5px] text-body font-semibold">Lands in</span>
-            <span className="min-w-0 flex-[1_1_140px] pt-[5px] text-body text-ink">{LANDS_LABEL[profile.lands]}</span>
-            <span className="ml-auto flex justify-end">
-              <Segmented<Lands>
-                label="Lands in"
-                size="sm"
-                value={profile.lands}
-                onChange={(lands) => edit({ ...profile, lands })}
-                options={[
-                  { value: "both", label: "Both" },
-                  { value: "access_token", label: "Access token" },
-                  { value: "userinfo", label: "ID token and userinfo", title: ID_TOKEN_TITLE },
-                ]}
-              />
-            </span>
-          </div>
-        </>
-      )}
+      <div className="row-divider pb-3.5 pl-5 pr-[22px] pt-2.5 tablet:pl-[67px]">
+        <AddClaim label="Add a claim" app={app} profile={profile} onPick={(e) => add(e)} />
+      </div>
+      <div className="row-divider flex flex-wrap items-start gap-x-[18px] gap-y-2 px-[22px] py-3">
+        <span className="w-[130px] flex-none pt-[5px] text-body font-semibold">Lands in</span>
+        <span className="min-w-0 flex-[1_1_140px] pt-[5px] text-body text-ink">{LANDS_LABEL[profile.lands]}</span>
+        <span className="ml-auto flex justify-end">
+          <Segmented<Lands>
+            label="Lands in"
+            size="sm"
+            value={profile.lands}
+            onChange={(lands) => edit({ ...profile, lands })}
+            options={[
+              { value: "both", label: "Both" },
+              { value: "access_token", label: "Access token" },
+              { value: "userinfo", label: "ID token and userinfo", title: ID_TOKEN_TITLE },
+            ]}
+          />
+        </span>
+      </div>
 
       {/* The foot: where it came from, and the two ways to start again (A-16 §1). */}
       <div className="row-divider flex flex-wrap items-center gap-x-3 gap-y-2 px-[22px] pb-4 pt-3">
         <span className="min-w-0 flex-[1_1_220px] text-small leading-[1.5] text-faint [text-wrap:pretty]">
-          {advanced ? "" : `In ${landsIn(profile.lands)}. `}
           {tplLine ?? (
             <>
               Copied from{" "}
@@ -738,12 +725,11 @@ function RowError({ text }: { text?: string }) {
 const TEXT_WARN = (app: string) =>
   `No app Syndra has a template for reads roles as text. NetBird would make one group called \`netbird-staff,netbird-admins\`. Use this only if ${app}'s own code splits it.`;
 
-/** The roles line's editor: Claim name, Sent as (Advanced), the dense roles table, Roles added later (Advanced), Remove. */
+/** The roles line's editor: Claim name, Sent as, the dense roles table, Roles added later, Remove. */
 function RolesPart({
   ctx,
   row,
   rows,
-  advanced,
   nameNote,
   onWord,
   onIncluded,
@@ -753,7 +739,6 @@ function RolesPart({
   ctx: EditorContext;
   row: number;
   rows: RoleWordRow[];
-  advanced: boolean;
   nameNote?: string;
   onWord: (key: string, word: string) => void;
   onIncluded: (key: string, included: boolean) => void;
@@ -765,57 +750,53 @@ function RolesPart({
   const format = c.format ?? "array";
   return (
     <>
-      {advanced && top && (
+      {top && (
         <EditorRow label="Claim name" note={nameNote}>
           <span className="block max-w-[240px]">
             <ClaimName ctx={ctx} row={row} />
           </span>
         </EditorRow>
       )}
-      {advanced && (
-        <EditorRow
-          label="Sent as"
-          seat={
-            <Segmented<"array" | "csv" | "space_delimited">
-              label="Sent as"
-              size="sm"
-              value={format}
-              onChange={(f) => ctx.editClaim(row, { ...c, format: f })}
-              options={[
-                { value: "array", label: "A list" },
-                { value: "csv", label: "Text, with commas" },
-                { value: "space_delimited", label: "Text, with spaces" },
-              ]}
-            />
-          }
-        >
-          <Plain text={SENT_AS_WORDS[format]} />
-          {format !== "array" && <span className="text-small leading-[1.5] text-warn-text [text-wrap:pretty]"><Ticks text={TEXT_WARN(ctx.app)} /></span>}
-        </EditorRow>
-      )}
+      <EditorRow
+        label="Sent as"
+        seat={
+          <Segmented<"array" | "csv" | "space_delimited">
+            label="Sent as"
+            size="sm"
+            value={format}
+            onChange={(f) => ctx.editClaim(row, { ...c, format: f })}
+            options={[
+              { value: "array", label: "A list" },
+              { value: "csv", label: "Text, with commas" },
+              { value: "space_delimited", label: "Text, with spaces" },
+            ]}
+          />
+        }
+      >
+        <Plain text={SENT_AS_WORDS[format]} />
+        {format !== "array" && <span className="text-small leading-[1.5] text-warn-text [text-wrap:pretty]"><Ticks text={TEXT_WARN(ctx.app)} /></span>}
+      </EditorRow>
       <div className="row-divider">
         <RoleWordsTable dense app={ctx.app} rows={rows} onWord={onWord} onIncluded={onIncluded} />
       </div>
-      {advanced && (
-        <EditorRow
-          label="Roles added later"
-          seat={
-            <Segmented<"out" | "in">
-              label="Roles added later"
-              size="sm"
-              value={ctx.profile.include_new ? "in" : "out"}
-              onChange={(v) => onLater(v === "in")}
-              options={[
-                { value: "out", label: "Left out" },
-                { value: "in", label: "Included" },
-              ]}
-            />
-          }
-        >
-          <Plain text={laterNote} />
-        </EditorRow>
-      )}
-      {advanced && top && (
+      <EditorRow
+        label="Roles added later"
+        seat={
+          <Segmented<"out" | "in">
+            label="Roles added later"
+            size="sm"
+            value={ctx.profile.include_new ? "in" : "out"}
+            onChange={(v) => onLater(v === "in")}
+            options={[
+              { value: "out", label: "Left out" },
+              { value: "in", label: "Included" },
+            ]}
+          />
+        }
+      >
+        <Plain text={laterNote} />
+      </EditorRow>
+      {top && (
         <EditorFoot>
           <span className="ml-auto whitespace-nowrap">
             <Button variant="danger" size="sm" aria-label={`Remove the ${c.path[0]} claim`} onClick={() => ctx.removeRows([row])}>

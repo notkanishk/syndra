@@ -34,7 +34,7 @@ import {
 import { useNameResolver } from "@/lib/queries/useNameResolver";
 import { useAppSignIns } from "@/lib/queries/useSignIns";
 import { appSignInMeta } from "@/lib/sign-in-line";
-import { useIsAdvanced, useUiView } from "@/lib/ui-view";
+import { useViewer } from "@/lib/viewer";
 
 import { heldBackLine, listingNotice, type CheckContext } from "./claim-words";
 import { ClaimHistory } from "./ClaimHistory";
@@ -129,8 +129,7 @@ function AppClaims({ applicationId }: { applicationId: string }) {
   const shape = useAppClaimShape(applicationId).data!;
   const templates = useClaimTemplates().data ?? [];
   const users = useCatalogUsers();
-  const { selfId } = useUiView();
-  const advanced = useIsAdvanced();
+  const { selfId } = useViewer();
   const resolver = useNameResolver();
   const domain = useZitadelDomain();
   const save = useSaveAppClaimShape(applicationId);
@@ -266,7 +265,6 @@ function AppClaims({ applicationId }: { applicationId: string }) {
             previewRowError={rowError}
             unreached={checkOneFailsReads ? reads : undefined}
             templates={templates}
-            advanced={advanced}
             projectName={project}
             heldBack={heldBack}
             onSave={() => setSheet({ kind: "save" })}
@@ -294,7 +292,7 @@ function AppClaims({ applicationId }: { applicationId: string }) {
 
       {/* Quiet tools (A-15 §6): one card, a settings row each; nothing happens without a named button. */}
       <Card className="[&>.row-divider:first-child]:border-t-0">
-        {advanced && shape.client_id && (
+        {shape.client_id && (
           <ToolRow label="Client ID">
             <CopyableValue value={shape.client_id} label="Client ID" />
           </ToolRow>

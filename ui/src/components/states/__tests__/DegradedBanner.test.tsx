@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DegradedBanner } from "@/components/states/DegradedBanner";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 
 const mode = vi.hoisted(() => ({
   value: {} as Record<string, unknown>,
@@ -36,9 +36,9 @@ function renderBanner(isOperator = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <UiViewProvider isOperator={isOperator}>
+      <ViewerProvider isOperator={isOperator}>
         <DegradedBanner />
-      </UiViewProvider>
+      </ViewerProvider>
     </QueryClientProvider>,
   );
 }

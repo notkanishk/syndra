@@ -6,17 +6,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BADGE_TONE, DOT_TONE, loudestTone } from "@/components/shell/navTones";
 import { RetryPill } from "@/components/shell/RetryPill";
-import { ViewSwitch } from "@/components/shell/ViewSwitch";
 import { ToBody, useDialogFocusTrap, useSheetDrag, useSheetLeave } from "@/components/ui/Modal";
-import { Unfold } from "@/lib/motion";
 import { PlaceMarks, usePlace } from "@/components/shell/Place";
 import { OPEN_GO_TO } from "@/components/shell/GoToHost";
 import { GO_TO_PHONE_PLACEHOLDER } from "@/components/ui/GoTo";
 import {
   leafMatches,
   memberNav,
-  navFor,
-  operatorNav,
   targetNav,
   type IndicatorKey,
   type NavLeaf,
@@ -32,10 +28,7 @@ import {
   touchDestinations,
   type TouchDestination,
 } from "@/lib/touch-nav";
-import { useUiView } from "@/lib/ui-view";
-
-/** A destination of the sheet, which draws both views' rows and folds Advanced's away in Basic. */
-type SheetDestination = TouchDestination & { advancedOnly?: boolean };
+import { useViewer } from "@/lib/viewer";
 
 
 /**
@@ -56,29 +49,17 @@ type SheetDestination = TouchDestination & { advancedOnly?: boolean };
  */
 export function TouchNav() {
   const pathname = usePathname();
-  const { audience, isOperator } = useUiView();
+  const { audience, isOperator } = useViewer();
   const { data: indicators, isPlaceholderData } = useIndicatorsRead(isOperator);
   const { data: targets } = useTargets(isOperator);
   const member = audience === "member";
   const mine = useMySystems(member);
 
-  const entries =
-    audience === "advanced"
-      ? targetNav(targets ?? [])
-      : member
-        ? memberNav(mine.data ?? [])
-        : navFor(audience);
+  const entries = member ? memberNav(mine.data ?? []) : targetNav(targets ?? []);
   const destinations = touchDestinations(entries);
   const counts = isPlaceholderData ? undefined : indicators;
-  // The sheet draws Advanced's whole tree in either view and folds what Basic
-  // lacks (A-08 §3). `touchDestinations` is one destination per entry, in order.
-  const operatorEntries = audience === "member" ? entries : operatorNav(targets ?? []);
-  const sheetDestinations: SheetDestination[] = touchDestinations(operatorEntries).map((destination, index) => ({
-    ...destination,
-    advancedOnly: operatorEntries[index].advancedOnly,
-  }));
-  // Lifted from the trigger: switching to Basic from inside the sheet turns the
-  // bar into tabs, and the sheet must stay mounted to fold Advanced's rows away.
+  // Lifted from the trigger: an open sheet stays mounted even if a read
+  // changes the destinations under it.
   const [sheetOpen, setSheetOpen] = useState(false);
   const shape = sheetOpen ? "sheet" : navShape(destinations);
   // A member's tab count is their systems', so the bar waits for that read
@@ -105,7 +86,6 @@ export function TouchNav() {
       ) : (
         <SheetTrigger
           destinations={destinations}
-          sheetDestinations={sheetDestinations}
           open={sheetOpen}
           setOpen={setSheetOpen}
           pathname={pathname}
@@ -208,7 +188,7 @@ function Tab({
 }
 
 /**
- * Advanced's entry to the rail, as a single bar.
+ * The operator's entry to the rail, as a single bar.
  *
  * It reports one dot in the loudest tone present and a count of DESTINATIONS
  * wanting attention. Not items: three unexplained findings plus eleven
@@ -218,14 +198,12 @@ function Tab({
  */
 function SheetTrigger({
   destinations,
-  sheetDestinations,
   open,
   setOpen,
   pathname,
   counts,
 }: {
   destinations: TouchDestination[];
-  sheetDestinations: SheetDestination[];
   open: boolean;
   setOpen: (open: boolean) => void;
   pathname: string;
@@ -274,7 +252,7 @@ function SheetTrigger({
 
       {open && (
         <NavSheet
-          destinations={sheetDestinations}
+          destinations={destinations}
           pathname={pathname}
           counts={counts}
           onClose={() => setOpen(false)}
@@ -290,7 +268,7 @@ function NavSheet({
   counts,
   onClose,
 }: {
-  destinations: SheetDestination[];
+  destinations: TouchDestination[];
   pathname: string;
   counts: Partial<Record<IndicatorKey, number>> | undefined;
   onClose: () => void;
@@ -299,7 +277,7 @@ function NavSheet({
   const scrimRef = useRef<HTMLDivElement>(null);
   // The sheet was dragged off the screen: it has already left, so it leaves no copy.
   const draggedAway = useRef(false);
-  const { isOperator, audience } = useUiView();
+  const { audience } = useViewer();
 
   // Held in a ref for the same reason the focus trap holds its own: `onClose`
   // is a fresh closure every render, and this component re-renders on the
@@ -410,16 +388,6 @@ function NavSheet({
           <span aria-hidden className="h-1 w-[38px] rounded-pill bg-ink/20" />
         </button>
 
-        {isOperator && (
-          // Two states, both labelled, so the current one is unmistakable.
-          // Switching reveals in place and never navigates, so the sheet stays
-          // open around it — the operator is choosing what this screen shows,
-          // not where to go.
-          <div className="mb-3">
-            <ViewSwitch fill />
-          </div>
-        )}
-
         {/* Go to (A-19 P4; one Go to, A-26 §0): what looks like its field at the top opens the one pane, and
             the page list stays beneath. */}
         <button
@@ -434,7 +402,7 @@ function NavSheet({
         >
           {GO_TO_PHONE_PLACEHOLDER[audience]}
         </button>
-        {/* No `gap`: each row carries its own 2px above it (`mt-0.5`), so a part that folds takes its gap with it. */}
+        {/* No `gap`: each row carries its own 2px above it (`mt-0.5`). */}
         <div className="-mt-0.5 flex flex-col">
           {destinations.map((destination) => (
             <SheetSection
@@ -443,7 +411,6 @@ function NavSheet({
               pathname={pathname}
               counts={counts}
               onPick={onClose}
-              advanced={audience === "advanced"}
             />
           ))}
         </div>
@@ -453,57 +420,16 @@ function NavSheet({
   );
 }
 
-/** A part Basic lacks opens and folds with the view; one both views have is just there. */
-function FollowsView({
-  advancedOnly,
-  advanced,
-  children,
-}: {
-  advancedOnly: boolean | undefined;
-  advanced: boolean;
-  children: React.ReactNode;
-}) {
-  return advancedOnly ? <Unfold open={advanced}>{children}</Unfold> : <>{children}</>;
-}
-
 function SheetSection({
   destination,
   pathname,
   counts,
   onPick,
-  advanced,
 }: {
-  destination: SheetDestination;
+  destination: TouchDestination;
   pathname: string;
   counts: Partial<Record<IndicatorKey, number>> | undefined;
   onPick: () => void;
-  advanced: boolean;
-}) {
-  return (
-    <FollowsView advancedOnly={destination.advancedOnly} advanced={advanced}>
-      <SheetSectionBody
-        destination={destination}
-        pathname={pathname}
-        counts={counts}
-        onPick={onPick}
-        advanced={advanced}
-      />
-    </FollowsView>
-  );
-}
-
-function SheetSectionBody({
-  destination,
-  pathname,
-  counts,
-  onPick,
-  advanced,
-}: {
-  destination: SheetDestination;
-  pathname: string;
-  counts: Partial<Record<IndicatorKey, number>> | undefined;
-  onPick: () => void;
-  advanced: boolean;
 }) {
   const here = destinationMatches(destination, pathname);
 
@@ -544,23 +470,18 @@ function SheetSectionBody({
         <span className="type-nav-group">{destination.label}</span>
       </div>
       {destination.children.map((child) => (
-        <FollowsView
+        <SheetRow
           key={child.href}
-          advancedOnly={!destination.advancedOnly && child.advancedOnly}
-          advanced={advanced}
-        >
-          <SheetRow
-            href={child.href}
-            label={child.label}
-            active={leafMatches(child, pathname)}
-            indicator={child.indicator}
-            tone={child.tone}
-            retries={child.retries}
-            counts={counts}
-            onPick={onPick}
-            nested
-          />
-        </FollowsView>
+          href={child.href}
+          label={child.label}
+          active={leafMatches(child, pathname)}
+          indicator={child.indicator}
+          tone={child.tone}
+          retries={child.retries}
+          counts={counts}
+          onPick={onPick}
+          nested
+        />
       ))}
     </div>
   );

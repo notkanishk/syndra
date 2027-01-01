@@ -1,5 +1,7 @@
 # Design — Basic / Advanced IA and real claim shaping
 
+> **2 Jan 2027 (owner): the Basic view is retired.** Members have their own dashboard (ADR-008), so the console is for operators only and always shows what Advanced showed, in Advanced's nav order. There is no view switch, no `ui_view` cookie (a stale one is ignored) and no `useUiView`/`useIsAdvanced`; `nav.ts` holds one `OPERATOR_NAV`, and `useViewer` (`ui/src/lib/viewer.tsx`) says only who is looking. §1's two views are history. The navigation contract still holds: structure never moves with data, and navigation lives only in `nav.ts`.
+
 **Roadmap phase:** 5 (operator experience).
 **Related:** [core architecture](../syndra-core-architecture/design.md) · [application-claims spec](../syndra-core-architecture/specs/application-claims/spec.md) · [zitadel-actions-v2-deployment](../zitadel-actions-v2-deployment/design.md) · supersedes the visual layer of [obsidian-clarity-redesign](../obsidian-clarity-redesign/proposal.md).
 

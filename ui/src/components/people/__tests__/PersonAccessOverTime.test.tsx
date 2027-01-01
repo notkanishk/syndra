@@ -5,13 +5,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { PersonAccess } from "@/components/people/PersonAccess";
 
-/** Access over time is an operator's, in Advanced only (A-24 Q11): never read for anyone else. */
-const state = vi.hoisted(() => ({ advanced: false, asked: 0 }));
+/** Access over time is an operator's (A-24 Q11): never read for anyone else. */
+const state = vi.hoisted(() => ({ asked: 0 }));
 
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => state.advanced,
-  useUiView: () => ({ view: state.advanced ? "advanced" : "basic", setView: () => {}, revealInAdvanced: () => {} }),
-}));
 vi.mock("@/lib/queries/useUsers", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/queries/useUsers")>()),
   useUserAccess: () => ({
@@ -37,8 +33,7 @@ vi.mock("@/lib/queries/useRequests", () => ({
   useDecideRequest: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }));
 
-function renderPerson(isOperator: boolean, advanced: boolean) {
-  state.advanced = advanced;
+function renderPerson(isOperator: boolean) {
   state.asked = 0;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -49,20 +44,14 @@ function renderPerson(isOperator: boolean, advanced: boolean) {
 }
 
 describe("PersonAccess — access over time", () => {
-  it("is on an operator's page in Advanced", () => {
-    renderPerson(true, true);
+  it("is on an operator's page", () => {
+    renderPerson(true);
     expect(screen.getByRole("group", { name: "Access over time" })).toBeInTheDocument();
     expect(state.asked).toBeGreaterThan(0);
   });
 
-  it("is not in Basic, and is not read there", () => {
-    renderPerson(true, false);
-    expect(screen.queryByRole("group", { name: "Access over time" })).not.toBeInTheDocument();
-    expect(state.asked).toBe(0);
-  });
-
-  it("is never a member's, even in Advanced", () => {
-    renderPerson(false, true);
+  it("is never a member's, and is not read for one", () => {
+    renderPerson(false);
     expect(screen.queryByRole("group", { name: "Access over time" })).not.toBeInTheDocument();
     expect(state.asked).toBe(0);
   });

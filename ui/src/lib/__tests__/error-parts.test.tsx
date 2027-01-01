@@ -6,14 +6,14 @@ import { describe, expect, it } from "vitest";
 import { ErrorState } from "@/components/states";
 import { ApiError } from "@/lib/api-client";
 import { NETWORK_FAULT, describeFailure } from "@/lib/outcome";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 
 function show(error: unknown, fine?: string) {
   const { container } = render(
     <QueryClientProvider client={new QueryClient()}>
-      <UiViewProvider isOperator>
+      <ViewerProvider isOperator>
         <ErrorState title="Couldn't load people." error={error} onRetry={() => {}} fine={fine} />
-      </UiViewProvider>
+      </ViewerProvider>
     </QueryClientProvider>,
   );
   return container.textContent ?? "";

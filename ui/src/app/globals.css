@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ──────────────────────────────────────────────────────────────────────────
- * Syndra — Basic / Advanced design system
+ * Syndra — design system
  *
  * Dark is home; light is daylight. Same geometry, same spacing, same
  * components — and now the same hue. Violet carries both rooms; only its
@@ -600,7 +600,7 @@
          taller than its own content, and anything positioned off a number
          that ignores that sits UNDER the bar rather than above it.
 
-         The sheet-shaped bar Advanced gets is 61px + inset — shorter, because
+         The sheet-shaped bar an operator gets is 61px + inset — shorter, because
          a single trigger is 44px where a tab row is 52px. This takes the
          taller of the two so the one number clears both. */
       --touch-nav-height: calc(69px + env(safe-area-inset-bottom));

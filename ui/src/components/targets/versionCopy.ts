@@ -9,7 +9,7 @@ import { sortByName } from "@/lib/sort";
  * §9, §14), in one place, so the copy guide's section 19 block and `versionCheckCopyGuide.test.ts` hold
  * them to the same words. The notice and the dialog's lede come from one helper each, built from the
  * same sentences, so the two cannot drift. Function names never appear here: they are TrueNAS's words,
- * drawn in mono only in Advanced's list.
+ * drawn in mono only in the operator's list.
  */
 
 export const FUNCTIONS = "Functions Syndra uses";

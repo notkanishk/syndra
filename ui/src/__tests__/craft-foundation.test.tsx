@@ -15,7 +15,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Term } from "@/components/ui/Term";
 import { LATELY_SHOWN, goToRows, keepLately, recallLately } from "@/lib/go-to";
 import { ArriveList, Crossfade, TINT_MS, TIP_WARM_MS, notePage } from "@/lib/motion";
-import { ADVANCED_NAV, BASIC_NAV } from "@/lib/nav";
+import { OPERATOR_NAV } from "@/lib/nav";
 import { NAME_CATALOG_KEY } from "@/lib/queries/useNameCatalog";
 import { setMediaQuery } from "@/test-utils/media";
 import { motionInTests } from "@/test-utils/motion";
@@ -25,10 +25,7 @@ import { motionInTests } from "@/test-utils/motion";
  * person feels and cannot name. Each guard here fails if its rule is undone.
  */
 
-vi.mock("@/lib/ui-view", () => ({
-  useUiView: () => ({ audience: "advanced", view: "advanced", isOperator: true, setView: () => {}, revealInAdvanced: () => {} }),
-  useIsAdvanced: () => true,
-}));
+vi.mock("@/lib/viewer", () => ({ useViewer: () => ({ audience: "operator", isOperator: true }) }));
 
 const SRC = resolve(__dirname, "..");
 const css = readFileSync(resolve(SRC, "app/globals.css"), "utf8");
@@ -195,7 +192,7 @@ function renderGoTo() {
   const onClose = vi.fn();
   render(
     <QueryClientProvider client={client}>
-      <GoTo open onClose={onClose} nav={ADVANCED_NAV} />
+      <GoTo open onClose={onClose} nav={OPERATOR_NAV} />
     </QueryClientProvider>,
   );
   return onClose;
@@ -210,7 +207,7 @@ describe("Go to appears at once and leaves at once (§8)", () => {
       const [open, setOpen] = useState(true);
       return (
         <QueryClientProvider client={client}>
-          <GoTo open={open} onClose={() => setOpen(false)} nav={BASIC_NAV} />
+          <GoTo open={open} onClose={() => setOpen(false)} nav={OPERATOR_NAV} />
         </QueryClientProvider>
       );
     }
@@ -288,7 +285,7 @@ describe("Escape in two stages, in every search (§11.5)", () => {
 
 describe("Lately in Go to (§8 warm, Q13)", () => {
   const source = (lately: string[], here?: string) => ({
-    nav: ADVANCED_NAV,
+    nav: OPERATOR_NAV,
     names: true,
     people: [{ id: "u1", name: "Becky Lynch", email: "becky@example.org" }] as never,
     projects: [{ id: "p1", name: "Laser cutting", roles: [] }] as never,
@@ -306,7 +303,7 @@ describe("Lately in Go to (§8 warm, Q13)", () => {
   });
 
   it("drops a place this session cannot open, and shows five at most", () => {
-    const pages = ADVANCED_NAV.flatMap((entry) => (entry.kind === "leaf" ? [entry.href] : entry.children.map((c) => c.href)));
+    const pages = OPERATOR_NAV.flatMap((entry) => (entry.kind === "leaf" ? [entry.href] : entry.children.map((c) => c.href)));
     const rows = goToRows(source(["/somewhere/gone", ...pages]), "", null, true);
     expect(rows).toHaveLength(LATELY_SHOWN);
     expect(rows.map((r) => r.href)).toEqual(pages.slice(0, LATELY_SHOWN));
@@ -325,11 +322,11 @@ describe("Lately in Go to (§8 warm, Q13)", () => {
   });
 
   it("says one thing per row: a top-level page is a Page, with no 'A page' under it", () => {
-    const withBundle = { nav: ADVANCED_NAV, names: true, bundles: true, bundleList: [{ id: "b1", name: "Printing basics", roles: ["a", "b"] }] as never };
+    const withBundle = { nav: OPERATOR_NAV, names: true, bundleList: [{ id: "b1", name: "Printing basics", roles: ["a", "b"] }] as never };
     const leaf = goToRows(withBundle, "", "pages").find((item) => item.href === "/users")!;
     expect(leaf).toMatchObject({ kind: "Page", descriptor: "" });
     expect(goToRows(withBundle, "printing", null).find((item) => item.kind === "Bundle")?.descriptor).toBe("2 roles");
-    for (const item of goToRows({ nav: ADVANCED_NAV }, "", "pages")) {
+    for (const item of goToRows({ nav: OPERATOR_NAV }, "", "pages")) {
       expect(item.descriptor, item.name).not.toMatch(/^An? (page|app|bundle)/);
     }
   });

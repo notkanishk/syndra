@@ -12,7 +12,7 @@ Identity & Access Management orchestration layer for an academic makerspace. Com
 - **Roadmap:** `openspec/changes/syndra-core-architecture/ROADMAP.md` — phase timeline (1-4 complete, 5-6 ahead)
 - **Reality check:** `openspec/changes/syndra-core-architecture/specs/feature-coverage.md` — planned vs integrated
 - **Design bridge:** `design_handoff_syndra/BRIDGE.md` — how questions, answers, boards and components move between this repo and the Syndra Project design canvas (a claude.ai artifact of the Design type; Claude Design itself is deprecated); read it before any UI work from a board
-- **UI design system + IA:** `openspec/changes/basic-advanced-ia/design.md` — Basic/Advanced views, the navigation contract, and where the token shape lives
+- **UI design system + IA:** `openspec/changes/basic-advanced-ia/design.md` — the navigation contract (one operator nav; the Basic view was retired 2 Jan 2027) and where the token shape lives
 
 ## Tech Stack
 

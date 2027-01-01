@@ -16,7 +16,7 @@ vi.mock("@/components/shell/GoToHost", () => ({ GoToHost: () => null }));
 vi.mock("@/components/states/DegradedBanner", () => ({ DegradedBanner: () => null }));
 vi.mock("@/components/states/OfflineBanner", () => ({ OfflineBanner: () => null }));
 vi.mock("@/lib/page-crumb", () => ({ PageCrumbProvider: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock("@/lib/ui-view", () => ({ UiViewProvider: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock("@/lib/viewer", () => ({ ViewerProvider: ({ children }: { children: React.ReactNode }) => children }));
 
 describe("AppShell skip link", () => {
   it("is the first focusable thing and points at a focusable main", () => {

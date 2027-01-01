@@ -284,7 +284,7 @@ export function useAddBundleRole(bundleId: string) {
 }
 
 /**
- * Remove a role from a bundle. This is the Advanced half of the split: it
+ * Remove a role from a bundle. This is the bundle half of the split: it
  * changes access for every holder at once, which is why the screen shows the
  * impact breakdown before the click rather than a confirmation after it.
  */
@@ -345,7 +345,7 @@ export const bundlesQueryKeys = KEYS;
 
 /**
  * Unassigns a bundle from one person. The bundle itself is untouched — this is
- * the "acting on one person" half of the split, and it is Basic work.
+ * the "acting on one person" half of the split.
  */
 export function useRemoveBundle(userId: string) {
   const qc = useQueryClient();

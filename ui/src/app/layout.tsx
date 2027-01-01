@@ -1,4 +1,3 @@
-import { cookies } from 'next/headers';
 import localFont from 'next/font/local';
 
 import { AppShell } from '@/components/shell/AppShell';
@@ -8,7 +7,6 @@ import { fetchMakerspaceFormat } from '@/lib/zone';
 import { effectiveLocale, runtimeLocale } from '@/lib/locale';
 import { effectiveZone } from '@/lib/zone-effective';
 import { THEME_SCRIPT } from '@/lib/theme-script';
-import { VIEW_COOKIE, parseUiView } from '@/lib/ui-view-cookie';
 import './globals.css';
 
 // Display face — page titles, card titles, dialog titles. Optical sizing is
@@ -82,8 +80,6 @@ export default async function RootLayout({
   // What this render really uses: after the (write-once) set, not what was read.
   const timeZone = effectiveZone(read.zone);
   const locale = effectiveLocale(read.locale);
-  // The view is rendered by the server, so the first paint is already the right one.
-  const initialView = parseUiView((await cookies()).get(VIEW_COOKIE)?.value);
   const fontVars = `${bricolage.variable} ${figtree.variable} ${jetbrains.variable}`;
 
   return (
@@ -93,7 +89,7 @@ export default async function RootLayout({
       </head>
       <body className="bg-ground text-ink antialiased">
         <Providers timeZone={timeZone} locale={locale} fallbackLocale={runtimeLocale()} hasSession={Boolean(session)} isOperator={session?.role === "admin"}>
-          {session ? <AppShell session={session} initialView={initialView}>{children}</AppShell> : children}
+          {session ? <AppShell session={session}>{children}</AppShell> : children}
         </Providers>
       </body>
     </html>

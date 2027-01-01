@@ -42,8 +42,6 @@ import {
   type ActionOutcome as Outcome,
 } from "@/lib/outcome";
 import { UserName } from "@/components/names";
-import { AdvancedOnly } from "@/components/ui/AdvancedOnly";
-import { useIsAdvanced } from "@/lib/ui-view";
 import { TechnicalDetail, TechnicalPayload } from "@/components/ui/TechnicalDetail";
 import { RoleRef } from "@/components/names/RoleRef";
 import { fieldNoun, limitWordsFor, membershipNoun, type EntitlementField } from "@/lib/fields";
@@ -134,7 +132,6 @@ export function MergeFindings({
     if (drawn !== undefined) onDrawn?.(drawn, byReader);
   }, [drawn, byReader, onDrawn]);
   const name = nameOf(target);
-  const advanced = useIsAdvanced();
 
   return (
     <Card {...leaving.listProps}>
@@ -142,15 +139,10 @@ export function MergeFindings({
         title="Waiting on a decision"
         count={drawn}
         caption={
-          // The term and its definition are the machine's vocabulary: Advanced. Basic says the thing.
-          advanced ? (
-            <>
-              <Term name="mergeFinding">Merge findings</Term>: differences between Syndra and {name}{" "}
-              that Syndra will not settle on its own.
-            </>
-          ) : (
-            <>Differences between Syndra and {name} that Syndra will not settle on its own.</>
-          )
+          <>
+            <Term name="mergeFinding">Merge findings</Term>: differences between Syndra and {name}{" "}
+            that Syndra will not settle on its own.
+          </>
         }
       />
       <ListStates
@@ -234,15 +226,13 @@ export function MergeFindings({
                 </span>
               </CardRow>
               {(f.outcome === "binding_conflict" || rawSides(f)) && (
-                // `empty:hidden`: in Basic, or when there is no other person to name, nothing here renders.
+                // `empty:hidden`: when there is no other person to name, nothing here renders.
                 <div className="px-5 pb-3 text-small text-muted empty:hidden">
                   {f.outcome === "binding_conflict" && <ConflictWho finding={f} name={name} />}
                   {rawSides(f) && (
-                    <AdvancedOnly>
-                      <TechnicalDetail className="mt-2" placeKey={`finding:${f.id}`}>
-                        <TechnicalPayload>{rawSides(f)}</TechnicalPayload>
-                      </TechnicalDetail>
-                    </AdvancedOnly>
+                    <TechnicalDetail className="mt-2" placeKey={`finding:${f.id}`}>
+                      <TechnicalPayload>{rawSides(f)}</TechnicalPayload>
+                    </TechnicalDetail>
                   )}
                 </div>
               )}

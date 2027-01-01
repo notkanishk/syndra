@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -37,13 +37,13 @@ vi.mock("@/components/names", () => ({
   UserName: ({ id }: { id: string }) => <span>{NAMES[id] ?? id}</span>,
 }));
 
-function renderFindings(view: "basic" | "advanced" = "basic") {
+function renderFindings() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <UiViewProvider isOperator initialView={view}>
+      <ViewerProvider isOperator>
         <MergeFindings target="truenas" />
-      </UiViewProvider>
+      </ViewerProvider>
     </QueryClientProvider>,
   );
 }
@@ -169,12 +169,10 @@ describe("a binding conflict", () => {
     expect(screen.getByText(/can't be matched to one account\. Stop tracking it; the next change creates a new account for them\./)).toBeTruthy();
   });
 
-  it("keeps the holder's number for Advanced only", () => {
+  it("keeps the holder's number behind Technical detail", () => {
     state.findings = [conflict(numberHeld)];
-    const basic = renderFindings("basic");
+    renderFindings();
     expect(screen.queryByText(/4242/)).toBeNull();
-    basic.unmount();
-    renderFindings("advanced");
     fireEvent.click(screen.getByRole("button", { name: /Technical detail/ }));
     expect(screen.getByText(/4242/)).toBeTruthy();
   });

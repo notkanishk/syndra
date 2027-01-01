@@ -8,12 +8,12 @@ import type { SessionUser } from "@/lib/session";
 
 /**
  * Vocal retries (owner, 5 Nov 2026): a change Zitadel didn't take that Syndra
- * sends again on its own is said on Home, in Basic as in Advanced, and so is
+ * sends again on its own is said on Home, and so is
  * the end of it when Syndra gives up, until someone marks it seen. Neither may
  * go unnoticed or vanish silently.
  */
 const state = vi.hoisted(() => ({
-  pending: 0, retrying: 0, gaveUp: 0, advanced: true, seen: vi.fn(), stopped: [] as { wait_reason?: string }[],
+  pending: 0, retrying: 0, gaveUp: 0, seen: vi.fn(), stopped: [] as { wait_reason?: string }[],
   auto: true, retryingBy: undefined as Record<string, number> | undefined, gaveUpBy: undefined as Record<string, number> | undefined,
 }));
 
@@ -81,10 +81,6 @@ vi.mock("@/lib/queries/useTargets", () => ({ useTargets: () => ({ data: [], isLo
 vi.mock("@/lib/queries/useOperations", () => ({
   useMissedOnboarding: () => ({ data: EMPTY_REPORT, isLoading: false, error: null, refetch: vi.fn() }),
 }));
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => state.advanced,
-  useUiView: () => ({ view: "advanced", setView: () => {} }),
-}));
 vi.mock("@/components/home/Makerspace", () => ({ Makerspace: () => <div /> }));
 
 const EMPTY_REPORT = { welcome_bundle_configured: true, missed: [] };
@@ -104,7 +100,6 @@ beforeEach(() => {
   state.retrying = 0;
   state.gaveUp = 0;
   state.stopped = [];
-  state.advanced = true;
   state.auto = true;
   state.retryingBy = undefined;
   state.gaveUpBy = undefined;
@@ -112,8 +107,7 @@ beforeEach(() => {
 });
 
 describe("Home says what Syndra is sending again, and what it gave up on", () => {
-  it.each([true, false])("says how many changes Syndra sends again on its own (advanced: %s)", async (advanced) => {
-    state.advanced = advanced;
+  it("says how many changes Syndra sends again on its own", async () => {
     state.pending = 3;
     state.retrying = 2;
     renderHome();
@@ -121,7 +115,7 @@ describe("Home says what Syndra is sending again, and what it gave up on", () =>
       await screen.findByText(/Zitadel didn.t take 2 changes\. Syndra sends them again on its own and says here if it stops\. Nothing for you to do\./),
     ).toBeTruthy();
     // The retrying ones are not "waiting for you to send": only the third is.
-    if (advanced) expect(screen.getByText(/1 change is waiting for you to send/)).toBeTruthy();
+    expect(screen.getByText(/1 change is waiting for you to send/)).toBeTruthy();
   });
 
   it("says why Zitadel refused what Syndra stopped sending, once per cause", async () => {
@@ -136,8 +130,7 @@ describe("Home says what Syndra is sending again, and what it gave up on", () =>
     expect(screen.queryByText(/One was refused/)).toBeNull();
   });
 
-  it.each([true, false])("keeps a give-up on Home until it is marked seen (advanced: %s)", async (advanced) => {
-    state.advanced = advanced;
+  it("keeps a give-up on Home until it is marked seen", async () => {
     state.gaveUp = 1;
     renderHome();
     expect(await screen.findByText(/Syndra stopped sending one change, so it isn.t in Zitadel\..*Then mark this seen\./)).toBeTruthy();

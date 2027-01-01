@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { STOPPED_NEXT } from "@/lib/drain-outcome";
-import { ADVANCED_NAV, type NavEntry } from "@/lib/nav";
+import { OPERATOR_NAV, type NavEntry } from "@/lib/nav";
 import { MAY_HAVE_GONE_THROUGH, SEND_IT, SENDS_ITSELF_NEXT } from "@/lib/outcome";
 
 /**
@@ -22,7 +22,7 @@ function leaves(entries: NavEntry[]): Array<{ group?: string; label: string; hre
     e.kind === "group" ? e.children.map((c) => ({ group: e.label, label: c.label, href: c.href })) : [{ label: e.label, href: e.href }],
   );
 }
-const NAV = leaves(ADVANCED_NAV);
+const NAV = leaves(OPERATOR_NAV);
 const LABELS = new Set(NAV.map((l) => l.label));
 
 const slug = (s: string) => s.toLowerCase().replace(/\s+/g, "-");

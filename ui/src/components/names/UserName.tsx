@@ -67,7 +67,7 @@ export function UserName({ id, fallback = "—", showEmail = false, className = 
     }
     // Resolution finished and nothing — not the catalog, not the backend's own
     // lookup — could place this id. Say that in words; the id follows as faint
-    // mono text in Advanced only (touch cannot open a tooltip, and a screenshot
+    // mono text (touch cannot open a tooltip, and a screenshot
     // carries what is rendered). It is never the label: an opaque subject id
     // where a name belongs reads as a bug to everyone who sees it.
     // The copy guide's phrase for a person it can't name ("this person") sits

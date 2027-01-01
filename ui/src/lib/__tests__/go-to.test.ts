@@ -1,15 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { GO_TO_SHOWN, fold, goToNamed, goToRows, offeredScope, rankName, sigilScope, type GoToSource } from "@/lib/go-to";
-import { ADVANCED_NAV, BASIC_NAV, memberNav } from "@/lib/nav";
+import { OPERATOR_NAV, memberNav } from "@/lib/nav";
 
 const user = (id: string, name: string, extra: object = {}) =>
   ({ id, name, email: `${id}@example.edu`, title: "", team: "Fabrication", status: "active", avatar: "", ...extra }) as never;
 
 const source = (over: Partial<GoToSource> = {}): GoToSource => ({
-  nav: ADVANCED_NAV,
+  nav: OPERATOR_NAV,
   names: true,
-  bundles: true,
   people: [user("u3", "Prince Nana"), user("u1", "Primo Colon"), user("s1", "Printer Bot", { service_account: true }), user("u2", "Damian Priest")],
   projects: [
     { id: "p2", name: "Print Lab", kind: "", description: "", roles: [{ key: "trained", label: "Trained", description: "" }] },
@@ -36,10 +35,9 @@ describe("Go to's catalogue", () => {
     expect(goToRows(source(), "trained", null)[0]).toMatchObject({ name: "Trained", tag: "Role", descriptor: "Print Lab", href: "/projects/p2/roles/trained" });
   });
 
-  it("follows the view: Advanced pages and Bundles appear only in Advanced", () => {
-    expect(names("pending", { nav: BASIC_NAV, bundles: false })).toEqual([]);
-    expect(names("print", { nav: BASIC_NAV, bundles: false })).not.toContain("Printing basics");
+  it("gives an operator every page and the bundles", () => {
     expect(names("pending")).toContain("Pending changes");
+    expect(names("print")).toContain("Printing basics");
   });
 
   it("gives a member their own pages and no names", () => {
@@ -73,9 +71,9 @@ describe("Go to's one list (A-26 §0)", () => {
     const more = goToRows({ ...source(), lately, waiting: 2 }, "", null, true);
     expect(more.map((r) => r.name)).toEqual(["Primo Colon", "Apps", "Damian Priest", "Pending changes"]);
     expect(more.at(-1)).toMatchObject({ tag: "Needs you", descriptor: "2 changes are waiting for you to send" });
-    // Nothing waiting, or a view with no such page: no line.
+    // Nothing waiting, or a nav with no such page: no line.
     expect(goToRows({ ...source(), lately, waiting: 0 }, "", null, true).some((r) => r.tag === "Needs you")).toBe(false);
-    expect(goToRows({ ...source({ nav: BASIC_NAV }), lately, waiting: 2 }, "", null, true).some((r) => r.tag === "Needs you")).toBe(false);
+    expect(goToRows({ ...source({ nav: memberNav([]) }), lately, waiting: 2 }, "", null, true).some((r) => r.tag === "Needs you")).toBe(false);
   });
 
   it("looking everywhere, lists the best match first, seven at most, each with its kind", () => {

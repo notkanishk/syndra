@@ -14,15 +14,7 @@ import { motionInTests } from "@/test-utils/motion";
  */
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
-vi.mock("@/lib/ui-view", () => ({
-  useUiView: () => ({
-    audience: "advanced",
-    isOperator: true,
-    view: "advanced",
-    setView: () => {},
-    revealInAdvanced: () => {},
-  }),
-}));
+vi.mock("@/lib/viewer", () => ({ useViewer: () => ({ audience: "operator", isOperator: true }) }));
 vi.mock("@/lib/queries/useTargets", () => ({ useTargets: () => ({ data: [] }) }));
 vi.mock("@/lib/queries/useIndicators", () => ({
   useIndicatorsRead: () => ({ data: undefined, isPlaceholderData: false }),

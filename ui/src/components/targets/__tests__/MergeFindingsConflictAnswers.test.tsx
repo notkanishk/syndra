@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -53,13 +53,13 @@ vi.mock("@/components/names/shownNames", () => ({
   useShownNames: () => ({ user: (id: string, fallback = id) => NAMES[id] ?? fallback }),
 }));
 
-function view(mode: "basic" | "advanced" = "basic") {
+function view() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = () => (
     <QueryClientProvider client={client}>
-      <UiViewProvider isOperator initialView={mode}>
+      <ViewerProvider isOperator>
         <MergeFindings target="truenas" />
-      </UiViewProvider>
+      </ViewerProvider>
     </QueryClientProvider>
   );
   const r = render(tree());
@@ -112,7 +112,7 @@ describe("a binding conflict's answers", () => {
     }
   });
 
-  it("says what adopting does, then sends `adopted` with the reason; the id stays out of Basic", () => {
+  it("says what adopting does, then sends `adopted` with the reason; the id stays folded", () => {
     state.findings = [conflict(nameHeld)];
     view();
     fireEvent.click(screen.getByText("Decide"));

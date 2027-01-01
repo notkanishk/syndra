@@ -23,8 +23,8 @@ describe("one module", () => {
   it("exports every verb from one place", () => {
     for (const name of [
       "stillMotion", "useExitPhase", "glideTo", "GlideIndicator", "useGlideIndicator",
-      "ArriveList", "armArrive", "returnedToThisPage", "markViewSwitched",
-      "Unfold", "Tinted", "UnfoldOnArrival",
+      "ArriveList", "armArrive", "returnedToThisPage", "revealPanel",
+      "Unfold", "UnfoldOnArrival",
       "LeavingRow", "useLeavingRows", "Crossfade", "useFlashOnChange",
     ]) {
       expect(motion, `@/lib/motion must export ${name}`).toHaveProperty(name);

@@ -17,7 +17,6 @@ import { ResolvedProjectName } from "@/components/names";
 import { UserName } from "@/components/names/UserName";
 import { AccessOverTime } from "@/components/people/AccessOverTime";
 import { AccountKind } from "@/components/people/AccountKind";
-import { AdvancedOnly } from "@/components/ui/AdvancedOnly";
 import { GIVE_ROLE_LABEL, GrantDirectAccess } from "@/components/people/GrantDirectAccess";
 import { ManageBundles } from "@/components/people/ManageBundles";
 import { PersonActivity } from "@/components/people/PersonActivity";
@@ -59,7 +58,6 @@ import { useUserAccess, useUserGrants } from "@/lib/queries/useUsers";
 import { EXTEND_DAYS, FORECAST, statesNothingChanged, type ActionOutcome as Outcome } from "@/lib/outcome";
 import { useExtend } from "@/lib/useExtend";
 import { daysUntil, expiryLabel, formatAgoShort, formatShortDate } from "@/lib/format";
-import { useIsAdvanced, useUiView } from "@/lib/ui-view";
 import { useApplications } from "@/lib/queries/useApplications";
 import { usePersonSignIns } from "@/lib/queries/useSignIns";
 import { useSchemaSource } from "@/lib/queries/useFieldSchema";
@@ -168,8 +166,6 @@ export function PersonAccess({ userId, isOperator }: { userId: string; isOperato
 function ReadPersonAccess({ userId, isOperator }: { userId: string; isOperator: boolean }) {
   const access = useUserAccess(userId);
   const grants = useUserGrants(userId);
-  const advanced = useIsAdvanced();
-  const { revealInAdvanced } = useUiView();
 
   // The tab lives in the URL (?tab=), so a link, a reload and Back keep it.
   const asked = useSearchParams()?.get("tab");
@@ -223,9 +219,8 @@ function ReadPersonAccess({ userId, isOperator }: { userId: string; isOperator: 
   // project, not repeated onto each role row as though each had its own.
   //
   // Zitadel is the truth about who has access; Syndra's tables are the record
-  // of what was decided. Gating the read on a view toggle meant Basic checked
-  // nothing at all — the page stated access as fact and never asked the
-  // system that would know. The route is self-or-operator, so a member reads
+  // of what was decided, so the read is never gated: a page that stated access
+  // as fact without asking the system that would know is wrong. The route is self-or-operator, so a member reads
   // their OWN observed grants through this same pipe — the row-level
   // confirmation states below are exactly as true for them as for an
   // operator looking at somebody else.
@@ -330,12 +325,10 @@ function ReadPersonAccess({ userId, isOperator }: { userId: string; isOperator: 
                 user.email,
                 user.title || null,
                 user.team || null,
-                // Advanced only: the board's Basic header is name, email, role
-                // and team. When it is shown it sits last, after every
-                // human-readable fact, and never stands in for a name.
-                // An inline bit, not a region: it tints in with the view. The meta
-                // row drops a falsy item and its dot together, so it goes at once.
-                advanced ? (
+                // Operators only. It sits last, after every human-readable
+                // fact, and never stands in for a name. The meta row drops a
+                // falsy item and its dot together.
+                isOperator ? (
                   <span key="id" className="tint-in">
                     <CopyableValue inline value={user.id} label="Zitadel ID" />
                   </span>
@@ -381,9 +374,7 @@ function ReadPersonAccess({ userId, isOperator }: { userId: string; isOperator: 
               What follows is Syndra’s own record, which may be out of date.
             </Notice>
           )}
-          <Unfold open={advanced && isOperator} gap={16}>
-            <AccountKind user={user} />
-          </Unfold>
+          {isOperator && <AccountKind user={user} />}
           {/* Bundle chips state membership and nothing else — no inline ✕.
               Removal lives behind Manage bundles, which shows the impact. */}
           <div className="panel flex flex-wrap items-center gap-3 px-5 py-4">
@@ -467,15 +458,13 @@ function ReadPersonAccess({ userId, isOperator }: { userId: string; isOperator: 
             </Card>
           )}
 
-          {/* Access over time (A-24 §9, Q11), above the projects as the board has it: an operator's,
-              in Advanced. Its loading lines are as many as the roles held today, so it lands in place. */}
+          {/* Access over time (A-24 §9, Q11), above the projects as the board has it: an operator's.
+              Its loading lines are as many as the roles held today, so it lands in place. */}
           {isOperator && (
-            <AdvancedOnly gap={16}>
-              <AccessOverTime
-                userId={userId}
-                lines={access.data.projects.reduce((n, p) => n + new Set([...p.effective_role_keys, ...(p.observed_role_keys ?? [])]).size, 0)}
-              />
-            </AdvancedOnly>
+            <AccessOverTime
+              userId={userId}
+              lines={access.data.projects.reduce((n, p) => n + new Set([...p.effective_role_keys, ...(p.observed_role_keys ?? [])]).size, 0)}
+            />
           )}
 
           {access.data.projects.length === 0 && (
@@ -583,10 +572,8 @@ function ReadPersonAccess({ userId, isOperator }: { userId: string; isOperator: 
                     projectName={project.project_name}
                     grantsByRole={grantsByRole}
                     grantsResolved={grantsResolved}
-                    advanced={advanced}
                     isOperator={isOperator}
                     onRemove={setRemoval}
-                    onReveal={revealInAdvanced}
                   />
                   <RoleGroup
                     userId={userId}
@@ -598,10 +585,8 @@ function ReadPersonAccess({ userId, isOperator }: { userId: string; isOperator: 
                     projectName={project.project_name}
                     grantsByRole={grantsByRole}
                     grantsResolved={grantsResolved}
-                    advanced={advanced}
                     isOperator={isOperator}
                     onRemove={setRemoval}
-                    onReveal={revealInAdvanced}
                   />
                   <UnexplainedRoles
                     roleKeys={unexplainedIn(project)}
@@ -907,10 +892,8 @@ function RoleGroup({
   projectName,
   grantsByRole,
   grantsResolved,
-  advanced,
   isOperator,
   onRemove,
-  onReveal,
 }: {
   userId: string;
   // "Given" (source_roles), not "Granted": the per-row state below is what
@@ -927,10 +910,8 @@ function RoleGroup({
   grantsByRole: Map<string, { id: string; expires_at?: string | null; granted_by: string }>;
   /** Whether `grantsByRole` is an answer rather than an empty default. */
   grantsResolved: boolean;
-  advanced: boolean;
   isOperator: boolean;
   onRemove: (removal: Removal) => void;
-  onReveal: (panelId: string) => void;
 }) {
   const catalog = useGlobalRoleCatalog();
   const roleName = useRoleName();
@@ -1078,11 +1059,9 @@ function RoleGroup({
               )}
             </span>
           </CardRow>
-          {/* Advanced reveals lineage in place, on the same URL, by Unfold (A-08
-              §3). Beside the row rather than inside its wrapping line, whose
-              18px row gap is outside anything that could fold: here the space
-              above it is its own (`pt-2.5`, with the row's own `py-3`). */}
-          <Unfold open={advanced}>
+          {/* The lineage, an operator's, beside the row rather than inside its wrapping line, whose
+              18px row gap is outside it: the space above is its own (`pt-2.5`, with the row's own `py-3`). */}
+          {isOperator && (
             <div className="px-5 pb-3 pt-2.5">
               <div className="w-full">
                 <dl className="grid grid-cols-[118px_1fr] gap-x-4 gap-y-1.5 text-small">
@@ -1117,23 +1096,7 @@ function RoleGroup({
                 </dl>
               </div>
             </div>
-          </Unfold>
-
-          {/* No dead ends: Basic names the cause and offers one scoped jump. It
-              leaves the way the lineage arrives, when Advanced opens. */}
-          <Unfold open={!advanced && strongest?.kind === "mapping"}>
-            <CardRow
-              first
-              seat="default"
-              action={
-                <Button size="sm" onClick={() => onReveal(`role-${projectId}-${role.role_key}`)}>
-                  Show the rule
-                </Button>
-              }
-            >
-              <span className="min-w-[180px] flex-1 text-small text-muted">This came from an automatic rule.</span>
-            </CardRow>
-          </Unfold>
+          )}
           </div>
         );
       })}

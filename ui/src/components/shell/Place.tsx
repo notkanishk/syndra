@@ -15,7 +15,7 @@ import { GlideIndicator, SETTLE_MS, stillMotion, useGlideIndicator, type Box } f
  * marks it while it is there.
  */
 export function usePlace<T extends HTMLElement = HTMLDivElement>(pathname: string, view?: unknown) {
-  // Measured again when the path changes or the view does: a view's fold moves the rows.
+  // Measured again when the path changes or `view` does (what the caller draws, when that moves the rows).
   const { ref, box } = useGlideIndicator<T>(`${pathname} ${String(view)}`);
   const [pressed, setPressed] = useState<string | null>(null);
   const [place, setPlace] = useState({ path: pathname, travel: false });
