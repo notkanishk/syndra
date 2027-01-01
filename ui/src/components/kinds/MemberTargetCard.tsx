@@ -40,7 +40,7 @@ export function MemberTargetCard(props: CardProps) {
   // beside the kind's card and not inside any of them. One system that throws
   // while drawing is caught here, in its own place (SystemBoundary).
   return (
-    <SystemBoundary name={props.view.name}>
+    <SystemBoundary name={props.view.name} who={MEMBER}>
       <div className="grid gap-4">
         <Module {...props} />
         <ViewUsage view={props.view} />

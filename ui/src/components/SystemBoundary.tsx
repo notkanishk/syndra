@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { couldntShow, SHOW_AGAIN_NEXT, TRY_AGAIN } from "@/components/results/copy";
+import { couldntShow, TRY_AGAIN, tryAgainNext, type Reader } from "@/components/results/copy";
 import { Notice } from "@/components/ui/Notice";
 import { NOTHING_CHANGED } from "@/lib/outcome";
 
@@ -13,9 +13,12 @@ import { NOTHING_CHANGED } from "@/lib/outcome";
  * its own place, naming its system; its neighbours and the page stay. Data
  * failures never get here: `Read<T>` already says those per system.
  *
- * `name` is the system's display name (`view.name`, or `useSystemNames`), never its id.
+ * `name` is the system's display name (`view.name`, or `useSystemNames`), never
+ * its id. Omitted on the system's own page, where the heading above names the
+ * part and every part is that system: it says "Couldn't show this part.".
+ * `who` picks whom the next step says to ask.
  */
-export function SystemBoundary({ name, children }: { name: string; children: ReactNode }) {
+export function SystemBoundary({ name, who, children }: { name?: string; who: Reader; children: ReactNode }) {
   return (
     <ErrorBoundary
       fallback={(reset) => (
@@ -24,7 +27,7 @@ export function SystemBoundary({ name, children }: { name: string; children: Rea
           blocking
           title={couldntShow(name)}
           action={{ label: TRY_AGAIN, onClick: reset }}
-          next={SHOW_AGAIN_NEXT}
+          next={tryAgainNext(who)}
         >
           {NOTHING_CHANGED}
         </Notice>

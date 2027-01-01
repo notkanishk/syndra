@@ -4,6 +4,7 @@ import React from "react";
 
 import { SystemBoundary } from "@/components/SystemBoundary";
 import { CountChip } from "@/components/ui/Badge";
+import { OPERATOR } from "@/components/results/copy";
 
 /**
  * Moves focus to a region's heading (`${id}-heading`) when the control that held it leaves
@@ -35,7 +36,6 @@ export function Region({
   count,
   lede,
   id,
-  system,
   children,
 }: {
   title: string;
@@ -44,8 +44,6 @@ export function Region({
   lede?: React.ReactNode;
   /** Anchor, so the touch index can jump to it. */
   id: string;
-  /** The system's display name: a body that throws while drawing says it under the heading, in the region's seat. */
-  system: string;
   children: React.ReactNode;
 }) {
   return (
@@ -64,7 +62,7 @@ export function Region({
         )}
       </div>
       <div className="grid gap-4">
-        <SystemBoundary name={system}>{children}</SystemBoundary>
+        <SystemBoundary who={OPERATOR}>{children}</SystemBoundary>
       </div>
     </section>
   );

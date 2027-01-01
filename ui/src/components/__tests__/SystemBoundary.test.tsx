@@ -38,15 +38,24 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
-/** The fallback in the broken card's place, and Try again drawing it afresh once it can. */
-function expectsOneFailsAlone() {
+const MEMBER_NEXT = "Press Try again. If it keeps happening, ask makerspace staff.";
+const STAFF_NEXT = "Press Try again. If it keeps failing, ask whoever runs the Syndra server.";
+
+/**
+ * The fallback in the broken card's place, naming what failed and whom this
+ * reader asks, and Try again drawing it afresh once it can.
+ */
+function expectsOneFailsAlone(title: string, next: string) {
   const fallback = screen.getByRole("alert");
-  expect(within(fallback).getByText("Couldn't show Hell in a cell.")).toBeInTheDocument();
+  const notice = fallback.closest("[data-notice]") as HTMLElement;
+  expect(within(fallback).getByText(title)).toBeInTheDocument();
   expect(within(fallback).getByText("Nothing was changed.")).toBeInTheDocument();
+  expect(within(notice).getByText(next)).toBeInTheDocument();
+  expect(within(notice).queryByText(next === MEMBER_NEXT ? STAFF_NEXT : MEMBER_NEXT)).not.toBeInTheDocument();
   expect(screen.getByText("Card for Steel cage")).toBeInTheDocument();
 
   state.broken.clear();
-  fireEvent.click(within(fallback.closest("[data-notice]") as HTMLElement).getByRole("button", { name: "Try again" }));
+  fireEvent.click(within(notice).getByRole("button", { name: "Try again" }));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.getByText("Card for Hell in a cell")).toBeInTheDocument();
 }
@@ -55,7 +64,7 @@ describe("each system fails alone", () => {
   it("on a member's page, a card that throws leaves the page and the other card standing", () => {
     render(<StoragePage />);
     expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
-    expectsOneFailsAlone();
+    expectsOneFailsAlone("Couldn't show Hell in a cell.", MEMBER_NEXT);
   });
 
   it("on the person page, a card that throws leaves the section and the other card standing", () => {
@@ -70,21 +79,24 @@ describe("each system fails alone", () => {
       />,
     );
     expect(screen.getByRole("region", { name: "Network storage" })).toBeInTheDocument();
-    expectsOneFailsAlone();
+    expectsOneFailsAlone("Couldn't show Hell in a cell.", STAFF_NEXT);
   });
 
+  // On the system's own page every region is that system, so the fallback
+  // names its part, which the heading above it already names (guide §10).
   it("on the target page, a region whose body throws keeps its heading and its neighbour", () => {
     render(
       <>
-        <Region id="land" title="Whether changes can land" system="Hell in a cell">
+        <Region id="land" title="Whether changes can land">
           <Card view={bad} />
         </Region>
-        <Region id="stats" title="Usage" system="Steel cage">
+        <Region id="stats" title="Usage">
           <Card view={nas} />
         </Region>
       </>,
     );
     expect(screen.getByRole("heading", { name: "Whether changes can land" })).toBeInTheDocument();
-    expectsOneFailsAlone();
+    expect(screen.queryByText("Couldn't show Hell in a cell.")).not.toBeInTheDocument();
+    expectsOneFailsAlone("Couldn't show this part.", STAFF_NEXT);
   });
 });

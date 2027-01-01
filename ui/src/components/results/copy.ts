@@ -160,6 +160,10 @@ export function whySaid(why: Why, system: string, who: Reader, product = system)
  * One system's part of a page that threw while drawing (SystemBoundary): said
  * in its own place, in the page-wide boundary's voice, so the rest stands.
  */
-export const couldntShow = (name: string) => `Couldn't show ${name}.`;
+export const couldntShow = (name?: string) => (name ? `Couldn't show ${name}.` : "Couldn't show this part.");
 export const TRY_AGAIN = "Try again";
-export const SHOW_AGAIN_NEXT = "Press Try again, or reload the page if it keeps happening.";
+/** Whom to ask when Try again keeps failing: a member asks staff, staff ask the server's keeper (guide §7, §8). */
+export const tryAgainNext = (who: Reader) =>
+  who.audience === "member"
+    ? "Press Try again. If it keeps happening, ask makerspace staff."
+    : "Press Try again. If it keeps failing, ask whoever runs the Syndra server.";

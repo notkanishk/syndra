@@ -17,7 +17,7 @@ import { CountChip } from "@/components/ui/Badge";
 describe("a region keeps its seat", () => {
   it("renders at zero, with a hollow count rather than nothing", () => {
     render(
-      <Region id="waiting" system="Steel cage" title="Waiting on a person" count={0} lede="…">
+      <Region id="waiting" title="Waiting on a person" count={0} lede="…">
         <p>nothing here</p>
       </Region>,
     );
@@ -28,7 +28,7 @@ describe("a region keeps its seat", () => {
 
   it("is reachable by anchor, so the touch index can jump to it", () => {
     const { container } = render(
-      <Region id="people" system="Steel cage" title="People and their access here">
+      <Region id="people" title="People and their access here">
         <p>rows</p>
       </Region>,
     );
@@ -62,7 +62,7 @@ describe("the count chip", () => {
 describe("the landing flash is the heading's", () => {
   it("marks the heading row, not the section", () => {
     const { container } = render(
-      <Region id="people" system="Steel cage" title="People" count={2}>
+      <Region id="people" title="People" count={2}>
         <p>rows</p>
       </Region>,
     );
