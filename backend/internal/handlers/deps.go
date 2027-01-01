@@ -92,6 +92,10 @@ var (
 	svcRuleHolding        = services.RuleHolding
 	dbGetBundleRoleCounts = db.GetBundleRoleCounts
 
+	// svcCatalog is the person catalog, shaped by who reads it (operator or
+	// member); a seam so a test can see which the handler asked for.
+	svcCatalog = services.Catalog
+
 	// Lookup handler injectable var (single-role accessor, used for UID→name resolution).
 	dbGetRole = db.GetRole
 

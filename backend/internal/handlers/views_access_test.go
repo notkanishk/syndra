@@ -5,9 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
+	"syndra/internal/auth"
 	"syndra/internal/directory"
 	"syndra/internal/models"
 )
@@ -48,19 +48,32 @@ func TestHandleGetUserAccess_AFailedReadIsNot404(t *testing.T) {
 	}
 }
 
-// The catalog handler tells the service who is reading: a member's reply names
-// people and carries none of their emails (backend-invariants-guarded 4.3).
-func TestGetCatalog_AMemberGetsNamesNotEmails(t *testing.T) {
-	orig := directory.Default
-	directory.Default = directory.NewDemoSource()
-	t.Cleanup(func() { directory.Default = orig })
+// The catalog handler tells the service who is reading, so a member's reply is
+// shaped for a member (backend-invariants-guarded 4.3). The shape itself is the
+// service test's.
+func TestGetCatalog_TellsTheServiceWhoIsReading(t *testing.T) {
 	t.Setenv("ZITADEL_DOMAIN", "example.zitadel.cloud")
-	rr := httptest.NewRecorder()
-	handleGetCatalog(rr, memberContext(httptest.NewRequest(http.MethodGet, "/api/v1/catalog", nil), "rey_student"))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
+	orig := svcCatalog
+	t.Cleanup(func() { svcCatalog = orig })
+	var asked []bool
+	svcCatalog = func(_ context.Context, operator bool) (models.CatalogResponse, error) {
+		asked = append(asked, operator)
+		return models.CatalogResponse{}, nil
 	}
-	if body := rr.Body.String(); !strings.Contains(body, "Becky Lynch") || strings.Contains(body, "@makerspace.local") {
-		t.Fatalf("a member's catalog names people and carries no email: %s", body)
+	member := memberContext(httptest.NewRequest(http.MethodGet, "/api/v1/catalog", nil), "rey_student")
+	operator := httptest.NewRequest(http.MethodGet, "/api/v1/catalog", nil)
+	operator = operator.WithContext(withPrincipal(operator.Context(), &auth.Principal{
+		Subject:      "becky_lynch",
+		ProjectRoles: map[string]struct{}{"admin": {}},
+	}))
+	for _, r := range []*http.Request{member, operator} {
+		rr := httptest.NewRecorder()
+		handleGetCatalog(rr, r)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
+		}
+	}
+	if len(asked) != 2 || asked[0] || !asked[1] {
+		t.Fatalf("want the service asked for a member then an operator ([false true]), got %v", asked)
 	}
 }
