@@ -4057,6 +4057,15 @@ Source facts: the middleware at tags `TS-25.10.7` and `TS-27.0.1`. Nothing was r
     - Refinements: `TRY_AGAIN` is a general word, so it moves to `lib/outcome.ts` and replaces the literal "Try again" in `ErrorBoundary.tsx` and `PersonSystems.tsx`; the `key` inside the `card={(view) => <X key=…/>}` callbacks (`PersonSystems.tsx`, `PersonStorage.tsx`) does nothing now that the boundary carries it, so delete it.
 - [x] 11.3 P2 **Each system fails alone.** *Built (2 Jan 2027), branch `feat/system-boundary` (add-on UI plan, step 1, Seam A).* A system's card that throws while drawing is caught in its own place by `SystemBoundary` (`ErrorBoundary` with a `fallback`): "Couldn't show {system}. Nothing was changed." and Try again, in the card's seat (a region of the target page says "Couldn't show this part.", since its heading names it); the next step names whom this reader asks (`who: Reader`: a member asks makerspace staff, staff ask whoever runs the Syndra server), and the rows are in the copy guide's §8, checked by `resultsCopyGuide.test.ts`; its neighbours and the page stay. Wrapped three times: `MemberTargetCard` (`/storage`, `/systems/{target}`), each system's card and usage on the person page (`SystemsSection`), and every `Region` body on the target page. The app-wide boundary is unchanged. No query per card: `Read<T>` already isolates data failures per system. Test: `components/__tests__/SystemBoundary.test.tsx`, one case per place, each red without its wrap or with the readers swapped. Fix round 1 (review-328's P2s 1 to 3); its P3s and refinements are in 11.2.
 
+Add-on UI slices 3 to 8 (owner accepted the design, 2 Jan 2027; [ADR-009](../../../docs/adr/009-what-syndra-is.md): draw per kind). After cutover, under 11.2's rule.
+
+- [ ] 11.5 P3 **Move `down`, `Faint` and the role-name hook out of storage.** Into core; remove the duplicate hooks and `gbWords`. `ready-for-agent`
+- [ ] 11.6 P3 **Put one kind interface in `components/kinds`.** Fold the four kind maps in, reroute the core imports of `kinds/storage`, and lint core to import only `@/components/kinds`. `ready-for-agent`
+- [ ] 11.7 P3 **Share the account steps between member and person cards.** The person storage card becomes the generic card plus the kind's own rows; must match boards A-01 and A-02 (layout check). `ready-for-agent`
+- [ ] 11.8 P3 **Draw one credential block for any `password.set`.** `ready-for-agent`
+- [ ] 11.9 P3 **Draw one limit override for any per-person limit.** `ready-for-agent`
+- [ ] 11.10 P3 **Draw one setting row for the `settings` feature.** The home location keeps only its own preview. `ready-for-agent`
+
 ## 12. After cutover: facts from add-ons
 
 - [ ] 12.1 **P3 Add the `facts` feature to the contract, after cutover.** One read of everything since a cursor; the add-on still never calls Syndra (decision 11). Designed and tracked as `member-tiers` 6.4 (ADR-008). `needs-triage`

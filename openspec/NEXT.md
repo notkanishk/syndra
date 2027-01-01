@@ -33,6 +33,8 @@ Decided: [ADR-008](../docs/adr/008-syndra-is-each-members-dashboard.md); work in
 
 Waits on the owner: emptying the welcome bundle (production data), decoding a staging token from each client (member-tiers 2.0), the second DNS name, Zitadel application and Caddy block, which login UI production runs, the staging test of the silent hop, and the Zitadel upgrade with PR 13264. Open questions (finding a person, names on public pages, anonymous stops, print clearance, use-based rules) are listed in the ADR.
 
+*2 Jan 2027:* [ADR-009](../docs/adr/009-what-syndra-is.md) says what Syndra is (console and dashboard). The vouch boundary, the member module, research tickets and the ADR's guard are in member-tiers 8, 10, 11 and 12; add-on UI slices in addon-contract 11.5 to 11.10. The notify module and personal staff notices are member-tiers 13. Events cross by an insert-only `notify.events` table.
+
 ---
 
 ## Tracker sweep, 27 Dec 2026

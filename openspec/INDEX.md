@@ -38,6 +38,7 @@ Each capability has one canonical spec. **Status** lets you skip specs that aren
 | [Core Design](changes/syndra-core-architecture/design.md) | Understanding the system — planes, philosophy, Zitadel matrix, IdP chain |
 | [Roadmap](changes/syndra-core-architecture/ROADMAP.md) | Understanding what's done and what's ahead — phase timeline with cross-refs |
 | [Feature Coverage](changes/syndra-core-architecture/specs/feature-coverage.md) | Auditing spec vs reality — planned vs integrated matrix |
+| [ADR-009](../docs/adr/009-what-syndra-is.md) | Deciding whether something belongs in Syndra — console, dashboard, core, member module, add-on |
 
 ## Change Log
 
