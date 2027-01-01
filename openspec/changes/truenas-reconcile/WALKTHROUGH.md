@@ -110,7 +110,7 @@ The page walks them through the three states: nothing reaches TrueNAS, the accou
 
 ### 2.4 Connect
 
-Today the page offers `smb://<host>/<group>` and `\\<host>\<group>`. **It assumes a share is named after each group, and none is** (**owed**). On production, Community's real address is `\\drive.makerspace.tools\main\waddle_share`.
+Today the page offers `smb://<host>/<group>` and `\\<host>\<group>`. **It assumes a share is named after each group, and none is** (**owed**). On production, Community's real address is `\\<nas-host>\main\waddle_share`.
 
 The usage panel has the same root cause. It lists every share where the member owns files, whatever their access, and leaves out the shares they can reach but haven't used yet.
 
@@ -136,7 +136,7 @@ The usage panel has the same root cause. It lists every share where the member o
 
 **What it gives the operator too:** the same read answers "what does this group open" on the mappings page, which is the scope line in the reconcile boards.
 
-**Recommended NAS layout (NAS, owner's call):** one SMB share per resource dataset (`waddle_share`, `quack_share`, …) instead of one `main` share with folders, with access-based enumeration on. Addresses become `\\drive.makerspace.tools\waddle_share`. A member then sees only what they can open, and step 1 above needs only the share root. The derivation works with either layout, so this can happen at any time.
+**Recommended NAS layout (NAS, owner's call):** one SMB share per resource dataset (`waddle_share`, `quack_share`, …) instead of one `main` share with folders, with access-based enumeration on. Addresses become `\\<nas-host>\waddle_share`. A member then sees only what they can open, and step 1 above needs only the share root. The derivation works with either layout, so this can happen at any time.
 
 ---
 

@@ -3,7 +3,7 @@
 ## What is wrong
 
 Two defects, found together on the production deployment at
-`syndra.makerspace.tools` the day after the add-on platform merged to `main`.
+`<member-host>` the day after the add-on platform merged to `main`.
 
 ### 1 — A deployment with no add-on says nothing about add-ons
 

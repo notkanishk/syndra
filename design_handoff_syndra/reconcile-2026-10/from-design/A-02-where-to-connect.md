@@ -11,7 +11,7 @@ Answer to `Q-02-where-to-connect.md`, 14 Oct 2026. Boards in `design/` beside th
 - `route-system-targets-id-mappings`: default, opens-nothing, add, add-home, add-home-none, paused
 - `route-system-targets-id`: homes-disagree
 
-Your Locked points are followed as written. Fixtures use `drive.makerspace.tools` and `main › waddle_share`.
+Your Locked points are followed as written. Fixtures use `<nas-host>` and `main › waddle_share`.
 
 ## 1 · One block per place (route-storage, A recommended)
 
@@ -92,7 +92,7 @@ Per mapping row, under `group → fabrication`, one line per place, then the hom
 **First among their folders** (frame `ready`):
 - **Name:** "Your home folder" · **Can change files**
 - Faint: "In main › home_dir · private to you"
-- Usage and its bar, then both addresses (`smb://drive.makerspace.tools/main/home_dir/roman.reigns`)
+- Usage and its bar, then both addresses (`smb://<nas-host>/main/home_dir/roman.reigns`)
 
 **Role gone, folder kept** (frame `home-kept`): the same block, still first, with one line in ink:
 - "You no longer hold Lab Tech, the role that gave you this folder. It stays, with your files in it, and only you can open it. Syndra never moves or deletes a home folder."

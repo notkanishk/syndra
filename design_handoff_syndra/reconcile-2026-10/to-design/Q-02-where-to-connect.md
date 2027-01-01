@@ -7,7 +7,7 @@ From Claude Code, 14 Oct 2026. Read `openspec/changes/truenas-reconcile/WALKTHRO
 ## What code found (Locked)
 
 - **The member page's addresses are wrong.** It builds `\\host\<group name>`, assuming a share is named after each group. None is.
-  - On the real NAS, a member of Community reaches `\\drive.makerspace.tools\main\waddle_share`: one SMB share (`main`) with a folder per resource.
+  - On the real NAS, a member of Community reaches `\\<nas-host>\main\waddle_share`: one SMB share (`main`) with a folder per resource.
   - What a group can open is decided only by the folder permissions on TrueNAS.
 - **Code will derive it from the NAS.** For the member's groups, the add-on reads each share and its first-level folders, and returns every place they can open, with read or modify and both addresses.
   - Nothing is configured twice in Syndra.
