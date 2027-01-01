@@ -91,6 +91,7 @@ Profile, preferences and cosmetic extras, outside the core ([ADR-009](../../../d
 - [ ] 10.3 P3 **Store profile, preferences and cosmetic extras.** Name and email come from the core's identity read, read-only. Fields: preferred name, pronouns, photo, bio, skills, interests. No sensitive fields. Private by default. Member text is untrusted everywhere. `needs-triage`
 - [ ] 10.4 P3 **Let the member module fail alone.** Its own fetch behind the section error boundary; a failure shows only its own sections. `needs-triage`
 - [ ] 10.5 P3 **Dump and restore the member schema alone.** `pg_dump -n member` in the deploy step and a rehearsed restore on staging. `needs-triage`
+- [ ] 10.6 P3 **Let members pick a dashboard theme.** A cosmetic extra (owner, 2 Jan 2027): a few named themes beyond light and dark, chosen on Profile and stored with the member's preferences (10.3). Each theme is a token set in `ui/src/app/globals.css`, authored in full for both light and dark, and passes contrast checks; it changes look only, never structure. The console keeps its own look. `needs-triage`
 
 ## 11. From the research
 
