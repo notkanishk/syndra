@@ -7,19 +7,21 @@ Decisions: [ADR-008](../../../docs/adr/008-syndra-is-each-members-dashboard.md).
 The catalog fix is `backend-invariants-guarded` task 4.3 (members get names, never the directory). Do it there.
 
 - [ ] 1.1 **Empty the welcome bundle, or make it view-only.** A sign-up then grants no music or lights. This changes production data. `ready-for-human`
-- [ ] 1.2 **One route-family table, with a guard test.** Every route is in `member`, `mentor` or `console`; the test fails on a route with none. Signed machine calls and health checks must be listed too; name their place. `ready-for-agent`
+- [ ] 1.2 **One route-family table, with a guard test.** Every route is in `member`, `mentor`, `console`, `machine` or `public` (design.md); routes register through it and the family picks the wrapper; the test fails on a route with none. `ready-for-agent`
 
 ## 2. Separation
 
-- [ ] 2.1 **Keep the ID token in the member session.** The callback drops it today (`ui/src/app/auth/callback/route.ts:125`). `ready-for-agent`
-- [ ] 2.2 **Run one image as `ui-member` and `ui-console`.** `SYNDRA_SURFACE` picks the side; each has its own client id, session secret and `__Host-` cookie. `ready-for-agent`
-- [ ] 2.3 **Sign in to the console silently.** No `prompt`, no `max_age`; send `id_token_hint` and `login_hint`. Fix how the hints cross hosts first. `ready-for-agent`
-- [ ] 2.4 **Route admins to the console, with a fixed switch.** Off the network they stay on the dashboard and the switch says why. Fix how that is detected. `ready-for-agent`
-- [ ] 2.5 **Console routes check the token's client.** `client_id` must be the console's, with the admin role. `ready-for-agent`
-- [ ] 2.6 **Sign out of both.** Call Zitadel `end_session` and clear both cookies. `ready-for-agent`
-- [ ] 2.7 **Create the second Zitadel application, DNS name and Caddy site block.** The console answers only the local network or VPN. `ready-for-human`
+Order: 2.0, 2.7 (its staging part), 2.8 and 2.9 come before 2.2 to 2.6.
+
+- [ ] 2.0 **Record what each client's token carries.** Decode a staging token from the member client and the console client; record `aud`, `client_id` and `typ`. Both apps must issue JWT access tokens. `ready-for-human`
+- [ ] 2.2 **Run one image as `ui-member` and `ui-console`.** `SYNDRA_SURFACE` picks the side; each has its own client id and session secret. `SESSION_SECRET` has no fallback to the API key (`ui/src/lib/session.ts:174`), and `ui-member` never holds the API key. Every console cookie is `__Host-`, the PKCE cookie too. `ready-for-agent`
+- [ ] 2.3 **Sign in to the console silently.** The member server route answers 303 with `login_hint` only; no `prompt`, no `max_age`, no `id_token_hint`. Identity comes from the console's own token. Origin and return target come from config and a validated relative path. Console mutations require the exact `Origin`. Build with 9.1: one silent authorize path. `ready-for-agent`
+- [ ] 2.4 **Route admins to the console, with a fixed switch.** Off the network, Caddy redirects to a fixed member URL with a flag and expires the console cookie; the switch reads the flag and says why. No detection code. `ready-for-agent`
+- [ ] 2.5 **Every route family checks the token's client.** `client_id` is on a closed list (`member` and `mentor`: member client; `console`: console client), and a non-access token is refused. Console also needs the admin role. `ready-for-agent`
+- [ ] 2.6 **Sign out of both.** A fixed chain: member logout, console logout, `end_session`, back to the member host. `ready-for-agent`
+- [ ] 2.7 **Create the second Zitadel application, DNS name and Caddy site block.** Staging first. The console answers only the local network or VPN and redirects others (2.4). Check Caddy sees the real client IP: hairpin NAT could expose the console. `ready-for-human`
 - [ ] 2.8 **Find which Zitadel login UI production runs.** v1 or v2; the silent hop was read for v2. `ready-for-human`
-- [ ] 2.9 **Test on staging that the hop is silent.** Include a browser restart. Only a login screen there justifies the one-time-code backstop (ADR-008). `ready-for-human`
+- [ ] 2.9 **Test on staging that the hop is silent.** With `login_hint` only; include a browser restart. Only a login screen there justifies the one-time-code backstop, or an `id_token_hint` in its own encrypted `__Host-` cookie, validated first (ADR-008). `ready-for-human`
 - [ ] 2.10 **Watch for a Zitadel release with PR 13264, and upgrade.** It gives the v2 session cookie an expiry. `ready-for-human`
 
 ## 3. Tiers as bundles
@@ -35,14 +37,17 @@ The catalog fix is `backend-invariants-guarded` task 4.3 (members get names, nev
 
 ## 5. The Mentor section
 
-- [ ] 5.1 **Build the delegated-act list and its audit.** One `mentor` route family; only an operator undoes an act. `needs-triage`
+- [ ] 5.1 **Build the delegated-act list and its audit.** One `mentor` route family; actor, subject and co-signer are distinct; no act grants a role that authorises acts; dates are server time; only an operator undoes an act. `needs-triage`
 - [ ] 5.2 **Sign off a clearance as the first act.** Through the one grant path, trace first. `needs-triage`
 - [ ] 5.3 **Give the Mentor section its fixed nav place.** Shown to Mentor and above only. `needs-triage`
 
 ## 6. Satellite facts on the dashboard
 
-- [ ] 6.1 **P3 Show Pretty Print status and use through an add-on read.** Display only; no rule reads it. `needs-triage`
-- [ ] 6.2 **P3 Tell Pretty Print to drop its grant-writing service user.** It reads roles from its sign-in token. Their change. `ready-for-human`
+- [ ] 6.1 **P3 Show Pretty Print status and use on the dashboard.** From its add-on; use changes no access. `needs-triage`
+- [ ] 6.2 **Tell Pretty Print to drop its grant-writing service user.** After 4.2. It reads roles from its sign-in token. A satellite that can write grants breaks D2 today. Their change. `ready-for-human`
+- [ ] 6.3 **P3 Take add-on facts as signed events.** A `machine` route: signature checked, redelivery dropped by the add-on's event id, fact stored with its source and time. Apps write no table. Amend the add-on contract. `needs-triage`
+- [ ] 6.4 **P3 Catch missed events with a scheduled read.** The add-on contract's read, on a schedule, into the same store. `needs-triage`
+- [ ] 6.5 **P3 Test that an add-on fact never widens access.** It fails if any add-on-sourced path grants a role or lifts a hold. A fact may narrow access or open a request for a person. `needs-triage`
 
 ## 7. UniFi Access add-on
 
