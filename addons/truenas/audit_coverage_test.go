@@ -155,7 +155,7 @@ func TestHealthStillAsksWhetherAuditingIsOnAtAll(t *testing.T) {
 
 	var h Health
 	decodeHealth(t, s, &h)
-	if !h.ResourcesReadable {
+	if !h.AuditReadable {
 		t.Fatal("the share list was readable")
 	}
 	if len(h.UnauditedResources) != 1 || h.UnauditedResources[0] != "off" {

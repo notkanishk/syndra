@@ -7,9 +7,10 @@ fixture that changed. This file lives above both majors because it spans them.
 
 Two leaks of kind `storage` into the core, fixed before major 2 ships.
 `health`'s `unaudited_shares` and `shares_readable` are now
-`unaudited_resources` and `resources_readable`: the resources whose
-auditing is off, named as `activity.get`'s `events[].resource` names them.
-Named apart from activity's `uncovered`, which asks whether one person is
+`unaudited_resources` and `audit_readable`. The first names the resources
+whose auditing is off, as `activity.get`'s `events[].resource` names them;
+the second says whether their auditing could be read at all (false is "could
+not look", never "none unaudited"). Named apart from activity's `uncovered`, which asks whether one person is
 recorded. And `needs_password`, `needs_new_password` and `administers` move
 from the storage profile into `common/status.json`, optional there, because
 any kind can have a member password; the storage profile still requires all

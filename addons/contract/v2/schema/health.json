@@ -52,7 +52,7 @@
       },
       "description": "Resources on the target whose auditing is off, so they record no one's activity (a share, a door, a printer), named as common/activity.json's events[].resource names them. The target-level question, named apart from activity's uncovered[] (is this subject recorded there): every resource here is in any activity report's uncovered[], and a resource can be audited and still be in one."
     },
-    "resources_readable": {
+    "audit_readable": {
       "type": "boolean",
       "description": "Whether the add-on could read its resources' auditing at all. false is 'could not look', never 'none unaudited'."
     },

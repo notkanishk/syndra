@@ -61,7 +61,7 @@ func TestHealthSaysWhetherTheShareListCouldBeRead(t *testing.T) {
 		s := healthServer(t)
 		var h Health
 		decodeHealth(t, s, &h)
-		if !h.ResourcesReadable {
+		if !h.AuditReadable {
 			t.Error("a reachable target's share list was reported unreadable")
 		}
 	})
@@ -74,7 +74,7 @@ func TestHealthSaysWhetherTheShareListCouldBeRead(t *testing.T) {
 
 		var h Health
 		decodeHealth(t, s, &h)
-		if h.ResourcesReadable {
+		if h.AuditReadable {
 			t.Error("an unreachable target reported its share list as readable")
 		}
 		if len(h.UnauditedResources) != 0 {
@@ -155,8 +155,8 @@ func TestHealthAnswersInTimeWhenTheNASHangs(t *testing.T) {
 			s.nas.now = func() time.Time { return time.Now().Add(-time.Minute) }
 			for i := range 2 {
 				h := healthInTime(t, s)
-				if h.Reachable || h.ResourcesReadable {
-					t.Errorf("/health %d said reachable %v, shares readable %v with the NAS hanging", i+1, h.Reachable, h.ResourcesReadable)
+				if h.Reachable || h.AuditReadable {
+					t.Errorf("/health %d said reachable %v, audit readable %v with the NAS hanging", i+1, h.Reachable, h.AuditReadable)
 				}
 			}
 		})

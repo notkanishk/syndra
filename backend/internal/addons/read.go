@@ -789,12 +789,12 @@ type TargetHealth struct {
 	KeyExpiry string `json:"key_expiry,omitempty"`
 	// UnauditedResources names the resources with auditing off (health.json's
 	// unaudited_resources, named as activity names a resource), and
-	// ResourcesReadable says whether the add-on could look at all. Without the
+	// AuditReadable says whether the add-on could look at all. Without the
 	// second, "none unaudited" and "could not look" are the same empty list —
 	// and an activity report on an unaudited resource comes back empty whether
 	// or not the member used it.
 	UnauditedResources []string `json:"unaudited_resources,omitempty"`
-	ResourcesReadable  bool     `json:"resources_readable"`
+	AuditReadable      bool     `json:"audit_readable"`
 
 	Outcome Outcome `json:"-"`
 	Status  int     `json:"-"`
@@ -1073,7 +1073,7 @@ type healthWire struct {
 	CredentialExpiresAt string       `json:"credential_expires_at"`
 	CredentialExpiry    string       `json:"credential_expiry"`
 	UnauditedResources  []string     `json:"unaudited_resources"`
-	ResourcesReadable   bool         `json:"resources_readable"`
+	AuditReadable       bool         `json:"audit_readable"`
 }
 
 func (w healthWire) view(target string, status int, c Clock) TargetHealth {
@@ -1095,7 +1095,7 @@ func (w healthWire) view(target string, status int, c Clock) TargetHealth {
 		Lifecycle: w.Lifecycle, LifecycleNote: w.LifecycleNote, InFlight: w.InFlight, Drained: w.Drained,
 		LogHead: w.LogHead, LogRecords: w.LogRecords, SnapshotTakenAt: dated(target, w.SnapshotTakenAt, c),
 		LastReadAt: dated(target, w.LastReadAt, c), KeyExpiresAt: w.CredentialExpiresAt, KeyExpiry: w.CredentialExpiry,
-		UnauditedResources: w.UnauditedResources, ResourcesReadable: w.ResourcesReadable,
+		UnauditedResources: w.UnauditedResources, AuditReadable: w.AuditReadable,
 		Outcome: OutcomeSucceeded, Status: status,
 	}
 }

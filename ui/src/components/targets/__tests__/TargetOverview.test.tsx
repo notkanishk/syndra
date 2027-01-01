@@ -258,7 +258,7 @@ describe("one target's page", () => {
     state.health = {
       reachable: true,
       lifecycle: "active",
-      resources_readable: true,
+      audit_readable: true,
       unaudited_resources: ["gitlab_data", "main"],
     };
     renderTarget();
@@ -270,7 +270,7 @@ describe("one target's page", () => {
   it("says auditing is off in kind-neutral words for a system that is not storage", () => {
     state.roster = [{ ...summary([]), kind: "access" }];
     state.inventory = { target: "truenas", bound: 0, unmanaged: [] };
-    state.health = { reachable: true, lifecycle: "active", resources_readable: true, unaudited_resources: ["side door", "front door"] };
+    state.health = { reachable: true, lifecycle: "active", audit_readable: true, unaudited_resources: ["side door", "front door"] };
     renderTarget();
 
     expect(screen.getByText(unauditedLine(["side door", "front door"], "TrueNAS"))).toBeTruthy();
@@ -281,9 +281,9 @@ describe("one target's page", () => {
   it("does not claim auditing is fine when the share list could not be read", () => {
     state.roster = [summary([])];
     state.inventory = { target: "truenas", bound: 0, unmanaged: [] };
-    // resources_readable false: the difference between "nothing is unaudited" and
+    // audit_readable false: the difference between "nothing is unaudited" and
     // "could not look", which must not render identically.
-    state.health = { reachable: true, lifecycle: "active", resources_readable: false };
+    state.health = { reachable: true, lifecycle: "active", audit_readable: false };
     renderTarget();
 
     expect(screen.queryByText(/auditing is off/i)).toBeNull();

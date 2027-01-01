@@ -301,7 +301,7 @@ func TestWhatTheAddOnSendsMatchesTheContract(t *testing.T) {
 				}},
 			LastReadAt:          strp("2026-11-10T09:29:41Z"),
 			CredentialExpiresAt: strp("2027-02-01T00:00:00Z"), CredentialExpiry: "set", UnauditedResources: []string{"scratch"},
-			ResourcesReadable: true, Lifecycle: LifecycleReadOnly, LifecycleNote: "Maintenance window.", Drained: true,
+			AuditReadable: true, Lifecycle: LifecycleReadOnly, LifecycleNote: "Maintenance window.", Drained: true,
 			LogHead: "sha256:7be1c0a94d2f", LogRecords: 1284, SnapshotAge: strp("2026-11-10T09:25:00Z"),
 			CheckedAt: ts(t, "2026-11-10T09:30:00Z"), TargetReads: 412,
 		}},

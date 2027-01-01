@@ -351,10 +351,10 @@ type Health struct {
 	// feature cannot work at all, and that is a deployment fact worth knowing
 	// before somebody depends on it.
 	UnauditedResources []string `json:"unaudited_resources,omitempty"`
-	// ResourcesReadable is whether the share list could be read at all.
+	// AuditReadable is whether the share list could be read at all.
 	// Without it, "no unaudited shares" and "could not look" are the same
 	// empty list.
-	ResourcesReadable bool `json:"resources_readable"`
+	AuditReadable bool `json:"audit_readable"`
 	// CircuitOpen says the add-on is refusing its own calls. Distinct from
 	// unreachable: an operator seeing only "unreachable" looks at the network,
 	// when what happened is that this backed off to avoid a lockout.
@@ -462,7 +462,7 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request, _ []byte) 
 		}
 		got, done := within(ctx, func() read { shares, err := s.unauditedShares(r.Context()); return read{shares, err} })
 		if done && got.err == nil {
-			h.ResourcesReadable, h.UnauditedResources = true, got.shares
+			h.AuditReadable, h.UnauditedResources = true, got.shares
 		}
 	}
 	if snap, found, err := s.store.GetSnapshot(); err == nil && found {

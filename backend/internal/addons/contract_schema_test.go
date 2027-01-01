@@ -290,8 +290,8 @@ func TestSchemasRefuseWhatTheyShould(t *testing.T) {
 		{"health whose unaudited_resources is not a list of names", "health.json", "health.json", func(d map[string]any) {
 			d["unaudited_resources"] = "scratch"
 		}},
-		{"health whose resources_readable is not a boolean", "health.json", "health.json", func(d map[string]any) {
-			d["resources_readable"] = "true"
+		{"health whose audit_readable is not a boolean", "health.json", "health.json", func(d map[string]any) {
+			d["audit_readable"] = "true"
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

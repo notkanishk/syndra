@@ -173,7 +173,7 @@ export interface TargetHealth {
   unaudited_resources?: string[];
   /** Whether the resources could be read at all — "nothing is unaudited" and
    * "could not look" must not render as the same thing. */
-  resources_readable?: boolean;
+  audit_readable?: boolean;
 }
 
 /**

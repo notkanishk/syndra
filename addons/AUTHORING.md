@@ -750,7 +750,7 @@ Schema: `v2/schema/health.json`.
   "unaudited_resources": [
     "scratch"
   ],
-  "resources_readable": true,
+  "audit_readable": true,
   "circuit_open": false,
   "lifecycle": "read_only",
   "lifecycle_note": "Maintenance window.",
@@ -867,7 +867,7 @@ Schema: `v2/schema/health.json`.
   `unrecorded` (nobody told the add-on).
 - `unaudited_resources` names the resources whose auditing is off (shares,
   doors, printers), as `activity.get`'s `events[].resource` names them, and
-  `resources_readable` says whether you could look. It is not activity's
+  `audit_readable` says whether you could look. It is not activity's
   `uncovered`: that asks whether one person is recorded. Leave both out when
   your app has no audit log to switch off.
   `target_reads` belongs to `freshness`.

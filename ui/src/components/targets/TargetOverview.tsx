@@ -1099,7 +1099,7 @@ function ConnectionNotices({
   // Auditing off means activity reports are empty, and an empty report is
   // indistinguishable from a member who did nothing. Said here so it is
   // learned before somebody depends on it.
-  if (health.resources_readable && (health.unaudited_resources?.length ?? 0) > 0) {
+  if (health.audit_readable && (health.unaudited_resources?.length ?? 0) > 0) {
     notices.push(
       kind === "storage" ? (
         <Reading key="unaudited" tone="warn" label={UNAUDITED_LABEL}>

@@ -47,7 +47,7 @@
   "unaudited_resources": [
     "scratch"
   ],
-  "resources_readable": true,
+  "audit_readable": true,
   "circuit_open": false,
   "lifecycle": "read_only",
   "lifecycle_note": "Maintenance window.",

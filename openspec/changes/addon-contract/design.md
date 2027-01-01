@@ -456,7 +456,7 @@ and nothing becomes a major 3 later (owner decisions 18, 20):
   common shape's, optional there, since any kind can have a member password:
   `needs_password`, `needs_new_password` and `administers`. The storage
   profile requires them and adds places. Health's audit coverage is
-  `unaudited_resources` and `resources_readable`, named apart from activity's
+  `unaudited_resources` and `audit_readable`, named apart from activity's
   `uncovered`. A new operation picks one of these, a kind
   profile of one, or declares its own; its own is shown raw until a kind
   module reads it.
