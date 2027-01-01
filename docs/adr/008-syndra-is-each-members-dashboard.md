@@ -3,6 +3,8 @@
 **Date:** 2027-01-01
 **Status:** Accepted (owner, 1 Jan 2027). Change: `openspec/changes/member-tiers`.
 
+**Notes (2 Jan 2027).** [ADR-009](009-what-syndra-is.md) extends this with what Syndra is and is not. The vouch system runs in the backend process behind its own schema, database role and pool, and Syndra re-checks every tier raise it asks for (D2, D4). Shape: `openspec/changes/member-tiers/design.md`, "Vouch boundary".
+
 ### Context
 
 The access policy is moving to tiers, and Syndra is to open to the whole university. Other member-facing apps exist or are wanted (a 3D print portal, Pretty Print; a machines app; achievements). Today member and admin share one UI, one host, one session cookie and one Zitadel client:

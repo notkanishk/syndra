@@ -18,7 +18,9 @@ The shape is decided in [ADR-008](../../../docs/adr/008-syndra-is-each-members-d
 - A Mentor section with a fixed list of logged, delegated acts.
 - Add-ons become two-way: Syndra reads per-person facts from them through a new contract feature, `facts`. A fact can only narrow access or open a request for a person. The dashboard shows them (Pretty Print first).
 - A UniFi Access add-on.
-- Passport stamps and a vouch with a co-sign.
+- Passport stamps and a vouch with a co-sign, behind its own schema and database role.
+- A member module for profile, preferences and cosmetic extras, outside the core ([ADR-009](../../../docs/adr/009-what-syndra-is.md)).
+- A notify module outside the core: a dashboard inbox for a person's own access events, personal notices from staff, and email later.
 
 ## Build order (owner)
 

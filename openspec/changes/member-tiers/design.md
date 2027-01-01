@@ -91,6 +91,7 @@ Apps never write into Syndra's tables. Syndra still never calls an app.
 | Passport stamps | Syndra | A Mentor through a delegated act |
 | Who trains what ("trains X") | Syndra (an access fact) | Operator |
 | Vouch and co-sign | Syndra | The voucher offers; a second Mentor or above co-signs |
+| Profile, preferences, cosmetic extras | Syndra, member module (no access rule reads it) | The person |
 | Which role opens which door or machine | Syndra (a mapping) | Operator |
 | Facts a rule or a request reads | Syndra's copy, with source and time | Syndra, from the add-on's `facts` read |
 | Which machine is in which room | Machines app | Machines app |
@@ -179,6 +180,73 @@ Stamps are dated records with a giver. The two vouch rules (D24, D25 of the acce
 
 - **D24:** four weeks from the Welcome stamp to the vouch, compared from stamp dates.
 - **D25:** the person has worked with two Mentors or above, counted as distinct givers among the stamps, the voucher and the co-signer.
+
+## Vouch boundary
+
+Owner accepted, 2 Jan 2027. The vouch system stays in the backend process, behind its own border. Nothing here is built yet; tasks 8.3 to 8.10.
+
+- **Process.** Package `backend/internal/vouch`. No background goroutines, so the per-request panic recovery covers it. Reached only by `member` and `mentor` route-family handlers.
+- **Data.** Schema `vouch` (stamps, offers, co-signs, act log) in the same cluster. No foreign keys cross the schema; people are Zitadel user ids as text.
+- **Role and pool.** Role `syndra_vouch` has `USAGE` on `vouch`, nothing on `public`, and one insert-only crossing to `notify.events` ("Notify module"), so vouch code cannot write grants, the ledger or the outbox (NIST 800-53 AC-6). Its own small pool, with `CONNECTION LIMIT`, `statement_timeout` and `lock_timeout` on the role, plus the existing rate limiter on vouch routes.
+- **Records.** Stamps and the act log are `INSERT` and `SELECT` only (AU-9). Column privileges leave out `given_at`, so the database clock is the only possible date. Voucher, co-signer and subject distinct is a `CHECK`. The quota is counted under `pg_advisory_xact_lock`.
+- **Interface.** Four calls: Offer, CoSign, Withdraw, Standing. Two ports: `RoleObserver` (Syndra's Zitadel reader) and `TierRaiser`. No second credential: the route family's verified token.
+- **Role read.** `RoleObserver` is asked live at Offer and at CoSign. If Zitadel is unreachable, both are refused with "try later" (fail closed). Standing still answers from vouch tables.
+- **Tier raise.** CoSign commits `cosigned`, then calls `TierRaiser.Raise`. Syndra does not trust the caller: it observes again that both Mentors hold the role; allows only the next tier, from a closed list that never includes Mentor, trainer or admin; refuses actor = subject; is idempotent on the vouch id; has a daily cap, over which it opens an operator request; writes the trace before the Zitadel call, through the one path. A failed raise leaves the vouch `cosigned`, and the co-sign is retried.
+- **Failure.** Vouch sections show their own error boundary. Standing is its own fetch, never joined into the dashboard payload. Access state is untouched.
+- **Deploy and backup.** No new container, secret or migration runner. Vouch migrations sit in the same stream and touch only `vouch.*`; a guard test checks both directions. Add `pg_dump -n vouch` so vouch restores alone.
+
+Rejected:
+
+- **Import guards only.** They stop Go calls, not SQL. One shared superuser pool lets a vouch bug write the grant tables, and a slow vouch query starves Syndra.
+- **Its own container.** Vouch cannot work without Syndra, so it buys no independence. It adds a credential, a migration runner, a deploy step and a health check. A service that asks Syndra to raise a tier is the pattern ADR-008's guardrail forbids.
+- **A separate database.** Same shared fate as a schema, with a second DSN and dump.
+
+Accepted risks: a compromised backend process owns both. Until the backend is not a superuser (`backend-invariants-guarded` 4.4), Syndra-to-vouch data is protected by guard tests only. A failed migration blocks both. Mentor collusion, as above.
+
+## Member module
+
+Owner, 2 Jan 2027: keep the data and logic for members' cosmetic things apart from the core, as for vouch ([ADR-009](../../../docs/adr/009-what-syndra-is.md)). Nothing here is built yet; tasks 10.
+
+- Package `backend/internal/member`, schema `member`, role `syndra_member` with no rights on `public` or `vouch`, own pool and timeouts. One insert-only crossing to `notify.events` ("Notify module").
+- Reached only from `member` route-family handlers.
+- Holds profile, preferences and cosmetic extras. Reads name and email from the core's identity read, read-only.
+- Never imports access code. A failure shows only its own sections.
+
+## Notify module
+
+Owner, 2 Jan 2027 ([ADR-009](../../../docs/adr/009-what-syndra-is.md)). Nothing here is built yet; tasks 13.
+
+- Package `backend/internal/notify`, schema `notify`, role `syndra_notify` with no rights on `public`, `vouch` or `member`, own pool and timeouts.
+- One way, a transactional outbox. Notify owns `notify.events`. The core's role, `syndra_vouch` and `syndra_member` each write their event there in the same transaction as their own change. Notify consumes it on its own. If notify is down, nothing else waits, and it catches up.
+- The crossing is insert-only: those three roles get `USAGE` on schema `notify` and `INSERT` on `notify.events`, with no `SELECT`, `UPDATE` or `DELETE` there and nothing else in the schema. Notify reads only its own schema.
+- The existing outbox in `public` stays for Zitadel and add-on work. Notify never reads it.
+- The core's grant binds only once the backend is not a superuser (`backend-invariants-guarded` 4.4).
+- Scope: a person's own access events (a clearance ending, a hold placed and why, a request answered, a training slot), tasks waiting on them (a vouch that needs their co-sign), and personal notices.
+- Channels. First the in-app inbox (read and unread) and notices on the dashboard home. Email later, behind one `Sender` port (for example the Google Workspace relay). The member module stores each person's channel choices.
+- Rules. An email carries no detail, only "you have something new, open your dashboard". Sends are rate limited. A person can turn off each kind except safety and legal.
+
+### Personal notices
+
+- Staff send a notice to one member from the console, always with an access topic they pick: clearance, hold, tier, vouch, training, request or exception.
+- A notice is attached to the record when sent with an action, so a hold never arrives unexplained. It can also be sent alone, still with a topic.
+- Seen only by that member and staff: in the member's inbox, and beside the clearance or hold on their dashboard. Example: "Your laser hold lifts once you redo the brief with Rey Mysterio."
+- No reply thread. The member replies in person or by the makerspace's usual email.
+- The audit log records sender, time and topic. A notice is never edited; a correction is a new notice.
+- The text is untrusted everywhere (ADR-009 build rule).
+
+## Satellite ideas
+
+Good ideas from the research that are not Syndra's (ADR-009). File numbers are the research files.
+
+- A QR code per machine with status and a short fault or near-miss report: machines app (03, 08).
+- An out-of-order machine holds the queue and never kills a running job: Pretty Print and machines app (08).
+- Machine interlocks with re-tap, offline cache and fail-safe behaviour: interlock add-on (03, 07).
+- A quiz or online induction feeding clearances: a learning system, sending facts through an add-on (02, 07).
+- Bookings that check clearance, with no-show cancellation: machines app (06).
+- Buddy check-in or "who is here": machines app, once someone owns missed check-ins (01, 02, 04).
+- Project storage tags and clear-out notices: a storage tool (04, 06).
+- Badges and signed first pieces: achievements app (01, 05).
+- An incident log with no-blame review: a safety tool; a resulting hold is recorded in Syndra (01, 03).
 
 ## Lessons from other spaces (access-policy research, outside this repo)
 

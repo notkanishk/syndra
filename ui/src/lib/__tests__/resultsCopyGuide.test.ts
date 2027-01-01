@@ -6,6 +6,10 @@ import { describe, expect, it } from "vitest";
 import {
   ALSO_SAYS,
   NO_LIMIT,
+  OPERATOR,
+  TRY_AGAIN,
+  couldntShow,
+  tryAgainNext,
   RECORD_HEADS,
   RECORD_SORT_BY,
   UNAUDITED_TITLE,
@@ -28,7 +32,7 @@ import {
   usageUnreadBody,
   type Reader,
 } from "@/components/results/copy";
-import { NOTHING_TO_DO } from "@/lib/outcome";
+import { NOTHING_CHANGED, NOTHING_TO_DO } from "@/lib/outcome";
 
 /**
  * The copy guide's section 12 and the read renderers' sentences say the same
@@ -71,6 +75,23 @@ const SAID = [
   ...PLACES.map((places) => unauditedLine(places, N)),
   administersLine("{system}"),
 ];
+
+/** Section 8 carries what a system's part says when it throws while drawing (SystemBoundary). */
+const errors = guide.slice(guide.indexOf("## 8. Errors and system failures"), guide.indexOf("## 9. "));
+const SAID_ON_A_THROW = [couldntShow(N), couldntShow(), NOTHING_CHANGED, tryAgainNext(MEMBER), tryAgainNext(OPERATOR)];
+
+describe("the copy guide's errors section on a part that couldn't be shown", () => {
+  for (const sentence of SAID_ON_A_THROW) {
+    it(`carries: ${sentence}`, () => {
+      expect(errors).toContain(`| ${sentence} |`);
+    });
+  }
+
+  it("names the button its next step tells you to press, in plain words", () => {
+    for (const s of SAID_ON_A_THROW) expect(s).not.toMatch(/[—!]/);
+    for (const who of [MEMBER, OPERATOR]) expect(tryAgainNext(who)).toContain(`Press ${TRY_AGAIN}.`);
+  });
+});
 
 describe("the copy guide's section on what an add-on says", () => {
   it("is in the guide", () => {
