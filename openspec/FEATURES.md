@@ -9,6 +9,9 @@ included). A change belongs to exactly one function. A change listed nowhere
 shows under **Not yet filed**, and a line that names no change shows there as
 an error. So a new change is filed by adding one line here.
 
+What may be built at all is decided in `docs/adr/009-what-syndra-is.md`: the
+console, the dashboard, the access core, the member module, or an add-on.
+
 ## People and access
 
 Who holds which role, and how they get it and lose it: roles, bundles,
