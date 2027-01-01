@@ -5,10 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GoToHost } from "@/components/shell/GoToHost";
 
-const view = vi.hoisted(() => ({ audience: "advanced" as "basic" | "advanced" | "member" }));
-vi.mock("@/lib/ui-view", () => ({
-  useUiView: () => ({ audience: view.audience, view: view.audience, isOperator: view.audience !== "member", setView: () => {}, revealInAdvanced: () => {} }),
-  useIsAdvanced: () => view.audience === "advanced",
+const view = vi.hoisted(() => ({ audience: "operator" as "operator" | "member" }));
+vi.mock("@/lib/viewer", () => ({
+  useViewer: () => ({ audience: view.audience, isOperator: view.audience !== "member" }),
 }));
 vi.mock("@/lib/queries/useTargets", () => ({ useTargets: () => ({ data: [] }) }));
 
@@ -26,7 +25,7 @@ function mount(extra?: React.ReactNode) {
 const key = (init: KeyboardEventInit, target: Element | Window = window) => fireEvent.keyDown(target, init);
 
 beforeEach(() => {
-  view.audience = "advanced";
+  view.audience = "operator";
 });
 
 describe("Go to's keys", () => {
@@ -80,15 +79,15 @@ describe("Go to's keys", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("lists Basic's pages in Basic and Advanced's in Advanced", () => {
+  it("lists every operator page, and never an operator page to a member", () => {
     const find = () => fireEvent.change(screen.getByRole("combobox"), { target: { value: "pending" } });
-    view.audience = "basic";
+    view.audience = "member";
     const { unmount } = mount();
     key({ key: "/" });
     find();
     expect(screen.queryByRole("option", { name: /Pending changes/ })).not.toBeInTheDocument();
     unmount();
-    view.audience = "advanced";
+    view.audience = "operator";
     mount();
     key({ key: "/" });
     find();

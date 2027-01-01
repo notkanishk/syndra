@@ -7,18 +7,13 @@ import { PersonAccess } from "@/components/people/PersonAccess";
 
 /**
  * A-07 §28, route-service-accounts: a person's page says what kind of account
- * it is, in Advanced, and is where an operator marks one as a service account.
+ * it is, to an operator, and is where an operator marks one as a service account.
  */
 
 const state = vi.hoisted(() => ({
-  advanced: true,
   user: {} as Record<string, unknown>,
 }));
 
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => state.advanced,
-  useUiView: () => ({ revealInAdvanced: vi.fn() }),
-}));
 vi.mock("@/lib/queries/useUpstream", () => ({
   useUpstreamUserGrants: () => ({ data: { items: [], total: 0 }, isLoading: false, error: null }),
 }));
@@ -51,7 +46,6 @@ function renderPerson(isOperator = true) {
 }
 
 beforeEach(() => {
-  state.advanced = true;
   state.user = { id: "u1", name: "Cody Rhodes", email: "cody@example.edu", title: "", team: "", status: "active", avatar: "PN" };
 });
 afterEach(cleanup);
@@ -75,13 +69,7 @@ describe("This account · Kind", () => {
     expect(within(seat).getByRole("button", { name: "Mark as a service account" })).toBeInTheDocument();
   });
 
-  it("is Advanced, and an operator's: Basic and a member never see it", () => {
-    state.advanced = false;
-    renderPerson();
-    expect(screen.queryByText("This account")).not.toBeInTheDocument();
-
-    cleanup();
-    state.advanced = true;
+  it("is an operator's: a member never sees it", () => {
     renderPerson(false);
     expect(screen.queryByText("This account")).not.toBeInTheDocument();
   });

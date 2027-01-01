@@ -6,19 +6,12 @@ import { OPEN_GO_TO } from "@/components/shell/GoToHost";
 import { TopBar } from "@/components/shell/TopBar";
 import type { SessionUser } from "@/lib/session";
 
-const view = vi.hoisted(() => ({ audience: "basic" as string, isOperator: true }));
+const view = vi.hoisted(() => ({ audience: "operator" as string, isOperator: true }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/users" }));
 vi.mock("@/lib/page-crumb", () => ({ usePageCrumb: () => ({ crumb: null }) }));
 vi.mock("@/lib/queries/useFieldSchema", async () => (await import("@/lib/__fixtures__/field-schema-mock")).fieldSchemaMock);
-vi.mock("@/lib/ui-view", () => ({
-  useUiView: () => ({
-    audience: view.audience,
-    view: view.audience === "advanced" ? "advanced" : "basic",
-    isOperator: view.isOperator,
-    setView: () => {},
-  }),
-}));
+vi.mock("@/lib/viewer", () => ({ useViewer: () => ({ audience: view.audience, isOperator: view.isOperator }) }));
 vi.mock("@/components/shell/AccountSheet", () => ({ AccountSheet: () => <span>account</span> }));
 vi.mock("@/components/shell/ThemeToggle", () => ({ ThemeToggle: () => <span>theme</span> }));
 // The rail's read, as the Sidebar tests stand it in: a live reading, so the lamp watches (A-25 moment 3).
@@ -36,7 +29,7 @@ vi.mock("@/components/shell/GoToHost", () => ({ OPEN_GO_TO: "syndra:open-go-to" 
 const session = { id: "u1", name: "Dexter Lumis", email: "dexter@example.edu" } as SessionUser;
 
 beforeEach(() => {
-  view.audience = "basic";
+  view.audience = "operator";
   view.isOperator = true;
 });
 
@@ -45,8 +38,7 @@ describe("the phone's top bar", () => {
   const mark = (c: HTMLElement) => c.querySelector(".syndra-mark");
   const goTo = () => screen.queryByRole("button", { name: /^Go to/ });
 
-  it.each(["basic", "advanced"])("shows the mark and Go to to an operator in %s", (audience) => {
-    view.audience = audience;
+  it("shows the mark and Go to to an operator", () => {
     const { container } = render(<TopBar session={session} />);
     expect(mark(container)).toBeTruthy();
     expect(goTo()).toBeTruthy();
@@ -91,14 +83,13 @@ describe("the phone's top bar", () => {
   });
 
   it.each([
-    ["basic", true, true],
-    ["advanced", true, false],
-    ["member", false, false],
-  ])("under 360px hides the crumb only where it has no room (%s)", (audience, operator, hidden) => {
+    ["operator", true],
+    ["member", false],
+  ])("under 360px keeps the crumb (%s): with no switch in the bar it has room", (audience, operator) => {
     view.audience = audience;
     view.isOperator = operator;
     render(<TopBar session={session} />);
     const crumb = screen.getByRole("navigation", { name: "Where you are" });
-    expect(crumb.classList.contains("max-narrow:invisible")).toBe(hidden);
+    expect(crumb.classList.contains("max-narrow:invisible")).toBe(false);
   });
 });

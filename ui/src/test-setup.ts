@@ -66,7 +66,7 @@ installMatchMedia();
 // and only the harness disagrees.
 //
 // Everything in this product that remembers a choice goes through it — the
-// theme, the Basic/Advanced view, the drift chime — so none of them could be
+// theme, the drift chime — so none of them could be
 // tested until this existed, and none of them were.
 const memoryStorage = (): Storage => {
   const entries = new Map<string, string>();

@@ -9,7 +9,6 @@ import { UserName } from "@/components/names";
 import { projectLabel } from "@/components/names/Unresolved";
 import { EmptyState, RowSkeleton } from "@/components/states";
 import { ReadGate } from "@/components/states/ReadGate";
-import { AdvancedLink } from "@/components/ui/AdvancedLink";
 import { ArrowLink } from "@/components/ui/ArrowLink";
 import { Card, CardGrid, CardHeader, CardHeaderLink } from "@/components/ui/Card";
 import { StatCard } from "@/components/ui/StatCard";
@@ -217,7 +216,7 @@ function GapRow({
   }
 
   return (
-    <AdvancedLink
+    <Link
       href={href}
       className="row-divider flex items-baseline gap-3 px-5 py-3.5 hover-tint"
     >
@@ -225,7 +224,7 @@ function GapRow({
       <span className="text-body">{headline}</span>
       <span className="flex-1" />
       <span className="text-small text-faint">{note}</span>
-    </AdvancedLink>
+    </Link>
   );
 }
 

@@ -30,27 +30,16 @@ export interface QueueCleared<T> {
  * counts as theirs. It is still never claimed on arrival or on a refresh.
  *
  * Clears itself when the queue fills again.
- *
- * `scope` is what the queue is of (Home's view, Basic or Advanced): when it
- * changes, the queue is a different one, so what it holds now is simply taken
- * as seen. A switch to a view with less in it never reads as having emptied it.
  */
-export function useQueueCleared<T>(items: T[], ready: boolean, anyOwnAct = false, scope?: unknown) {
+export function useQueueCleared<T>(items: T[], ready: boolean, anyOwnAct = false) {
   const [seen, setSeen] = useState<T[]>([]);
   const [cleared, setCleared] = useState<QueueCleared<T> | null>(null);
-  const [scoped, setScoped] = useState(scope);
   const sending = useRef<{ count: number; at: number } | null>(null);
   // When the queue last filled (or arrived): a write of theirs from before that is not what emptied it now.
   const armed = useRef(0);
   const clearings = useRef(0);
 
-  if (scope !== scoped) {
-    setScoped(scope);
-    setSeen(items);
-    if (cleared) setCleared(null);
-    armed.current = Date.now();
-    sending.current = null;
-  } else if (ready && items.length > 0 && !sameItems(items, seen)) {
+  if (ready && items.length > 0 && !sameItems(items, seen)) {
     if (cleared || seen.length === 0) {
       armed.current = Date.now();
       sending.current = null;

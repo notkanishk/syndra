@@ -76,3 +76,18 @@ export function glideTo(target: HTMLElement): Promise<boolean> {
     requestAnimationFrame(step);
   });
 }
+
+/**
+ * Glides to the panel with this id and moves focus there, so a reader who pressed a button that moved
+ * the page continues from the panel it showed, not from a button that has scrolled away. A panel that
+ * is not focusable by itself takes tabindex -1 (focusable by script, not a Tab stop).
+ */
+export function revealPanel(panelId: string) {
+  const target = document.getElementById(panelId);
+  if (!target) return;
+  void glideTo(target).then((landed) => {
+    if (!landed) return;
+    if (!target.matches("a[href], button, input, select, textarea, [tabindex]")) target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+  });
+}

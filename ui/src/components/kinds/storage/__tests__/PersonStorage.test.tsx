@@ -9,15 +9,10 @@ import type { PersonTargetView, ReadView, StorageStatus } from "@/lib/queries/us
 
 const state = vi.hoisted(() => ({
   views: { data: undefined as unknown, error: null as unknown, refetch: () => {} },
-  advanced: false,
 }));
 
 vi.mock("@/lib/queries/useMyStorage", () => ({ usePersonTargets: () => state.views, usePersonTargetsAgain: () => ({ press: async () => {}, pending: false, error: null }) }));
 vi.mock("@/lib/queries/useTargets", () => ({ useTargets: () => ({ data: [{ target: "truenas", name: "TrueNAS", kind: "storage" }] }) }));
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => state.advanced,
-  useUiView: () => ({ view: "basic", setView: () => {} }),
-}));
 vi.mock("@/lib/queries/useNameResolver", () => ({
   useNameResolver: () => ({ resolveRole: (_p: string, k: string) => ({ value: { display_name: k === "lead" ? "Fabrication lead" : k } }) }),
 }));
@@ -92,7 +87,6 @@ function rowOf(label: string) {
 
 beforeEach(() => {
   state.views = { data: undefined, error: null, refetch: () => {} };
-  state.advanced = false;
 });
 
 describe("a person's network storage (A-10 Part 1)", () => {

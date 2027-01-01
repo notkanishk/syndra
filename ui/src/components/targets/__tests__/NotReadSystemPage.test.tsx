@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import ConnectedSystemsPage from "@/app/system/targets/page";
 import { TargetOverview } from "@/components/targets/TargetOverview";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 import type { TargetSummary } from "@/lib/queries/useTargets";
 import { asRead, NONE } from "@/test-utils/wire";
 
@@ -80,9 +80,9 @@ vi.mock("@/lib/queries/useFieldSchema", async (orig) => (await import("@/lib/__f
 const wrap = (ui: React.ReactNode) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <UiViewProvider isOperator initialView="advanced">
+      <ViewerProvider isOperator>
         {ui}
-      </UiViewProvider>
+      </ViewerProvider>
     </QueryClientProvider>,
   );
 

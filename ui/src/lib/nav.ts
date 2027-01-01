@@ -8,8 +8,8 @@
  * operator's cursor; that is prohibited here, and this file is why it can't
  * come back: the arrays are static and the counts are looked up by key.
  *
- * Switching Basic → Advanced APPENDS sections. It never reorders or renames
- * what was already there.
+ * One operator nav. The Basic view was retired on 2 Jan 2027 (owner): members
+ * have their own rail, so the console is for operators and shows all of it.
  */
 
 import { sortByName } from "@/lib/sort";
@@ -17,8 +17,7 @@ import { sortByName } from "@/lib/sort";
 /** What the storage page is called, said once. */
 export const STORAGE_LABEL = "Network storage";
 
-export type UiView = "basic" | "advanced";
-export type Audience = UiView | "member";
+export type Audience = "operator" | "member";
 
 /** Keys of GET /api/v1/governance/indicators. */
 export type IndicatorKey =
@@ -55,14 +54,11 @@ export interface NavLeaf {
    * /projects/{id}/roles/{key} is Roles, and a prefix cannot tell them apart.
    */
   pattern?: RegExp;
-  /** Set by `operatorNav`: this row is in Advanced and not in Basic. */
-  advancedOnly?: boolean;
   /**
    * This row also carries the retry pill (`retryBadge`): amber with the count
    * while Syndra sends changes again on its own, danger once it gave up on
    * one nobody has marked seen. Static, like every seat here; only its value
-   * moves. Home carries it so Basic, which has no Pending changes row, is
-   * always in the know (owner, 5 Nov 2026).
+   * moves. Home carries it as well as Pending changes (owner, 5 Nov 2026).
    */
   retries?: boolean;
   /**
@@ -92,8 +88,6 @@ export interface NavGroup {
   /** A section label, not a link. */
   label: string;
   children: NavLeaf[];
-  /** Set by `operatorNav`: this whole section is in Advanced and not in Basic. */
-  advancedOnly?: boolean;
 }
 
 export type NavEntry = NavLeaf | NavGroup;
@@ -110,8 +104,8 @@ const group = (label: string, children: NavLeaf[]): NavGroup => ({
   children,
 });
 
-/** Basic — the everyday surface. Four destinations. */
-export const BASIC_NAV: NavEntry[] = [
+/** The operator's rail: the everyday work first, then the machine that acts on everyone. */
+export const OPERATOR_NAV: NavEntry[] = [
   leaf("Home", "/", { retries: true }),
   leaf("People", "/users", { pattern: /^\/users(\/|$)/ }),
   group("Access", [
@@ -120,11 +114,6 @@ export const BASIC_NAV: NavEntry[] = [
     leaf("Apps", "/applications", { pattern: /^\/applications(\/|$)/ }),
   ]),
   leaf("Requests", "/requests", { indicator: "pending_requests", tone: "accent" }),
-];
-
-/** Advanced — everything in Basic, plus the machine that acts on everyone. */
-export const ADVANCED_NAV: NavEntry[] = [
-  ...BASIC_NAV,
   leaf("Bundles", "/bundles", { pattern: /^\/bundles(\/|$)/ }),
   // N18, 3a: the things that give access at top level; a Changes group for
   // what Syndra sends, what it sent, and which roles wait for you.
@@ -205,8 +194,8 @@ export const ADVANCED_NAV: NavEntry[] = [
  * explained.
  */
 export function targetNav(targets: readonly NavSystem[]): NavEntry[] {
-  if (targets.length === 0) return ADVANCED_NAV;
-  return ADVANCED_NAV.map((entry) => {
+  if (targets.length === 0) return OPERATOR_NAV;
+  return OPERATOR_NAV.map((entry) => {
     if (entry.kind !== "group" || entry.label !== "System") return entry;
     return group("System", [
       // Zitadel, then Connected systems — the two static rows — and
@@ -220,28 +209,6 @@ export function targetNav(targets: readonly NavSystem[]): NavEntry[] {
       ...entry.children.slice(2),
     ]);
   });
-}
-
-/**
- * What an operator's rail and sheet draw, whichever view is on: Advanced's
- * whole tree, in Advanced's order, each part Basic does not have marked
- * `advancedOnly`. The rail wraps those parts in an Unfold that follows the
- * view (A-08 §3), so a row both views share is the same row in both and
- * never remounts. Derived from the two lists above, never restated: a row
- * added to `ADVANCED_NAV` is Advanced-only until it is added to Basic.
- *
- * A group Basic does not have is marked as a whole (its rows follow it); in a
- * group both views have, each row is judged on its own.
- */
-export function operatorNav(targets: readonly NavSystem[]): NavEntry[] {
-  const basicLeaves = new Set(navLeaves(BASIC_NAV).map((entry) => entry.href));
-  const basicGroups = new Set(BASIC_NAV.flatMap((entry) => (entry.kind === "group" ? [entry.label] : [])));
-  const mark = (entry: NavLeaf): NavLeaf => ({ ...entry, advancedOnly: !basicLeaves.has(entry.href) });
-  return targetNav(targets).map((entry) =>
-    entry.kind === "leaf"
-      ? mark(entry)
-      : { ...entry, advancedOnly: !basicGroups.has(entry.label), children: entry.children.map(mark) },
-  );
 }
 
 /**
@@ -261,8 +228,7 @@ export function targetLabel(target: string): string {
 /**
  * Member — three destinations, then one row per connected system that is not
  * storage. No Home: a member's landing IS their access, so a separate landing
- * would be an empty room in front of the only room. The view switch is not
- * rendered for members at all.
+ * would be an empty room in front of the only room.
  *
  * This comment said "two" until the storage row shipped, which is the same
  * drift that put the row in the rail and not in the middleware — a developer
@@ -348,8 +314,7 @@ export function accountNav(systems: readonly NavSystem[]): NavLeaf[] {
 }
 
 export function navFor(audience: Audience): NavEntry[] {
-  if (audience === "member") return MEMBER_NAV;
-  return audience === "advanced" ? ADVANCED_NAV : BASIC_NAV;
+  return audience === "member" ? MEMBER_NAV : OPERATOR_NAV;
 }
 
 /** True when `pathname` belongs to this nav row. */
@@ -358,20 +323,6 @@ export function leafMatches(item: NavLeaf, pathname: string): boolean {
   if (pathname === item.href) return true;
   if (item.pattern) return item.pattern.test(pathname);
   return item.href !== "/" && pathname.startsWith(`${item.href}/`);
-}
-
-/**
- * True when `href` goes to a page only Advanced's rail has a row for. Judged by
- * the two lists above, never restated: a route Basic's rail claims is Basic's,
- * one only Advanced's rail claims is Advanced-only. A connected system's own
- * pages are dynamic rows `targetNav` adds, so the System group is named here.
- * Query and hash never decide it (A-20 P10).
- */
-export function isAdvancedOnly(href: string): boolean {
-  const path = href.split(/[?#]/)[0];
-  if (!path.startsWith("/")) return false;
-  if (navLeaves(BASIC_NAV).some((entry) => leafMatches(entry, path))) return false;
-  return /^\/system(\/|$)/.test(path) || navLeaves(ADVANCED_NAV).some((entry) => leafMatches(entry, path));
 }
 
 /** Flattens a nav tree to its leaves, preserving order. */
@@ -440,10 +391,6 @@ export function crumbsFor(
   // The target stays a LINK on its sub-routes, because the likeliest move after
   // opening a target's mappings is going back to the page you opened them from.
   //
-  // Not gated on `audience === "advanced"` any more: the target's own routes
-  // live under System, an Advanced-only section, but the crumb names the PAGE,
-  // not the sidebar — an operator who followed a link there in Basic still
-  // needs to know where they are.
   // `nameOf` is the roster's name when the caller has it (TopBar), else the
   // id title-cased; undefined while the roster is being read, and then the
   // target is not crumbed yet, so the id is never drawn and then replaced.
@@ -462,21 +409,9 @@ export function crumbsFor(
   // replaces an id.
 
   const own = findCrumb(navFor(audience), pathname);
-  if (own.length > 0) return own;
-
-  // The view toggle governs the SIDEBAR, not the page's own name. Basic is a
-  // subset of Advanced's tree (`ADVANCED_NAV = [...BASIC_NAV, ...]`), so an
-  // operator in Basic who reaches an Advanced-only page (a link, a bookmark, a
-  // direct URL) still landed somewhere real — looking it up in the full
-  // operator nav is what keeps the crumb the page's own name instead of the
-  // "Syndra" fallback below. A member's tree is not a subset of anything here,
-  // so this stays out of that case.
-  if (audience !== "member") {
-    const operator = findCrumb(ADVANCED_NAV, pathname);
-    return operator.length > 0 ? operator : findCrumb(ACCOUNT_NAV, pathname);
-  }
-
-  return [];
+  if (own.length > 0 || audience === "member") return own;
+  // An operator's own pages sit behind the account sheet, not the rail.
+  return findCrumb(ACCOUNT_NAV, pathname);
 }
 
 function findCrumb(entries: NavEntry[], pathname: string): Crumb[] {

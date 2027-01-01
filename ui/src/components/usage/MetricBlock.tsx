@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import * as copy from "@/components/usage/copy";
 import { addDays } from "@/components/insights/days";
 import { Band, cellWords } from "@/components/usage/Band";
-import { AdvancedLink } from "@/components/ui/AdvancedLink";
+import Link from "next/link";
 import { Crossfade } from "@/lib/motion";
 import type { StatsMetric, StatsSeries, UsageWindows } from "@/lib/queries/useStats";
 import { CAP, capText, change, dayWords, daysSince, formatValue, gapLines, gapsShown, plot, seriesName, windowDays, type Plot } from "@/lib/usage";
@@ -67,9 +67,9 @@ function Figure({ value, said, second, opens }: { value?: string; said: string; 
         ) : (
           <span data-figure className="block text-small leading-none @tablet:text-right">
             {opens ? (
-              <AdvancedLink href={opens} aria-label={copy.opensUsage(said)} className="link-hover">
+              <Link href={opens} aria-label={copy.opensUsage(said)} className="link-hover">
                 {face}
-              </AdvancedLink>
+              </Link>
             ) : (
               face
             )}{" "}

@@ -31,7 +31,7 @@ import { holdersLine, holdersToneClass, peopleSuffix } from "@/lib/holders";
 
 /**
  * S1 · Bundles (1c): a list, like Projects, and a page for each bundle.
- * Advanced, because this is the machine that acts on everyone: publishing a
+ * The machine that acts on everyone: publishing a
  * version can change access for every holder at once.
  *
  * Name, what it's for, then Roles and People in the number seats. What needs

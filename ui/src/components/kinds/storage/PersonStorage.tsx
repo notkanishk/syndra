@@ -32,10 +32,8 @@ import { Meter } from "@/components/ui/Meter";
 import { HomeMonth } from "@/components/usage/UsageCard";
 import { drawsHome } from "@/components/kinds/storage/limits";
 import { administersLine } from "@/components/kinds/storage/captions";
-import { Tinted } from "@/lib/motion";
 import type { PersonTargetView, RoleSource, StorageStatus, StoragePlace } from "@/lib/queries/useMyStorage";
 import { sortByName } from "@/lib/sort";
-import { useIsAdvanced } from "@/lib/ui-view";
 
 /**
  * A person's network storage, for operators (A-10 Part 1): one read-only card
@@ -380,7 +378,6 @@ function folderName(place: StoragePlace) {
 }
 
 function FolderList({ places, roleNames }: { places: StoragePlace[]; roleNames: (r: RoleSource[] | undefined) => string[] }) {
-  const advanced = useIsAdvanced();
   if (places.length === 0) return <span className="text-muted">None yet</span>;
   return (
     <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
@@ -393,11 +390,9 @@ function FolderList({ places, roleNames }: { places: StoragePlace[]; roleNames: 
               <span className="text-small text-muted">{p.access === "change" ? "Can change files" : "Read only"}</span>
               {roles.length > 0 && <span className="text-small text-faint">from {formatList(roles)}</span>}
             </span>
-            <Tinted show={advanced}>
-              <span className="block font-mono text-fine text-faint [overflow-wrap:anywhere]">
-                {[p.share, p.folder].filter(Boolean).join("/")}
-              </span>
-            </Tinted>
+            <span className="block font-mono text-fine text-faint [overflow-wrap:anywhere]">
+              {[p.share, p.folder].filter(Boolean).join("/")}
+            </span>
           </li>
         );
       })}

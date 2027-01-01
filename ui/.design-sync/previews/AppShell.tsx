@@ -2,8 +2,7 @@
 // Moves: Nothing moves in the frame. Still: the same.
 // Phone: The sidebar gives way to TouchNav; the page takes the full width.
 // moves:end
-import { useEffect } from "react";
-import { AppShell, Badge, Button, Card, CardHeader, CardRow, PageHeader, SyndraRoot, useUiView } from "ui";
+import { AppShell, Badge, Button, Card, CardHeader, CardRow, PageHeader, SyndraRoot } from "ui";
 
 const operator = {
   id: "284019337710552064",
@@ -34,18 +33,10 @@ const frame = { margin: -24, height: "100dvh", overflow: "hidden" } as const;
 const name = { width: 170, fontSize: "var(--text-body)", fontWeight: 600 } as const;
 const muted = { flex: 1, fontSize: "var(--text-body)", color: "var(--muted)" } as const;
 
-/** Pins the operator's view; AppShell's own UiViewProvider persists it, so every cell sets its own. */
-function View({ view }: { view: "basic" | "advanced" }) {
-  const { setView } = useUiView();
-  useEffect(() => setView(view), [setView, view]);
-  return null;
-}
-
-export const OperatorBasic = () => (
+export const Operator = () => (
   <SyndraRoot pathname="/users">
     <div style={frame}>
       <AppShell session={operator}>
-        <View view="basic" />
         <PageHeader
           title="People"
           lede="Everyone who has signed in with a university Google account, and the access they hold."
@@ -74,34 +65,7 @@ export const OperatorBasic = () => (
   </SyndraRoot>
 );
 
-export const OperatorAdvanced = () => (
-  <SyndraRoot pathname="/governance/drift">
-    <div style={frame}>
-      <AppShell session={operator}>
-        <View view="advanced" />
-        <PageHeader
-          title="Drift"
-          lede="Changes in Zitadel that Syndra did not make. Each one needs a decision: keep it, or put it back."
-        />
-        <Card>
-          <CardHeader title="Unexplained changes" count={2} tone="danger" />
-          <CardRow first>
-            <div style={name}>Finn Balor</div>
-            <div style={muted}>Electronics bench · Operator added in Zitadel</div>
-            <Button size="sm" variant="outline">Review</Button>
-          </CardRow>
-          <CardRow>
-            <div style={name}>Chad Gable</div>
-            <div style={muted}>3D printers · Member removed in Zitadel</div>
-            <Button size="sm" variant="outline">Review</Button>
-          </CardRow>
-        </Card>
-      </AppShell>
-    </div>
-  </SyndraRoot>
-);
-
-/** A member gets the shell without the view switch, and their own three destinations. */
+/** A member gets the shell with their own three destinations. */
 export const Member = () => (
   <SyndraRoot pathname="/">
     <div style={frame}>

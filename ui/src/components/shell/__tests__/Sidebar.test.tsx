@@ -4,10 +4,11 @@ import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import Sidebar from "@/components/shell/Sidebar";
+import { navLeaves, OPERATOR_NAV } from "@/lib/nav";
 import type { Indicators } from "@/lib/queries/useIndicators";
 
 const pathname = vi.hoisted(() => ({ value: "/" }));
-const view = vi.hoisted(() => ({ audience: "basic" as string, isOperator: true }));
+const view = vi.hoisted(() => ({ audience: "operator" as string, isOperator: true }));
 const indicators = vi.hoisted(() => ({
   data: undefined as Indicators | undefined,
   isPlaceholderData: false,
@@ -16,9 +17,7 @@ const targets = vi.hoisted(() => ({ data: [] as Array<{ target: string; name: st
 const mine = vi.hoisted(() => ({ data: [] as Array<{ target: string; name: string; kind?: string }> }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => pathname.value }));
-vi.mock("@/lib/ui-view", () => ({
-  useUiView: () => ({ ...view, view: "basic", setView: () => {}, revealInAdvanced: () => {} }),
-}));
+vi.mock("@/lib/viewer", () => ({ useViewer: () => view }));
 vi.mock("@/lib/queries/useTargets", () => ({
   useTargets: () => targets,
 }));
@@ -47,7 +46,7 @@ function railOrder(): string[] {
 
 beforeEach(() => {
   pathname.value = "/";
-  view.audience = "basic";
+  view.audience = "operator";
   view.isOperator = true;
   indicators.data = undefined;
   indicators.isPlaceholderData = false;
@@ -70,7 +69,7 @@ describe("the rail's stable structure", () => {
     revocations_escalated: false,
     zitadel_reachable: true,
     };
-    view.audience = "advanced";
+    view.audience = "operator";
     const { unmount } = renderRail();
     const quiet = railOrder();
     unmount();
@@ -100,7 +99,7 @@ describe("the rail's stable structure", () => {
     revocations_escalated: false,
     zitadel_reachable: true,
     };
-    view.audience = "advanced";
+    view.audience = "operator";
     renderRail();
 
     const drift = screen.getByRole("link", { name: /Drift/ });
@@ -122,32 +121,28 @@ describe("the rail's stable structure", () => {
       zitadel_reachable: true,
     };
     indicators.isPlaceholderData = true;
-    view.audience = "advanced";
+    view.audience = "operator";
     renderRail();
 
     expect(screen.getByRole("link", { name: /Drift/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Drift/ }).textContent).not.toContain("0");
   });
 
-  it("renders Advanced as an append: Basic's rows, in order, then more", () => {
-    const basicRail = renderRail();
-    const basic = railOrder();
-    // A-17 §2.1: no view pill beside the logo; the top bar's ViewSwitch says it once.
-    expect(screen.queryByText("Basic")).toBeNull();
-    basicRail.unmount();
-
-    view.audience = "advanced";
-    renderRail();
-    const advanced = railOrder();
-    expect(advanced.slice(0, basic.length)).toEqual(basic);
-    expect(advanced).toContain("Drift");
+  // The Basic view was retired on 2 Jan 2027 (owner): an operator's rail is the whole nav, in its
+  // order, with nothing folded and no view to switch.
+  it("draws every operator row, in order, with no view control", () => {
+    const { container } = renderRail();
+    expect(railOrder()).toEqual(navLeaves(OPERATOR_NAV).map((leaf) => leaf.label));
+    expect(container.querySelector(".unfold")).toBeNull();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByText(/^(Basic|Advanced)$/)).toBeNull();
   });
 
   // N18 (3a, 13 Oct 2026): Insights, Bundles and Automatic rules are top level
   // and Changes is its own group. The boards' older shells draw an AUTOMATION
   // group with an Access map; that is the superseded shape.
-  it("draws Advanced's Changes group and no Automation group or Access map", () => {
-    view.audience = "advanced";
+  it("draws the Changes group and no Automation group or Access map", () => {
+    view.audience = "operator";
     renderRail();
     const order = railOrder();
 
@@ -210,7 +205,7 @@ describe("the rail's stable structure", () => {
 // this operator's data looks like, and the retired bridge's row is gone.
 describe("the rail's target rows", () => {
   it("renders a row per registered add-on and none for the retired bridge", () => {
-    view.audience = "advanced";
+    view.audience = "operator";
     view.isOperator = true;
     targets.data = [{ target: "truenas", name: "TrueNAS" }, { target: "unifi", name: "UniFi Access" }];
     renderRail();
@@ -221,7 +216,7 @@ describe("the rail's target rows", () => {
   });
 
   it("renders those rows with no data of any kind behind them", () => {
-    view.audience = "advanced";
+    view.audience = "operator";
     view.isOperator = true;
     targets.data = [{ target: "truenas", name: "TrueNAS" }];
     // No indicators, no inventory, nobody bound. The row is a deployment fact.

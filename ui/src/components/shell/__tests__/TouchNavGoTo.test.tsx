@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { OPEN_GO_TO } from "@/components/shell/GoToHost";
 import { TouchNav } from "@/components/shell/TouchNav";
@@ -9,11 +9,9 @@ import { NAME_CATALOG_KEY } from "@/lib/queries/useNameCatalog";
 
 /** A-19 P4 on a phone, as chosen (A-26 §0): one Go to. The sheet opens it; it is not a second one. */
 
-const view = vi.hoisted(() => ({ audience: "advanced" as string }));
-
 vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
-vi.mock("@/lib/ui-view", () => ({
-  useUiView: () => ({ audience: view.audience, isOperator: true, view: view.audience, setView: () => {}, revealInAdvanced: () => {} }),
+vi.mock("@/lib/viewer", () => ({
+  useViewer: () => ({ audience: "operator", isOperator: true }),
 }));
 vi.mock("next/link", () => ({
   default: ({ href, replace, children, ...rest }: React.ComponentProps<"a"> & { replace?: boolean }) => (
@@ -43,10 +41,6 @@ function openSheet() {
   fireEvent.click(screen.getByRole("button", { name: /Go to|Home/ }));
   return screen.getByRole("dialog", { name: "Go to a page" });
 }
-
-beforeEach(() => {
-  view.audience = "advanced";
-});
 
 describe("the phone's Go to sheet: one Go to (A-26 §0)", () => {
   it("has a door to Go to at the top, above the page list it keeps, and no second Go to inside it", () => {

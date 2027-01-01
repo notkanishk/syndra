@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ResolvedProjectName } from "@/components/names/ProjectName";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 
 /**
  * A person's access view groups roles under a project name the backend
@@ -22,9 +22,9 @@ describe("ResolvedProjectName", () => {
 
   it("labels an unresolved name instead of presenting the raw id as one", () => {
     render(
-      <UiViewProvider isOperator initialView="advanced">
+      <ViewerProvider isOperator>
         <ResolvedProjectName name="382075332397630470" resolved={false} id="382075332397630470" />
-      </UiViewProvider>,
+      </ViewerProvider>,
     );
     expect(screen.getByText("Unknown project")).toBeInTheDocument();
     // Advanced keeps the id on screen — an operator searches by it — just not

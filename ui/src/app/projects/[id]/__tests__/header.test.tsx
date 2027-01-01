@@ -5,9 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import ProjectDetailPage from "@/app/projects/[id]/page";
 
-const state = vi.hoisted(() => ({ loading: true, failed: false, advanced: false, seed: undefined as string | undefined }));
+const state = vi.hoisted(() => ({ loading: true, failed: false, seed: undefined as string | undefined }));
 
-vi.mock("@/lib/ui-view", () => ({ useIsAdvanced: () => state.advanced }));
 vi.mock("@/lib/queries/seed", () => ({ useSeededProjectName: () => state.seed }));
 vi.mock("@/lib/page-crumb", () => ({ useCrumb: () => {} }));
 vi.mock("@/components/projects/ProjectClaimDefault", () => ({ ProjectClaimDefault: () => null }));
@@ -44,7 +43,6 @@ async function renderPage() {
 beforeEach(() => {
   state.loading = true;
   state.failed = false;
-  state.advanced = false;
   state.seed = undefined;
 });
 
@@ -59,11 +57,11 @@ describe("a project's header", () => {
     expect(document.querySelector("h1 .skeleton-bar")).not.toBeNull();
   });
 
-  it("names the project and prints no id in Basic once loaded", async () => {
+  it("names the project and keeps its id once loaded", async () => {
     state.loading = false;
     await renderPage();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Laser Lab");
-    expect(screen.queryByText("p-9001")).not.toBeInTheDocument();
+    expect(screen.getByText("p-9001")).toBeInTheDocument();
   });
 
   // A list that failed has said nothing about whether the project exists.
@@ -91,12 +89,5 @@ describe("a project's header", () => {
     );
     expect(await screen.findByText("Couldn't load this project.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Laser Lab");
-  });
-
-  it("keeps the id in Advanced", async () => {
-    state.loading = false;
-    state.advanced = true;
-    await renderPage();
-    expect(screen.getByText("p-9001")).toBeInTheDocument();
   });
 });

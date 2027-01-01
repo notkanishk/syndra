@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { UiViewProvider } from "@/lib/ui-view";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { ViewerProvider } from "@/lib/viewer";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TargetOverview } from "@/components/targets/TargetOverview";
 import { expectFullStrength } from "@/test-utils/fullStrength";
 import { makeProxyFetch } from "@/test-utils/proxyFetch";
-import { OVERVIEW_NEXT, RETENTION_TITLE } from "@/components/usage/copy";
+import { RETENTION_TITLE } from "@/components/usage/copy";
 import { targetStats } from "@/components/usage/__tests__/fixtures";
 import type { AccountHome, TargetHealthWire, TargetInventory, TargetSetting, TargetSummary } from "@/lib/queries/useTargets";
 import type { WireRead } from "@/lib/queries/read";
@@ -185,13 +185,13 @@ function summary(operations: TargetSummary["operations"]): TargetSummary {
   };
 }
 
-function renderTarget(view: "basic" | "advanced" = "advanced") {
+function renderTarget() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <UiViewProvider isOperator initialView={view}>
+      <ViewerProvider isOperator>
         <TargetOverview target="truenas" />
-      </UiViewProvider>
+      </ViewerProvider>
     </QueryClientProvider>,
   );
 }
@@ -540,44 +540,27 @@ describe("one target's page", () => {
     expect(screen.queryByText(/Somebody set that on purpose: startup/)).toBeNull();
   });
 
-  // A paused add-on refuses every change, and Maintenance is the way back. Basic does not show it
-  // (structure never moves with data), so the reach card is the next step: it switches to Advanced.
-  it("gives a paused add-on a next step in both views", () => {
+  // A paused add-on refuses every change, and Maintenance is the way back: the reach card's next
+  // step glides there and moves focus to it.
+  it("gives a paused add-on a next step that lands on Maintenance", async () => {
     state.roster = [summary([])];
     state.health = { reachable: true, lifecycle: "read_only", lifecycle_note: "startup" };
-    const basic = renderTarget("basic");
-    expect(screen.queryByRole("heading", { name: "Maintenance" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Open Maintenance in Advanced" }));
-    expect(screen.getByText("Maintenance")).toBeInTheDocument();
-    expect(document.getElementById("maintenance")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Open Maintenance" })).toBeInTheDocument();
-    basic.unmount();
-
-    renderTarget("advanced");
-    expect(document.getElementById("maintenance")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Open Maintenance" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /in Advanced/ })).toBeNull();
+    renderTarget();
+    const maintenance = document.getElementById("maintenance");
+    expect(maintenance).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open Maintenance" }));
+    await waitFor(() => expect(document.activeElement).toBe(maintenance));
   });
 
-  // R4: Basic hides the machine's words; the sections around them keep their order and their anchors.
-  it("hides the technical parts in Basic without moving or removing any section", () => {
+  // R4: the machine's words are shown beside the operations in words, and every region is jumpable by id.
+  it("shows the technical parts beside the operations in words", () => {
     state.roster = [{ ...summary([{ id: "account.purge", scope: "admin", confirm: true, available: true }]), also_says: ["x-vendor: 1"] }];
     state.health = { reachable: true, lifecycle: "active" };
-    const sections = () => Array.from(document.querySelectorAll("section[id]")).map((x) => x.id);
-    const advanced = renderTarget("advanced");
+    renderTarget();
     expect(screen.getByText("Maintenance")).toBeInTheDocument();
     expect(screen.getByText("What the add-on also says")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Technical detail/ })).toBeInTheDocument();
-    const inAdvanced = sections();
-    advanced.unmount();
-
-    renderTarget("basic");
-    expect(screen.queryByText("Maintenance")).toBeNull();
-    expect(screen.queryByText("What the add-on also says")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Technical detail/ })).toBeNull();
-    // What stays: the operations in words, and every region, in the same order, jumpable by id.
     expect(screen.getByText("Deletes an account")).toBeInTheDocument();
-    expect(sections()).toEqual(inAdvanced);
     expect(screen.getAllByRole("link", { name: /What runs here/ }).length).toBeGreaterThan(0);
   });
 
@@ -1115,9 +1098,9 @@ describe("adopting an account", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const tree = () => (
       <QueryClientProvider client={client}>
-        <UiViewProvider isOperator initialView="advanced">
+        <ViewerProvider isOperator>
           <TargetOverview target="truenas" />
-        </UiViewProvider>
+        </ViewerProvider>
       </QueryClientProvider>
     );
     const { rerender } = render(tree());
@@ -1402,22 +1385,17 @@ describe("while TrueNAS isn't answering", () => {
 });
 
 describe("what has been used here (A-23 R2)", () => {
-  it("keeps the retention control in Advanced only, as the region's last card", async () => {
+  it("keeps the retention control as the region's last card", async () => {
     const stub = makeProxyFetch();
     stub.register("GET", "/api/proxy/targets/truenas/stats", () => ({ ...targetStats(), target: "truenas" }));
     vi.stubGlobal("fetch", stub.fetchImpl);
     state.roster = [summary([])];
     state.health = { reachable: true, lifecycle: "active" };
-    const { unmount } = renderTarget("advanced");
+    renderTarget();
     const region = document.getElementById("stats") as HTMLElement;
     expect(await within(region).findByText(RETENTION_TITLE)).toBeInTheDocument();
     const cards = region.querySelectorAll(".card");
     expect(cards[cards.length - 1]).toHaveTextContent(RETENTION_TITLE);
-    unmount();
-    renderTarget("basic");
-    const basic = document.getElementById("stats") as HTMLElement;
-    expect(await within(basic).findByText(OVERVIEW_NEXT)).toBeInTheDocument();
-    expect(within(basic).queryByText(RETENTION_TITLE)).toBeNull();
     vi.unstubAllGlobals();
   });
 });
@@ -1434,9 +1412,9 @@ describe("every action in its seat (D-1)", () => {
   it("Syndra's reach: Open Maintenance is in the narrow seat, the sentence is the detail under the dot", () => {
     state.roster = [summary([])];
     state.health = { reachable: true, lifecycle: "read_only", lifecycle_note: "startup" };
-    renderTarget("basic");
+    renderTarget();
     const card = cardOf("Syndra's reach");
-    const open = within(card).getByRole("button", { name: "Open Maintenance in Advanced" });
+    const open = within(card).getByRole("button", { name: "Open Maintenance" });
     expect(seatOf(open)).toHaveAttribute("data-seat", "narrow");
     const detail = card.querySelector("[data-row-detail]") as HTMLElement;
     expect(detail).toHaveTextContent(/Syndra can reach TrueNAS, but it is/);

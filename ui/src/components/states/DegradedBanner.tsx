@@ -14,7 +14,7 @@ import { Unfold } from "@/lib/motion";
 import { request } from "@/lib/api-client";
 import { useZitadelReachable } from "@/lib/queries/useIndicators";
 import { formatWhen } from "@/lib/format";
-import { useUiView } from "@/lib/ui-view";
+import { useViewer } from "@/lib/viewer";
 
 interface SystemMode {
   /** "zitadel" when the live directory is answering; "demo" when it is not. */
@@ -173,7 +173,7 @@ export function DegradedBanner({ under = false }: { under?: boolean } = {}) {
  */
 function useSystemMode() {
   // An operator's read: a member's proxy refuses /system/mode, every minute.
-  const { isOperator } = useUiView();
+  const { isOperator } = useViewer();
   const { data } = useQuery({
     queryKey: ["system", "mode"],
     queryFn: () => request<SystemMode>("/system/mode"),

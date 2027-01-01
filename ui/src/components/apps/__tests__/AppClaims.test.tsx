@@ -16,7 +16,6 @@ import type { AppClaimShape, Explanation, Profile } from "@/lib/queries/useClaim
 const api = vi.hoisted(() => ({
   calls: [] as Array<{ path: string; method: string; body?: unknown }>,
   routes: {} as Record<string, (body: unknown) => unknown>,
-  view: { advanced: false },
   signIns: undefined as unknown,
 }));
 
@@ -33,8 +32,8 @@ vi.mock("@/lib/api-client", async (importOriginal) => {
     }),
   };
 });
-vi.mock("@/lib/ui-view", () => ({ useIsAdvanced: () => api.view.advanced, useUiView: () => ({ selfId: "me" }) }));
 vi.mock("@/lib/page-crumb", () => ({ useCrumb: () => {} }));
+vi.mock("@/lib/viewer", () => ({ useViewer: () => ({ audience: "operator", isOperator: true, selfId: "me" }) }));
 vi.mock("@/lib/queries/useSignIns", () => ({
   useAppSignIns: () => ({ data: api.signIns }),
   useLookUpSignIns: () => ({ mutate: () => {}, isPending: false }),
@@ -145,7 +144,6 @@ function renderScreen(id = "a1") {
 
 beforeEach(() => {
   api.calls = [];
-  api.view.advanced = false;
   api.signIns = undefined;
   routes(shapeOf({}));
 });
@@ -158,12 +156,7 @@ describe("an app's header", () => {
     expect(screen.getByRole("heading", { level: 1 }).parentElement).not.toHaveTextContent("301928374650192837");
   });
 
-  it("gives the client id its own copyable row in the tools card, in Advanced only (A-20 P13)", async () => {
-    renderScreen();
-    await screen.findByRole("heading", { level: 1 });
-    expect(screen.queryByText("Client ID")).not.toBeInTheDocument();
-    cleanup();
-    api.view.advanced = true;
+  it("gives the client id its own copyable row in the tools card (A-20 P13)", async () => {
     renderScreen();
     const row = (await screen.findByText("Client ID")).parentElement!;
     expect(within(row).getByText("301928374650192837")).toBeInTheDocument();
@@ -364,14 +357,13 @@ describe("one list of claims (A-16)", () => {
     expect(roles).toHaveTextContent("2 of 3 roles. 2 renamed, 1 left out.");
     // Folded on arrival, even with roles renamed and left out.
     expect(screen.queryByLabelText("NetBird calls Staff")).toBeNull();
-    expect(screen.getByText("In the access token and userinfo. From the NetBird template.")).toBeInTheDocument();
+    expect(screen.getByText("From the NetBird template.")).toBeInTheDocument();
     // Gone: the Claim rows fold, the roles type-label.
     expect(screen.queryByRole("button", { name: /Claim rows/ })).toBeNull();
     expect(screen.queryByText(/Roles NetBird sees/)).toBeNull();
   });
 
   it("puts the roles claim first and the rest A to Z, whatever order the rows were saved in", async () => {
-    api.view.advanced = true;
     const p: Profile = {
       ...v1,
       claims: [
@@ -389,24 +381,7 @@ describe("one list of claims (A-16)", () => {
     expect(screen.getByRole("button", { name: /^custom_claims/ })).toHaveTextContent("Its groups is the same list of roles.");
   });
 
-  it("in Basic, opens only the roles, to their words and Included: no name, Sent as, Add a claim or Lands in", async () => {
-    routes(shapeOf({ profile: v1, version: { ...shapeOf({}).version!, profile: v1 } }));
-    renderScreen();
-    await openRoles();
-    expect(screen.getByLabelText("NetBird sees Staff")).toBeInTheDocument();
-    // Basic can't rename the roles claim (owner, 4 Nov): the app's own settings point at it.
-    expect(screen.queryByLabelText("Claim name")).toBeNull();
-    expect(screen.queryByRole("radiogroup", { name: "Sent as" })).toBeNull();
-    expect(screen.queryByText("Roles added later")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add a claim" })).toBeNull();
-    expect(screen.queryByText("Lands in")).toBeNull();
-    // The other lines say what they carry and don't open.
-    expect(screen.getByText("custom_claims", { selector: ".type-mono" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^custom_claims/ })).toBeNull();
-  });
-
-  it("in Advanced, opens one line at a time, each to its own editor", async () => {
-    api.view.advanced = true;
+  it("opens one line at a time, each to its own editor", async () => {
     routes(shapeOf({ profile: v1, version: { ...shapeOf({}).version!, profile: v1 } }));
     renderScreen();
     // Add a claim and Lands in sit after the list, nothing to open.
@@ -440,7 +415,6 @@ describe("one list of claims (A-16)", () => {
   });
 
   it("draws each control as its design-system part: outline sm on its own, danger for Remove", async () => {
-    api.view.advanced = true;
     renderScreen();
     await openRoles();
     const outline = "border-line-strong";
@@ -457,7 +431,6 @@ describe("one list of claims (A-16)", () => {
 
 describe("adding a claim (A-16 §3, a menu of finished claims)", () => {
   async function openMenu() {
-    api.view.advanced = true;
     renderScreen();
     fireEvent.click(await screen.findByRole("button", { name: "Add a claim" }));
     return screen.findByRole("listbox", { name: "Add a claim" });
@@ -663,7 +636,6 @@ describe("copying another app's shape", () => {
   }
 
   it("lists what didn't copy, and a row whose role isn't here stops Save, opening its line by itself", async () => {
-    api.view.advanced = true;
     await copyInventory();
     expect(screen.getByRole("button", { name: /^is_admin/ })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("alert")).toHaveTextContent("Admin isn't in Audio. Choose a role from Audio, or remove this row.");
@@ -671,13 +643,6 @@ describe("copying another app's shape", () => {
     expect(screen.getByText(/to save\./)).toHaveTextContent("Fix is_admin to save.");
     // Said under the list too.
     expect(screen.getAllByText(/Not in this project, so not copied/).length).toBeGreaterThan(0);
-  });
-
-  it("in Basic, says where the row that stops Save is, without showing it", async () => {
-    await copyInventory();
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-    expect(screen.getByText(/to save\./)).toHaveTextContent("Fix is_admin in Advanced to save.");
   });
 });
 
@@ -715,7 +680,7 @@ describe("an app with no shape of its own", () => {
     const start = screen.getByRole("button", { name: "Start from GitLab" });
     await waitFor(() => expect(start).toBeEnabled());
     fireEvent.click(start);
-    expect(await screen.findByText("In the ID token and userinfo. From the GitLab template, as a draft. Not saved yet.")).toBeInTheDocument();
+    expect(await screen.findByText("From the GitLab template, as a draft. Not saved yet.")).toBeInTheDocument();
     expect(screen.getByText("groups", { selector: ".type-mono" })).toBeInTheDocument();
     // A first shape on the default is never breaking: Save needs no tick.
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

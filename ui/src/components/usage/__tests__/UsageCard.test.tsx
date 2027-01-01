@@ -12,18 +12,18 @@ import { insightsUsageHref } from "@/components/usage/InsightsUsage";
 import { HomeMonth, UsageCard, ViewUsage } from "@/components/usage/UsageCard";
 import { formatRelative } from "@/lib/format";
 import type { StatsGap, StatsMetric } from "@/lib/queries/useStats";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 import { dayWords, formatValue } from "@/lib/usage";
 import { motionInTests } from "@/test-utils/motion";
 import { makeProxyFetch } from "@/test-utils/proxyFetch";
 
 import { ago, GAP, GIB, homeBytes, readNow, sessions, targetStats, view, windows } from "./fixtures";
 
-const withQuery = (ui: ReactElement, advanced = false) => (
+const withQuery = (ui: ReactElement, operator = true) => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <UiViewProvider isOperator initialView={advanced ? "advanced" : "basic"}>
+    <ViewerProvider isOperator={operator}>
       {ui}
-    </UiViewProvider>
+    </ViewerProvider>
   </QueryClientProvider>
 );
 afterEach(() => {
@@ -528,7 +528,7 @@ describe("the target overview", () => {
     expect(screen.getByText(copy.lastCounted(formatRelative(new Date(Date.now() - 4 * 60_000).toISOString())))).toBeInTheDocument();
   });
 
-  it("says what the last count did not keep only in Advanced, inside the fold", async () => {
+  it("says what the last count did not keep to an operator only, inside the fold", async () => {
     stubStats(targetStats());
     const { unmount } = render(withQuery(<TargetStats target="gym" />, true));
     await screen.findByText("61");

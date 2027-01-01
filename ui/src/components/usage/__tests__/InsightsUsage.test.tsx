@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { InsightsUsage, insightsUsageHref } from "@/components/usage/InsightsUsage";
 import * as copy from "@/components/usage/copy";
 import { UNKNOWN_ACCOUNT } from "@/components/names/Unresolved";
-import { ADVANCED_NAV, BASIC_NAV, type NavEntry } from "@/lib/nav";
+import { MEMBER_NAV, OPERATOR_NAV, type NavEntry } from "@/lib/nav";
 import type { InsightsStats } from "@/lib/queries/useStats";
 import { dayWords } from "@/lib/usage";
 import { makeProxyFetch } from "@/test-utils/proxyFetch";
@@ -188,11 +188,11 @@ describe("a system's totals link here, at that system (A-23 O2)", () => {
   });
 });
 
-describe("Insights is in the Advanced view only", () => {
+describe("Insights is an operator's", () => {
   const hrefs = (nav: NavEntry[]): string[] => nav.flatMap((e) => (e.kind === "leaf" ? [e.href] : e.children.map((c) => c.href)));
-  it("is in Advanced's navigation and not in Basic's", () => {
-    expect(hrefs(ADVANCED_NAV)).toContain("/insights");
-    expect(hrefs(BASIC_NAV)).not.toContain("/insights");
+  it("is in the operator's navigation and not in a member's", () => {
+    expect(hrefs(OPERATOR_NAV)).toContain("/insights");
+    expect(hrefs(MEMBER_NAV)).not.toContain("/insights");
   });
 });
 

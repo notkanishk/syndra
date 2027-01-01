@@ -5,7 +5,6 @@ import { useState } from "react";
 
 import { EmptyState, ListStates } from "@/components/states";
 import { CopyableValue } from "@/components/ui/CopyableValue";
-import { AdvancedOnly } from "@/components/ui/AdvancedOnly";
 import { TechnicalDetail } from "@/components/ui/TechnicalDetail";
 import { Button } from "@/components/ui/Button";
 import { Card, CardHeader, CardRow } from "@/components/ui/Card";
@@ -307,13 +306,13 @@ function MappingRow({
           )}
         </span>
       </CardRow>
-      {/* Under the row, a region of its own that Basic does not render, so Basic leaves no empty line. */}
-      <AdvancedOnly className="px-(--card-x) pb-(--row-y)">
+      {/* Under the row, a region of its own. */}
+      <div className="px-(--card-x) pb-(--row-y)">
         <TechnicalDetail placeKey={`mapping:${mapping.id}`}>
           <CopyableValue value={mapping.role_key} label="Role key" />
           <CopyableValue value={`${mapping.field} → ${mapping.value}`} label="Field and value" />
         </TechnicalDetail>
-      </AdvancedOnly>
+      </div>
     </>
   );
 }

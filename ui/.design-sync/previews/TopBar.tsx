@@ -2,8 +2,7 @@
 // Moves: The mark blooms once on a phone's first paint; its controls press 3%. Still: no bloom, no scale.
 // Phone: Carries the mark, since the rail that holds it is hidden.
 // moves:end
-import { useEffect } from "react";
-import { SyndraRoot, TopBar, UiViewProvider, useUiView } from "ui";
+import { SyndraRoot, TopBar, ViewerProvider } from "ui";
 
 const operator = {
   id: "284019337710552064",
@@ -31,40 +30,20 @@ const member = {
 
 const frame = { background: "var(--canvas)" } as const;
 
-/** Pins the operator's view; the provider persists it, so every cell sets its own. */
-function View({ view, children }: { view: "basic" | "advanced"; children: React.ReactNode }) {
-  const { setView } = useUiView();
-  useEffect(() => setView(view), [setView, view]);
-  return <>{children}</>;
-}
-
-/** Breadcrumb comes from `crumbsFor` in src/lib/nav.ts; the switch sits beside the account chip. */
-export const OperatorBasic = () => (
-  <SyndraRoot pathname="/users">
-    <UiViewProvider isOperator>
-      <View view="basic">
-        <div style={frame}><TopBar session={operator} /></div>
-      </View>
-    </UiViewProvider>
-  </SyndraRoot>
-);
-
-/** A grouped route: the group name leads the trail. */
-export const OperatorAdvanced = () => (
+/** Breadcrumb comes from `crumbsFor` in src/lib/nav.ts; a grouped route puts the group name first. */
+export const Operator = () => (
   <SyndraRoot pathname="/governance/drift">
-    <UiViewProvider isOperator>
-      <View view="advanced">
-        <div style={frame}><TopBar session={operator} /></div>
-      </View>
-    </UiViewProvider>
+    <ViewerProvider isOperator>
+      <div style={frame}><TopBar session={operator} /></div>
+    </ViewerProvider>
   </SyndraRoot>
 );
 
-/** Members get no view switch at all - not greyed, not present. */
+/** A member: the mark, the crumb and the account; no Go to. */
 export const Member = () => (
   <SyndraRoot pathname="/requests">
-    <UiViewProvider isOperator={false}>
+    <ViewerProvider isOperator={false}>
       <div style={frame}><TopBar session={member} /></div>
-    </UiViewProvider>
+    </ViewerProvider>
   </SyndraRoot>
 );

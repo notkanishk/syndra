@@ -15,8 +15,7 @@ import { spendDoor } from "@/lib/motion/door";
 import { ShellNoticesProvider } from "@/components/shell/ShellNotices";
 import { PageCrumbProvider } from "@/lib/page-crumb";
 import type { SessionUser } from "@/lib/session";
-import type { UiView } from "@/lib/nav";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 
 /**
  * The operator shell.
@@ -28,8 +27,8 @@ import { UiViewProvider } from "@/lib/ui-view";
  *   │              │ --page-top, --page-x, 36px        │
  *   └──────────────┴───────────────────────────────────┘
  *
- * The scroll container carries an id because a scoped jump from Basic into
- * Advanced scrolls THIS element rather than calling scrollIntoView, which
+ * The scroll container carries an id because a glide to a panel
+ * (`revealPanel`) scrolls THIS element rather than calling scrollIntoView, which
  * would also move the page sideways in a narrow viewport. It stays the
  * scroller at every width for the same reason: moving scrolling to the body on
  * a phone would make that jump a silent no-op rather than an error.
@@ -51,12 +50,9 @@ import { UiViewProvider } from "@/lib/ui-view";
  */
 export function AppShell({
   session,
-  initialView,
   children,
 }: {
   session: SessionUser;
-  /** The operator's stored Basic/Advanced choice, read from its cookie by the server. */
-  initialView?: UiView;
   children: React.ReactNode;
 }) {
   // The sign-in's first page spends its door, whichever page it is (A-24 §3.2): Home drew it from the
@@ -65,7 +61,7 @@ export function AppShell({
   // The column, where a page's light is drawn (`RoomLight`, A-25 §3).
   const [room, setRoom] = useState<HTMLDivElement | null>(null);
   return (
-    <UiViewProvider isOperator={session.role === "admin"} selfId={session.id} initialView={initialView}>
+    <ViewerProvider isOperator={session.role === "admin"} selfId={session.id}>
       <PageCrumbProvider>
         {/* `app-root` is what a dialog makes inert (Modal): overlays portal to <body>, outside it.
             `relative` so `overflow-clip` also clips absolutely positioned descendants. */}
@@ -129,6 +125,6 @@ export function AppShell({
           <IntentPrefetchHost />
         </div>
       </PageCrumbProvider>
-    </UiViewProvider>
+    </ViewerProvider>
   );
 }

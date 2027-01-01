@@ -16,7 +16,6 @@ import type { SessionUser } from "@/lib/session";
  * and the list it is handed, and asserts they agree.
  */
 const state = vi.hoisted(() => ({
-  advanced: true,
   unconfirmed: { count: 0, top: [] as Array<Record<string, unknown>> },
 }));
 
@@ -66,10 +65,6 @@ vi.mock("@/lib/queries/useOperations", () => ({
     refetch: vi.fn(),
   }),
 }));
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => state.advanced,
-  useUiView: () => ({ view: "basic", setView: () => {} }),
-}));
 vi.mock("@/components/home/Makerspace", () => ({ Makerspace: () => <div /> }));
 vi.mock("@/components/names", async () => {
   const actual = await vi.importActual<typeof import("@/components/names")>("@/components/names");
@@ -96,7 +91,6 @@ function renderHome() {
 }
 
 beforeEach(() => {
-  state.advanced = true;
   state.unconfirmed = { count: 0, top: [] };
 });
 
@@ -197,20 +191,10 @@ describe("Home shows a write Zitadel accepted and has not confirmed", () => {
     expect(screen.getByRole("link", { name: "and 2 more" })).toHaveAttribute("href", "/users?attention=unseen");
   });
 
-  it("counts toward the headline in Advanced", async () => {
+  it("counts toward the headline", async () => {
     state.unconfirmed = { count: 1, top: [] };
     renderHome();
     expect(await screen.findByText("One thing needs you.")).toBeTruthy();
-  });
-
-  // Basic's headline does not count it, so Basic must not show the block: the
-  // count and the block have to agree about which view they are in.
-  it("drops out of Basic entirely", async () => {
-    state.unconfirmed = { count: 1, top: [] };
-    state.advanced = false;
-    renderHome();
-    expect((await screen.findAllByText(/Nothing here needs you/)).length).toBeGreaterThan(0);
-    expect(screen.queryByText("Sent, and not seen back yet")).toBeNull();
   });
 
   // RULES: a reason is what someone reads to decide, so it wraps in full on a

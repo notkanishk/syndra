@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { SETTLE_MS, TINT_MS, stillMotion, useExitPhase } from "./still";
+import { SETTLE_MS, TINT_MS, stillMotion } from "./still";
 
 type Phase = "opening" | "open" | "closing";
 
@@ -118,24 +118,6 @@ export function Unfold({
       </div>
     </div>
   );
-}
-
-/**
- * An inline bit of an Advanced line (a mono id inside a sentence): not a
- * region, so it has no height to open. It tints in when the view reaches it
- * and fades before it goes (A-08 §3), and one that is there at first paint is
- * simply there. Block-level parts use `Unfold`.
- */
-export function Tinted({ show, children }: { show: boolean; children: ReactNode }) {
-  const { rendered, leaving } = useExitPhase(show, TINT_MS);
-  const [was, setWas] = useState(show);
-  const [arrived, setArrived] = useState(false);
-  if (was !== show) {
-    setWas(show);
-    if (show) setArrived(true);
-  }
-  if (!rendered) return null;
-  return <span className={leaving ? "tint-out pointer-events-none" : arrived ? "tint-in" : undefined}>{children}</span>;
 }
 
 /**

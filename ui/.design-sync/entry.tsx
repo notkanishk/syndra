@@ -16,7 +16,6 @@ export * from "@/components/ui/Acknowledge";
 export * from "@/components/ui/ActionOutcome";
 export * from "@/components/ui/Anchored";
 export * from "@/lib/motion";
-export * from "@/components/ui/AdvancedLink";
 export * from "@/components/ui/ArrowLink";
 export * from "@/components/ui/Avatar";
 export * from "@/components/ui/Badge";
@@ -73,7 +72,6 @@ export * from "@/components/shell/SyndraMark";
 export * from "@/components/shell/ThemeToggle";
 export * from "@/components/shell/TopBar";
 export * from "@/components/shell/TouchNav";
-export * from "@/components/shell/ViewSwitch";
 
 export * from "@/components/names/BundleName";
 export * from "@/components/names/ProjectName";
@@ -89,8 +87,8 @@ export * from "@/components/states";
 
 export { ThemeProvider };
 export { useTheme } from "@/lib/theme";
-export { UiViewProvider, useUiView } from "@/lib/ui-view";
-export { BASIC_NAV, ADVANCED_NAV } from "@/lib/nav";
+export { ViewerProvider, useViewer } from "@/lib/viewer";
+export { OPERATOR_NAV } from "@/lib/nav";
 export { ApiError, WouldCancelQueued } from "@/lib/api-client";
 
 /** Next's `useRouter()` (IntentPrefetchHost, in AppShell) throws without a mounted app router: a router that goes nowhere. */

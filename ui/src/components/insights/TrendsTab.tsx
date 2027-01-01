@@ -8,7 +8,6 @@ import { buildModel } from "@/components/insights/model";
 import { projectLabel } from "@/components/names/Unresolved";
 import type { InsightsUrl } from "@/components/insights/useInsightsUrl";
 import { EmptyState, ListStates, RowSkeleton } from "@/components/states";
-import { AdvancedLink } from "@/components/ui/AdvancedLink";
 import { ArrowLink } from "@/components/ui/ArrowLink";
 import { Card, CardGrid, CardHeader, CardHeaderLink } from "@/components/ui/Card";
 import { ReadFreshness } from "@/components/ui/ReadFreshness";
@@ -53,9 +52,9 @@ function Fact({ label, value, opens }: { label: string; value: string | number; 
       <span className="min-w-0 text-muted">{label}</span>
       <span data-figure className="shrink-0 font-semibold">
         {opens ? (
-          <AdvancedLink href={opens.href} aria-label={`${label}, ${value}: open ${opens.to}`} className="link-hover">
+          <Link href={opens.href} aria-label={`${label}, ${value}: open ${opens.to}`} className="link-hover">
             {value}
-          </AdvancedLink>
+          </Link>
         ) : (
           value
         )}

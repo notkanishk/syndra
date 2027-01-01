@@ -59,7 +59,7 @@ export interface PendingRow {
   sends_on_its_own?: boolean;
   /**
    * The functions the add-on named when it last held this change for its version check (design-version-check
-   * §14): present means it waits for an add-on update. The app's own words, never said in Basic.
+   * §14): present means it waits for an add-on update. The app's own words, never said to a member.
    */
   held_by?: string[];
   /** When a row Zitadel didn't take is tried again. Absent on a row never tried. */

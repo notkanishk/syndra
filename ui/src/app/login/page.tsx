@@ -11,7 +11,7 @@ export const metadata = {
 
 /**
  * The one unauthenticated route, and the only ceremonial screen in the app.
- * It sits outside the shell — no rail, no view switch, nothing to navigate.
+ * It sits outside the shell — no rail, nothing to navigate.
  *
  * Demo identities render ONLY when ZITADEL_DOMAIN is unset. `getDemoUsers()`
  * gates that at the source as well; a live deployment must never serialise the

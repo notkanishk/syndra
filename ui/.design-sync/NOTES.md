@@ -97,3 +97,4 @@ The canvas shows a board's frames inline (`<dc-import … frame=…>` inside a `
 - `token_check.py` only checks the names tokens.json lists and skips the type family: a new token in globals.css or a type change reads `differences: 0`. Diff the names by hand.
 - `tsc -p .design-sync/tsconfig.types.json` exits 2 locally on AdvancedLink (two copies of @types/react: ui's 19.2 and `.ds-sync`'s 19.3, through the `.design-sync/node_modules` link). The declarations are still emitted; `buildCmd`'s `&&` only skips nothing after it.
 - 21 Nov 2026 (A-26 review): GoToPanel removed. The phone's nav sheet opens the one Go to, so there is no second panel to preview. Not yet re-synced or published.
+- 2 Jan 2027: AdvancedLink, ViewSwitch and Tinted removed with the Basic view (entry, config, moves, previews); previews use `ViewerProvider`, one operator cell each. Not yet re-synced or published.

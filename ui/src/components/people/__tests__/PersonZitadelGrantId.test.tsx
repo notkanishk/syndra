@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PersonAccess } from "@/components/people/PersonAccess";
 
 const state = vi.hoisted(() => ({
-  advanced: true,
   askedFor: null as string | null,
   grants: [{ id: "zg-77", userId: "u1", projectId: "p1", roleKeys: ["trained"] }],
   error: null as Error | null,
@@ -14,10 +13,6 @@ const state = vi.hoisted(() => ({
   standing: "held" as string | null,
 }));
 
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => state.advanced,
-  useUiView: () => ({ revealInAdvanced: vi.fn() }),
-}));
 
 vi.mock("@/lib/queries/useUpstream", () => ({
   useUpstreamUserGrants: (userId: string | null) => {
@@ -73,31 +68,19 @@ function renderPerson(isOperator: boolean) {
 }
 
 beforeEach(() => {
-  state.advanced = true;
   state.askedFor = null;
   state.grants = [{ id: "zg-77", userId: "u1", projectId: "p1", roleKeys: ["trained"] }];
   state.error = null;
   state.standing = "held";
 });
 
-describe("PersonAccess — Zitadel grant id in Advanced (C9a)", () => {
+describe("PersonAccess — Zitadel grant id (C9a)", () => {
   it("keeps the id out of the heading: the lineage holds it (A-17 Q6)", () => {
     renderPerson(true);
     expect(screen.queryByText("zg-77")).not.toBeInTheDocument();
     // The truth is Zitadel: the heading states what it showed ("In Zitadel").
     expect(document.body.textContent).toMatch(/In Zitadel/);
-  });
-
-  it("stays out of Basic, but the read behind it does not", () => {
-    state.advanced = false;
-    renderPerson(true);
-    expect(screen.queryByText("zg-77")).not.toBeInTheDocument();
-
-    // Basic used to skip the fetch as well, on the reasoning that it should not
-    // pay for a panel it does not render. That was true while the answer was
-    // only an id to quote in a ticket. It is not an id any more: it is whether
-    // the access on this page is real, and a Basic operator was reading rows
-    // that stated Syndra's records as though they were Zitadel's.
+    // The read is never skipped: it is whether the access on this page is real.
     expect(state.askedFor).toBe("u1");
   });
 

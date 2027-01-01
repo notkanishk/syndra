@@ -29,7 +29,6 @@ vi.mock("@/lib/queries/useMyStorage", async (orig) => ({
 vi.mock("@/lib/queries/useCatalogUsers", () => ({ useCatalogProjects: () => ({ data: [], isLoading: false, error: null, refetch: vi.fn() }) }));
 vi.mock("@/lib/queries/useTargets", () => ({ useTargets: () => ({ data: [{ target: "truenas", name: "TrueNAS", kind: "storage" }] }) }));
 vi.mock("@/lib/queries/useIndicators", () => ({ useAutoRetry: () => true }));
-vi.mock("@/lib/ui-view", () => ({ useUiView: () => ({ view: "basic", setView: () => {} }), useIsAdvanced: () => false }));
 vi.mock("@/components/names/UserName", () => ({ UserName: ({ id }: { id: string }) => <span>{id}</span> }));
 vi.mock("@/lib/queries/useNameResolver", () => ({ useNameResolver: () => ({ resolveRole: (_p: string, k: string) => ({ value: { display_name: k } }) }) }));
 

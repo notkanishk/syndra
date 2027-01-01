@@ -43,7 +43,7 @@ export function waitReasonLine(
 
 /**
  * A change the add-on held for its version check: its row's `held_by` names the functions (design-version-check
- * §14), which this line never says, so it reads the same in Basic and Advanced. An add-on update lifts it.
+ * §14), which this line never says, so it reads the same everywhere. An add-on update lifts it.
  */
 export const waitsForAddonLine = (system: string) => `Waits for ${system}'s add-on to be updated`;
 

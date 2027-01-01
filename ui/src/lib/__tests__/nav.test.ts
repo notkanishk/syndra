@@ -4,8 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
-  ADVANCED_NAV,
-  BASIC_NAV,
+  OPERATOR_NAV,
   MEMBER_NAV,
   MEMBER_ROUTES,
   crumbsFor,
@@ -25,17 +24,26 @@ describe("navigation contract", () => {
   // The prohibition this whole file exists to enforce: the old rail injected a
   // Drift section at the top when its count went non-zero, pushing every other
   // item down under the operator's cursor.
-  it("Advanced appends to Basic without reordering or renaming anything", () => {
-    const basic = navLeaves(BASIC_NAV).map((leaf) => leaf.label);
-    const advanced = navLeaves(ADVANCED_NAV).map((leaf) => leaf.label);
-
-    expect(advanced.slice(0, basic.length)).toEqual(basic);
-    expect(advanced.length).toBeGreaterThan(basic.length);
-  });
-
-  it("puts Home first in both operator views", () => {
-    expect(navLeaves(BASIC_NAV)[0].label).toBe("Home");
-    expect(navLeaves(ADVANCED_NAV)[0].label).toBe("Home");
+  // One operator nav since the Basic view was retired (2 Jan 2027), in the
+  // order Advanced had: the everyday work, then the machine.
+  it("is one operator nav, in Advanced's order", () => {
+    const shape = OPERATOR_NAV.map((e) =>
+      e.kind === "leaf" ? e.label : `${e.label}: ${e.children.map((c) => c.label).join(", ")}`,
+    );
+    expect(shape).toEqual([
+      "Home",
+      "People",
+      "Access: Projects, Roles, Apps",
+      "Requests",
+      "Bundles",
+      "Automatic rules",
+      "Insights",
+      "Changes: Pending changes, Change history, Roles that wait",
+      "Review: Drift, Unfinished revocations, Expiring access, Holds due, Audit",
+      "System: Zitadel, Connected systems, Service accounts, Incoming events",
+      "Makerspace settings",
+    ]);
+    expect(navFor("operator")).toBe(OPERATOR_NAV);
   });
 
   it("gives members three destinations, the family seat, and no Home", () => {
@@ -56,14 +64,14 @@ describe("navigation contract", () => {
   });
 
   it("routes every badge to a destination, never to a tab", () => {
-    for (const leaf of navLeaves(ADVANCED_NAV)) {
+    for (const leaf of navLeaves(OPERATOR_NAV)) {
       if (!leaf.indicator) continue;
       expect(leaf.href, `${leaf.label} badge must point at a page`).not.toContain("?");
     }
   });
 
   it("gives each badge the tone its meaning calls for", () => {
-    const byLabel = new Map(navLeaves(ADVANCED_NAV).map((leaf) => [leaf.label, leaf]));
+    const byLabel = new Map(navLeaves(OPERATOR_NAV).map((leaf) => [leaf.label, leaf]));
     // Work is accent, a deadline is amber, something already wrong is red.
     expect(byLabel.get("Requests")?.tone ?? "accent").toBe("accent");
     expect(byLabel.get("Expiring access")?.tone).toBe("warn");
@@ -71,21 +79,21 @@ describe("navigation contract", () => {
   });
 
   it("routes /grants nowhere — it ceased to exist as a destination", () => {
-    const hrefs = navLeaves(ADVANCED_NAV).map((leaf) => leaf.href);
+    const hrefs = navLeaves(OPERATOR_NAV).map((leaf) => leaf.href);
     expect(hrefs).not.toContain("/grants");
   });
 
   it("gives every route exactly one home", () => {
-    const hrefs = navLeaves(ADVANCED_NAV).map((leaf) => leaf.href);
+    const hrefs = navLeaves(OPERATOR_NAV).map((leaf) => leaf.href);
     expect(new Set(hrefs).size).toBe(hrefs.length);
   });
 });
 
-// N18 (owner picked 3a, 13 Oct 2026), the latest word on the Advanced rail. The
+// N18 (owner picked 3a, 13 Oct 2026), the latest word on the operator rail. The
 // boards' shells (Sidebar, route-*) still draw the 12 Oct shape, an AUTOMATION
 // group with an Access map, which N12 retired into Insights and N18 split up.
-describe("the Advanced rail follows N18 (3a)", () => {
-  const advanced = ADVANCED_NAV.slice(BASIC_NAV.length);
+describe("the operator rail follows N18 (3a)", () => {
+  const advanced = OPERATOR_NAV.slice(OPERATOR_NAV.findIndex((e) => e.kind === "leaf" && e.label === "Bundles"));
   const shape = advanced.map((e) =>
     e.kind === "leaf" ? e.label : `${e.label}: ${e.children.map((c) => c.label).join(", ")}`,
   );
@@ -105,17 +113,17 @@ describe("the Advanced rail follows N18 (3a)", () => {
   });
 
   it("has no Automation group and no Access map row: the map is Insights now", () => {
-    const labels = navLeaves(ADVANCED_NAV).map((l) => l.label);
+    const labels = navLeaves(OPERATOR_NAV).map((l) => l.label);
     expect(labels).not.toContain("Access map");
     expect(labels).not.toContain("Automation settings");
-    expect(ADVANCED_NAV.some((e) => e.kind === "group" && e.label === "Automation")).toBe(false);
+    expect(OPERATOR_NAV.some((e) => e.kind === "group" && e.label === "Automation")).toBe(false);
   });
 
   it("keeps the retired routes under the rows that replaced them", () => {
-    const here = (path: string) => navLeaves(ADVANCED_NAV).find((l) => leafMatches(l, path))?.label;
+    const here = (path: string) => navLeaves(OPERATOR_NAV).find((l) => leafMatches(l, path))?.label;
     expect(here("/graph")).toBe("Insights");
     expect(here("/automation/settings")).toBe("Roles that wait");
-    expect(crumbsFor("/changes/roles-that-wait", "advanced")).toEqual([
+    expect(crumbsFor("/changes/roles-that-wait", "operator")).toEqual([
       { label: "Changes" },
       { label: "Roles that wait", href: "/changes/roles-that-wait" },
     ]);
@@ -123,7 +131,7 @@ describe("the Advanced rail follows N18 (3a)", () => {
 });
 
 describe("active-route matching", () => {
-  const byLabel = new Map(navLeaves(ADVANCED_NAV).map((leaf) => [leaf.label, leaf]));
+  const byLabel = new Map(navLeaves(OPERATOR_NAV).map((leaf) => [leaf.label, leaf]));
 
   it("keeps a project detail under Projects and a role detail under Roles", () => {
     const projects = byLabel.get("Projects")!;
@@ -152,42 +160,30 @@ describe("active-route matching", () => {
 
 describe("breadcrumbs", () => {
   it("carries the group for a nested destination", () => {
-    expect(crumbsFor("/roles", "advanced")).toEqual([
+    expect(crumbsFor("/roles", "operator")).toEqual([
       { label: "Access" },
       { label: "Roles", href: "/roles" },
     ]);
   });
 
   it("keeps the parent context on a detail route", () => {
-    expect(crumbsFor("/users/u_2f81", "basic")).toEqual([{ label: "People", href: "/users" }]);
-    expect(crumbsFor("/projects/pLaser/roles/trained", "advanced")).toEqual([
+    expect(crumbsFor("/users/u_2f81", "operator")).toEqual([{ label: "People", href: "/users" }]);
+    expect(crumbsFor("/projects/pLaser/roles/trained", "operator")).toEqual([
       { label: "Access" },
       { label: "Roles", href: "/roles" },
     ]);
   });
 
   // Reached from the Account sheet, an operator's own storage page still
-  // names itself, in either view.
+  // names itself.
   it("names an operator's own page", () => {
-    expect(crumbsFor("/storage", "basic")).toEqual([{ label: "Network storage" }]);
-    expect(crumbsFor("/storage", "advanced")).toEqual([{ label: "Network storage" }]);
-    expect(crumbsFor("/me", "basic")).toEqual([{ label: "My access" }]);
+    expect(crumbsFor("/storage", "operator")).toEqual([{ label: "Network storage" }]);
+    expect(crumbsFor("/me", "operator")).toEqual([{ label: "My access" }]);
   });
 
   it("is empty for a route the audience cannot reach", () => {
     // A member has no Audit destination, so no crumb claims they do.
     expect(crumbsFor("/audit", "member")).toEqual([]);
-  });
-
-  // ADVANCED_NAV is `[...BASIC_NAV, ...]` — a superset, not a different tree —
-  // so a Basic operator who reaches an Advanced-only page still landed on a
-  // real, named place. Falling back to "Syndra" here read as the page itself
-  // being unknown rather than the sidebar simply not showing it in this view.
-  it("names an Advanced-only page for a Basic operator, from the full operator nav", () => {
-    expect(crumbsFor("/governance/pending", "basic")).toEqual([
-      { label: "Changes" },
-      { label: "Pending changes", href: "/governance/pending" },
-    ]);
   });
 });
 
@@ -279,7 +275,7 @@ describe("the member's connected systems", () => {
   it("crumbs neither a family row nor the seat from the path", () => {
     const names = (t: string) => (t === "lathe" ? "Big laser" : t);
     expect(crumbsFor("/systems/lathe", "member", names)).toEqual([]);
-    expect(crumbsFor("/systems/lathe", "advanced", names)).toEqual([]);
+    expect(crumbsFor("/systems/lathe", "operator", names)).toEqual([]);
     expect(crumbsFor("/systems", "member")).toEqual([]);
   });
 });
@@ -303,7 +299,7 @@ describe("the target rows", () => {
   });
 
   it("has no row for the bridge that no longer exists", () => {
-    for (const entries of [ADVANCED_NAV, targetNav([{ target: "truenas", name: "TrueNAS" }])]) {
+    for (const entries of [OPERATOR_NAV, targetNav([{ target: "truenas", name: "TrueNAS" }])]) {
       const labels = navLeaves(entries).map((leaf) => leaf.label);
       expect(labels, "a nav row for a deleted subsystem is worse than a missing one")
         .not.toContain("Hardware sync");
@@ -322,7 +318,7 @@ describe("the target rows", () => {
 
     expect(labels).toEqual(["Zitadel", "Connected systems", "Service accounts", "Incoming events"]);
     // Static, so it is the same array — nothing is derived to produce it.
-    expect(targetNav([])).toBe(ADVANCED_NAV);
+    expect(targetNav([])).toBe(OPERATOR_NAV);
   });
 
   // A target's own pages had no breadcrumb at all: the rows are appended from
@@ -330,33 +326,20 @@ describe("the target rows", () => {
   // is in the path and `targetLabel` needs no lookup, so the chain is derivable
   // without the roster.
   it("names a target from its own path, and keeps it a link on a sub-route", () => {
-    expect(crumbsFor("/system/targets/truenas", "advanced", rosterName)).toEqual([
+    expect(crumbsFor("/system/targets/truenas", "operator", rosterName)).toEqual([
       { label: "System" },
       { label: "TrueNAS" },
     ]);
-    expect(crumbsFor("/system/targets/truenas/mappings", "advanced", rosterName)).toEqual([
+    expect(crumbsFor("/system/targets/truenas/mappings", "operator", rosterName)).toEqual([
       { label: "System" },
       { label: "TrueNAS", href: "/system/targets/truenas" },
-    ]);
-  });
-
-  // Basic has no System group of its own, but the crumb names the PAGE, not
-  // the sidebar — a Basic operator who reaches a target's route (a link, a
-  // bookmark, a direct URL) still landed somewhere real. Falling back to
-  // "Syndra" here was the same defect as any other Advanced-only route
-  // visited from Basic: the view toggle governs the rail, not the page's own
-  // name.
-  it("still names a target's path for a basic operator, from the full operator nav", () => {
-    expect(crumbsFor("/system/targets/truenas", "basic", rosterName)).toEqual([
-      { label: "System" },
-      { label: "TrueNAS" },
     ]);
   });
 
   // Static also means the breadcrumb can find it. A row the rail highlights and
   // the crumb cannot name is a page that reads as being nowhere.
   it("gives the index a breadcrumb, which a derived row could not have", () => {
-    expect(crumbsFor("/system/targets", "advanced")).toEqual([
+    expect(crumbsFor("/system/targets", "operator")).toEqual([
       { label: "System" },
       { label: "Connected systems", href: "/system/targets" },
     ]);
@@ -378,18 +361,17 @@ describe("the target rows", () => {
   });
 
   // A-07 §26: Service accounts is how systems reach Zitadel, so it sits with
-  // them: after the targets, before Incoming events. Advanced only.
-  it("puts Service accounts after the targets and before Incoming events, Advanced only", () => {
+  // them: after the targets, before Incoming events.
+  it("puts Service accounts after the targets and before Incoming events", () => {
     const system = targetNav([{ target: "truenas", name: "TrueNAS" }]).find((e) => e.kind === "group" && e.label === "System");
     const labels = system?.kind === "group" ? system.children.map((c) => c.label) : [];
     expect(labels).toEqual(["Zitadel", "Connected systems", "TrueNAS", "Service accounts", "Incoming events"]);
-    expect(navLeaves(BASIC_NAV).map((l) => l.href)).not.toContain("/system/service-accounts");
   });
 
   it("keeps the rail on Service accounts for an account's own page", () => {
-    const leaf = navLeaves(ADVANCED_NAV).find((l) => l.href === "/system/service-accounts");
+    const leaf = navLeaves(OPERATOR_NAV).find((l) => l.href === "/system/service-accounts");
     expect(leaf && leafMatches(leaf, "/system/service-accounts/u1")).toBe(true);
-    expect(crumbsFor("/system/service-accounts", "advanced")).toEqual([
+    expect(crumbsFor("/system/service-accounts", "operator")).toEqual([
       { label: "System" },
       { label: "Service accounts", href: "/system/service-accounts" },
     ]);
@@ -415,15 +397,15 @@ describe("the target rows", () => {
   // name a moment later.
   it("does not crumb a target before its name is read, on its page or a sub-route", () => {
     const reading = () => undefined;
-    expect(crumbsFor("/system/targets/laser", "advanced", reading)).toEqual([{ label: "System" }]);
-    expect(crumbsFor("/system/targets/laser/mappings", "advanced", reading)).toEqual([{ label: "System" }]);
+    expect(crumbsFor("/system/targets/laser", "operator", reading)).toEqual([{ label: "System" }]);
+    expect(crumbsFor("/system/targets/laser/mappings", "operator", reading)).toEqual([{ label: "System" }]);
   });
 
   // The crumb names a system by the roster's name when the shell has it.
   it("names a target's crumb by the roster's name when given one", () => {
     const names = (t: string) => (t === "laser" ? "Big laser" : t);
-    expect(crumbsFor("/system/targets/laser", "advanced", names)).toEqual([{ label: "System" }, { label: "Big laser" }]);
-    expect(crumbsFor("/system/targets/laser/mappings", "advanced", names)).toEqual([
+    expect(crumbsFor("/system/targets/laser", "operator", names)).toEqual([{ label: "System" }, { label: "Big laser" }]);
+    expect(crumbsFor("/system/targets/laser/mappings", "operator", names)).toEqual([
       { label: "System" },
       { label: "Big laser", href: "/system/targets/laser" },
     ]);
@@ -451,16 +433,14 @@ describe("Makerspace settings", () => {
   // Owner decision, 19 Oct 2026: term dates are read by Trends, "new this
   // term", the keep dialog and Ask for access, so one global page holds them.
   // A single leaf at the very end: appending never moves anything above it.
-  it("is the last row of Advanced, a leaf and not a group, and absent from Basic", () => {
-    const last = ADVANCED_NAV[ADVANCED_NAV.length - 1];
+  it("is the last row, a leaf and not a group", () => {
+    const last = OPERATOR_NAV[OPERATOR_NAV.length - 1];
     expect(last).toMatchObject({ kind: "leaf", label: "Makerspace settings", href: "/settings" });
-    expect(navLeaves(BASIC_NAV).map((l) => l.label)).not.toContain("Makerspace settings");
   });
 
-  it("is operator-only: a member is refused it, and an operator in Basic still gets its crumb", () => {
+  it("is operator-only: a member is refused it, and an operator gets its crumb", () => {
     expect(memberMayVisit("/settings")).toBe(false);
     expect(crumbsFor("/settings", "member")).toEqual([]);
-    expect(crumbsFor("/settings", "basic")).toEqual([{ label: "Makerspace settings" }]);
-    expect(crumbsFor("/settings", "advanced")).toEqual([{ label: "Makerspace settings" }]);
+    expect(crumbsFor("/settings", "operator")).toEqual([{ label: "Makerspace settings" }]);
   });
 });

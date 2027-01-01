@@ -14,15 +14,10 @@ import { PersonAccess } from "@/components/people/PersonAccess";
 const state = vi.hoisted(() => ({
   projects: [] as Array<Record<string, unknown>>,
   bundles: [] as Array<Record<string, unknown>>,
-  advanced: false,
   zitadel: [] as Array<{ id: string; projectId: string; roleKeys: string[] }>,
   observedAt: "2026-10-02T09:54:00Z" as string | undefined,
 }));
 
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => state.advanced,
-  useUiView: () => ({ revealInAdvanced: vi.fn() }),
-}));
 
 vi.mock("@/lib/queries/useUpstream", () => ({
   useUpstreamUserGrants: () => ({
@@ -111,7 +106,6 @@ function renderPerson(isOperator = true) {
 beforeEach(() => {
   state.projects = twoProjects();
   state.bundles = [];
-  state.advanced = false;
   state.observedAt = "2026-10-02T09:54:00Z";
   state.zitadel = [
     { id: "zg1", projectId: "p-laser", roleKeys: ["operator", "supervisor", "door"] },
@@ -120,12 +114,11 @@ beforeEach(() => {
 });
 
 describe("the header", () => {
-  it("names the person, then email, role and team, with no raw id in Basic", () => {
+  it("names the person, then email, role and team, and the raw id only after them", () => {
     renderPerson();
     expect(screen.getByRole("heading", { name: "Cody Rhodes" })).toBeInTheDocument();
     const text = document.body.textContent ?? "";
-    expect(text).toMatch(/cody@example\.edu.*Research assistant.*Design/);
-    expect(text).not.toMatch(/\bu1\b/);
+    expect(text).toMatch(/cody@example\.edu.*Research assistant.*Design\s*u1/);
   });
 });
 
@@ -315,17 +308,9 @@ describe("every action in its seat (D-1)", () => {
     cleanup();
     renderPerson(false);
     expect(screen.queryByRole("link", { name: /Decide on Drift/ })).toBeNull();
-    // No verbs for a member: the role lines carry no seat (the rule's own row keeps its button).
+    // No verbs for a member: the role lines carry no seat.
     for (const row of Array.from(document.querySelectorAll('[id^="role-"]'))) {
       expect(row.querySelector("[data-card-row]")!.querySelector("[data-action-seat]"), row.id).toBeNull();
     }
-  });
-
-  it("'Show the rule' is in the seat of its own row, with the sentence as the row's words", () => {
-    renderPerson();
-    const button = screen.getByRole("button", { name: "Show the rule", hidden: true });
-    const seat = button.closest("[data-action-seat]") as HTMLElement;
-    expect(seat).not.toBeNull();
-    expect(seat.closest("[data-card-row]")?.textContent).toContain("This came from an automatic rule.");
   });
 });

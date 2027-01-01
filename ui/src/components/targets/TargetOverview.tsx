@@ -20,7 +20,7 @@ import { ApiError } from "@/lib/api-client";
 import { dataOf, notRead as isNotRead, notReadOf, ofRead, readOfQuery, REASON, type Why } from "@/lib/queries/read";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
-import { ArriveList, Crossfade, FOLD_MS, LeavingRow, TINT_MS, UnfoldOnArrival, Unfold, useExitPhase, useFlashOnChange, useLeavingRows } from "@/lib/motion";
+import { ArriveList, Crossfade, FOLD_MS, LeavingRow, revealPanel, TINT_MS, UnfoldOnArrival, Unfold, useExitPhase, useFlashOnChange, useLeavingRows } from "@/lib/motion";
 import { useLongWait } from "@/lib/useLongWait";
 import { useAutoRetry } from "@/lib/queries/useIndicators";
 import { busyNext } from "@/lib/drain-outcome";
@@ -41,7 +41,6 @@ import { ConfirmByTyping, useTypedConfirmation } from "@/components/ui/Acknowled
 import { ActionOutcome } from "@/components/ui/ActionOutcome";
 import { Mono, StatusDot, type StatusTone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { useUiView } from "@/lib/ui-view";
 import { CopyableValue } from "@/components/ui/CopyableValue";
 import { TechnicalDetail } from "@/components/ui/TechnicalDetail";
 import { Card, CardGrid, CardHeader, CardRow, type SeatWidth } from "@/components/ui/Card";
@@ -56,7 +55,6 @@ import { Notice } from "@/components/ui/Notice";
 import { MetaRow, PageHeader } from "@/components/ui/PageHeader";
 import { blocksIrreversibleAction, ReadAgainButton, ReadAgainError, ReadFreshness, RetryWait, stateOfRead } from "@/components/ui/ReadFreshness";
 import { Relative } from "@/components/ui/Time";
-import { AdvancedOnly } from "@/components/ui/AdvancedOnly";
 import { lifecycleWhy } from "@/lib/lifecycle-reason";
 import { CheckPips, targetReading } from "@/components/targets/TargetReading";
 import { ProjectSet, ProjectStep, SetupStrip } from "@/components/targets/ProjectSetup";
@@ -273,10 +271,7 @@ export function TargetOverview({ target }: { target: string }) {
                 />
                 <SystemHealth target={target} stale={notRead} health={health.data} />
               </CardGrid>
-              {/* Advanced only: lifecycle controls are for whoever looks after the add-on. */}
-              <AdvancedOnly gap={16}>
-                <LifecycleControl target={target} health={said} isLoading={health.isLoading} />
-              </AdvancedOnly>
+              <LifecycleControl target={target} health={said} isLoading={health.isLoading} />
             </>
           )}
         </Region>
@@ -374,13 +369,10 @@ export function TargetOverview({ target }: { target: string }) {
 
         {/* Region 4 · what has been used here. Every region keeps its seat:
             an add-on that reports no statistics says so in place. The retention
-            control is Advanced's (A-23 R2), the region's last card, so nothing
-            above it moves when it comes and goes. */}
+            control is the region's last card (A-23 R2). */}
         <Region id="stats" title={OVERVIEW_TITLE} lede={OVERVIEW_LEDE}>
           <TargetStats target={target} kind={registered?.kind} name={name} />
-          <AdvancedOnly gap={16}>
-            <StatsRetention target={target} />
-          </AdvancedOnly>
+          <StatsRetention target={target} />
         </Region>
         </div>
         </NotOpenYet>
@@ -412,12 +404,8 @@ function SystemHealth({ target, stale, health }: { target: string; stale: boolea
   const report = useTargetSystemHealth(target);
   const read = readOfQuery(report);
   const name = nameOf(target);
-  // The version check's evidence, the card's last row in every state it has words in (Advanced only, 9h).
-  const functions = (
-    <AdvancedOnly>
-      <FunctionsRow name={name} health={health} labelOf={(id) => operationLabel(id, name)} />
-    </AdvancedOnly>
-  );
+  // The version check's evidence, the card's last row in every state it has words in (9h).
+  const functions = <FunctionsRow name={name} health={health} labelOf={(id) => operationLabel(id, name)} />;
 
   // The card keeps its seat while it is asked, with nothing in it. Four calls to
   // the target take a moment, and a card that flashes "no alerts" before the
@@ -940,7 +928,6 @@ function ReachCard({
 }) {
   const nameOf = useSystemNames();
   const name = nameOf(target);
-  const { view, revealInAdvanced } = useUiView();
   const said = health ? dataOf(health.addon) : undefined;
 
   // Nothing read yet: no word, no count, no age.
@@ -999,12 +986,11 @@ function ReachCard({
       <Reading
         tone={reading.tone}
         seat="narrow"
-        // The next step. Maintenance is Advanced only and structure does not move with data,
-        // so in Basic this is how to reach it: it switches the view and glides there.
+        // The next step: it glides to Maintenance and moves focus there.
         action={
           !fault && health && status !== "checking" && !holdingOff && paused ? (
-            <Button size="sm" onClick={() => revealInAdvanced("maintenance")}>
-              {view === "advanced" ? "Open Maintenance" : "Open Maintenance in Advanced"}
+            <Button size="sm" onClick={() => revealPanel("maintenance")}>
+              Open Maintenance
             </Button>
           ) : undefined
         }
@@ -1202,19 +1188,15 @@ export function Capabilities({ registered }: { registered: TargetSummary }) {
         ))
       )}
       {registered.callable && registered.operations.length > 0 && (
-        <AdvancedOnly>
-          <div className="row-divider px-5 py-3">
-            <TechnicalDetail placeKey={`capabilities:${registered.target}`}>
-              {sortByName(registered.operations, (op) => op.id, (op) => op.id).map((op) => (
-                <CopyableValue key={op.id} value={op.id} label={`Operation ${OPERATION_LABEL[op.id] ?? "id"}`} />
-              ))}
-            </TechnicalDetail>
-          </div>
-        </AdvancedOnly>
+        <div className="row-divider px-5 py-3">
+          <TechnicalDetail placeKey={`capabilities:${registered.target}`}>
+            {sortByName(registered.operations, (op) => op.id, (op) => op.id).map((op) => (
+              <CopyableValue key={op.id} value={op.id} label={`Operation ${OPERATION_LABEL[op.id] ?? "id"}`} />
+            ))}
+          </TechnicalDetail>
+        </div>
       )}
-      <AdvancedOnly>
-        <AlsoSays lines={registered.also_says} name={name} />
-      </AdvancedOnly>
+      <AlsoSays lines={registered.also_says} name={name} />
     </Card>
     </>
   );

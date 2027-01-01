@@ -6,12 +6,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { ListStates } from "@/components/states";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 
 function list(isEmpty: boolean) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
-      <UiViewProvider isOperator>
+      <ViewerProvider isOperator>
         <ListStates
           isLoading={false}
           error={null}
@@ -22,7 +22,7 @@ function list(isEmpty: boolean) {
         >
           <p>Roman Reigns</p>
         </ListStates>
-      </UiViewProvider>
+      </ViewerProvider>
     </QueryClientProvider>,
   );
 }
