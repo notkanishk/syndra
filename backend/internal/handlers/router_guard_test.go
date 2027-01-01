@@ -39,7 +39,21 @@ func handlerSources(t *testing.T) map[string]string {
 	return out
 }
 
-var routeLine = regexp.MustCompile(`mux\.HandleFunc\("(\w+) ([^"]+)",\s*(.+)\)\n`)
+// routeLine takes a registration whose path may sit on the line after
+// `HandleFunc(`; the wrapper chain must end on the path's line.
+// routeLines fails the test on any registration it cannot read, so a wrapper
+// broken across lines is a failure here, never a route skipped.
+var routeLine = regexp.MustCompile(`mux\.HandleFunc\(\s*"(\w+) ([^"]+)",\s*(.+)\)\n`)
+
+func routeLines(t *testing.T) [][]string {
+	t.Helper()
+	src := handlerSources(t)["router.go"]
+	m := routeLine.FindAllStringSubmatch(src, -1)
+	if n := strings.Count(src, "mux.HandleFunc("); n != len(m) {
+		t.Fatalf("router.go registers %d routes, routeLine reads %d: reshape the odd one", n, len(m))
+	}
+	return m
+}
 
 // TestEveryRouteCarriesAGate is the one guard here that is about security
 // rather than coherence.
@@ -64,9 +78,8 @@ func TestEveryRouteCarriesAGate(t *testing.T) {
 	// nothing about a person (TestClaimsHealth asserts that).
 	ungated := map[string]bool{"GET /healthz": true, "GET /healthz/claims": true}
 
-	src := handlerSources(t)["router.go"]
 	var offenders []string
-	for _, m := range routeLine.FindAllStringSubmatch(src, -1) {
+	for _, m := range routeLines(t) {
 		route := m[1] + " " + m[2]
 		if ungated[route] {
 			continue
@@ -99,7 +112,6 @@ func TestEveryRouteCarriesAGate(t *testing.T) {
 func TestUserLevelRoutesAreClassified(t *testing.T) {
 	user := map[string]bool{
 		"GET /api/v1/catalog":                                true, // names only for members: services.Catalog
-		"GET /api/v1/applications":                           true, // counts for operators only: services.Applications
 		"GET /api/v1/terms":                                  true,
 		"GET /api/v1/requests":                               true, // own only: the handler filters
 		"POST /api/v1/requests":                              true, // own only: the handler binds the requester
@@ -118,9 +130,10 @@ func TestUserLevelRoutesAreClassified(t *testing.T) {
 	}
 	var offenders []string
 	seen := map[string]bool{}
-	for _, m := range routeLine.FindAllStringSubmatch(handlerSources(t)["router.go"], -1) {
+	for _, m := range routeLines(t) {
 		route := m[1] + " " + m[2]
-		if !strings.Contains(m[3], "withCORS(withUserAuth(") {
+		// Anywhere in the chain: withCORS(withPollLimit(withUserAuth(h))) is user-level too.
+		if !strings.Contains(m[3], "withUserAuth(") {
 			continue
 		}
 		seen[route] = true
@@ -166,7 +179,7 @@ func TestEveryMutationDecodesStrictly(t *testing.T) {
 	}
 
 	var offenders []string
-	for _, m := range routeLine.FindAllStringSubmatch(src["router.go"], -1) {
+	for _, m := range routeLines(t) {
 		if m[1] == "GET" || m[1] == "HEAD" {
 			continue
 		}

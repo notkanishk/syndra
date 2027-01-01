@@ -473,12 +473,6 @@ type ApplicationView struct {
 	Claims *AppClaimsLine `json:"claims,omitempty"`
 }
 
-// MemberApplicationView is an app as a member's apps read carries it: the app,
-// and nothing counted from other people's access.
-type MemberApplicationView struct {
-	Application ApplicationCatalog `json:"application"`
-}
-
 // AppClaimsLine is what one app is told, in a line: its top-level keys, where
 // they land, where the shape comes from, and whether its claims reach where
 // its template says the app reads them.

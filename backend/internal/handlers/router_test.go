@@ -160,6 +160,7 @@ func TestRouter_MemberDeniedOnOperatorRoutes(t *testing.T) {
 		{http.MethodGet, "/api/v1/rules/mapping/r-1"},
 		{http.MethodPost, "/api/v1/rules/mapping/validate"},
 		{http.MethodGet, "/api/v1/roles"},
+		{http.MethodGet, "/api/v1/applications"}, // holder counts; members read /catalog's apps
 	}
 	for _, tc := range cases {
 		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{}`))

@@ -114,12 +114,19 @@ describe("proxy route admin/member boundary", () => {
     expect(proxy.calls.length).toBe(0);
   });
 
-  it("allows member GET of catalog, applications, requests, terms", async () => {
+  it("allows member GET of catalog, requests, terms", async () => {
     (getSession as Mock).mockResolvedValue(MEMBER);
-    for (const p of ["catalog", "applications", "requests", "terms"]) {
+    for (const p of ["catalog", "requests", "terms"]) {
       const res = await call(GET, "GET", [p]);
       expect(res.status).toBe(200);
     }
+  });
+
+  // The apps index carries holder counts; it is withOperatorAuth, and no member screen reads it.
+  it("blocks a member's GET of the apps index", async () => {
+    (getSession as Mock).mockResolvedValue(MEMBER);
+    expect((await call(GET, "GET", ["applications"])).status).toBe(403);
+    expect(proxy.calls.length).toBe(0);
   });
 
   // The rail's own read: a member's systems, by name, and nothing under it.
@@ -465,8 +472,9 @@ describe("the proxy exports every method the backend router registers", () => {
  * And `withUserAuth` means "a member may call this" (backend-invariants-guarded
  * 4.8): the backend port is published, so a member can skip this proxy. A
  * `withUserAuth` route members are refused here is a route only their own
- * token reaches, and it belongs behind `withOperatorAuth`. One rule, both ways
- * round: the router's member surface and this allowlist are the same set.
+ * token reaches, and it belongs behind `withOperatorAuth`. So every
+ * `withUserAuth` route, under any other wrapper, must be one this proxy lets a
+ * member through (router's member surface ⊆ allowlist; not the reverse).
  */
 describe("the proxy allowlist against the backend's own router", () => {
   const router = readFileSync(
@@ -474,7 +482,7 @@ describe("the proxy allowlist against the backend's own router", () => {
     "utf8",
   );
   const memberRoutes = Array.from(
-    router.matchAll(/"(GET|POST|PUT|DELETE) \/api\/v1\/([^"]*)",\s*(withCORS\(withUserAuth\()?/g),
+    router.matchAll(/"(GET|POST|PUT|DELETE) \/api\/v1\/([^"]*)",\s*([^\n]*withUserAuth\()?/g),
     (m) => ({ method: m[1], path: m[2], userLevel: m[3] !== undefined }),
   )
     .filter((r) => r.userLevel || r.path.startsWith("me/"))

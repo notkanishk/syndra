@@ -206,7 +206,7 @@ function ReadPersonAccess({ userId, isOperator }: { userId: string; isOperator: 
   useCrumb(user?.name);
   // Operators only, like the reads behind them (A-10 §1, §6).
   const signIns = usePersonSignIns(userId, isOperator);
-  const apps = useApplications();
+  const apps = useApplications(isOperator);
   const systems = useTargets(isOperator);
   const schemaOf = useSchemaSource(isOperator);
 
@@ -913,7 +913,7 @@ function RoleGroup({
   isOperator: boolean;
   onRemove: (removal: Removal) => void;
 }) {
-  const catalog = useGlobalRoleCatalog();
+  const catalog = useGlobalRoleCatalog(isOperator);
   const roleName = useRoleName();
   if (roles.length === 0) return null;
   const waitsFor = (key: string) =>

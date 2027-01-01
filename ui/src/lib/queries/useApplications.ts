@@ -6,10 +6,6 @@ import { request } from "@/lib/api-client";
 import { sortByName } from "@/lib/sort";
 import type { ObservationBasis } from "@/lib/queries/useRoles";
 
-/**
- * An operator's row. A member's read carries `application` alone
- * (backend-invariants-guarded 4.8), which is all a member screen reads.
- */
 export interface ApplicationView {
   application: {
     id: string;
@@ -57,10 +53,11 @@ const KEYS = {
   one: (id: string) => ["applications", id] as const,
 };
 
-/** List all applications. */
-export function useApplications() {
+/** List all applications. Operators only (withOperatorAuth); a member's page passes `enabled: false`. */
+export function useApplications(enabled = true) {
   return useQuery({
     queryKey: KEYS.list,
+    enabled,
     queryFn: async (): Promise<ApplicationView[]> => {
       const data = await request<unknown>("/applications");
       return Array.isArray(data) ? (data as ApplicationView[]) : [];

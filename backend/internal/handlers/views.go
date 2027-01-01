@@ -58,7 +58,7 @@ func handleGetUserAccess(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleGetApplications(w http.ResponseWriter, r *http.Request) {
-	apps, err := svcApplications(r.Context(), isOperator(r))
+	apps, err := services.ListApplications(r.Context())
 	if err != nil {
 		viewError(w, err, http.StatusInternalServerError, "VIEW_ERROR")
 		return

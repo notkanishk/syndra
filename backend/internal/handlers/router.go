@@ -92,7 +92,7 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("GET /api/v1/users/{id}/access-history", withCORS(withOperatorAuth(handleGetUserAccessHistory)))
 
 	// Application Views
-	mux.HandleFunc("GET /api/v1/applications", withCORS(withUserAuth(handleGetApplications)))
+	mux.HandleFunc("GET /api/v1/applications", withCORS(withOperatorAuth(handleGetApplications)))
 	mux.HandleFunc("GET /api/v1/applications/{id}/simulate", withCORS(withOperatorAuth(handleSimulateApplication)))
 
 	// Claim shaping — what an application actually receives in its token.

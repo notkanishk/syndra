@@ -39,8 +39,8 @@ route is never what keeps its data from members.
 #### Scenario: A member reads other people's data
 
 - **WHEN** a member screen reads a route whose reply is about other people
-- **THEN** the service MUST shape the reply by who reads it (`Catalog`,
-  `Applications`), so no handler can send a member more
+- **THEN** the service MUST shape the reply by who reads it (`Catalog`),
+  so no handler can send a member more
 
 ### Requirement: A mutation MUST reject unknown fields
 

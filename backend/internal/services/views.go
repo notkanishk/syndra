@@ -923,25 +923,6 @@ func observedRolesByProject(snap *accessSnapshot, userID string) (map[string][]s
 	return byProject, basis, nil
 }
 
-// Applications is the apps index, shaped by who reads it (backend-invariants-guarded
-// 4.8): an operator gets ListApplications, holder counts and all; a member gets each
-// app itself and nothing counted from anybody's access, and costs no access read.
-// One place decides, so no handler can send a member more.
-func Applications(ctx context.Context, operator bool) (any, error) {
-	if operator {
-		return ListApplications(ctx)
-	}
-	apps, err := directory.Default.Applications(ctx)
-	if err != nil {
-		return nil, err
-	}
-	rows := make([]models.MemberApplicationView, len(apps))
-	for i, app := range apps {
-		rows[i] = models.MemberApplicationView{Application: app}
-	}
-	return rows, nil
-}
-
 func ListApplications(ctx context.Context) ([]models.ApplicationView, error) {
 	snap, err := newAccessSnapshot(ctx)
 	if err != nil {
