@@ -23,6 +23,25 @@ serving whoever finds it, and the line it is written on looks exactly like the
 - **THEN** `/healthz` MUST answer without a credential, because the runtime
   carries none
 
+### Requirement: A member-level route MUST be one a member screen reads
+
+`withUserAuth` means "a member may call this". The backend port is published,
+so a member can skip the UI proxy with their own token: the proxy refusing a
+route is never what keeps its data from members.
+
+#### Scenario: A read only operators make
+
+- **WHEN** no member screen reads a route
+- **THEN** it MUST carry `withOperatorAuth`, not `withUserAuth`
+- **AND** the proxy test MUST fail when a `withUserAuth` route is one the
+  proxy refuses a member
+
+#### Scenario: A member reads other people's data
+
+- **WHEN** a member screen reads a route whose reply is about other people
+- **THEN** the service MUST shape the reply by who reads it (`Catalog`,
+  `Applications`), so no handler can send a member more
+
 ### Requirement: A mutation MUST reject unknown fields
 
 Every mutating endpoint that reads a request body MUST decode strictly.

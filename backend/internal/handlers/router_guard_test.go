@@ -91,28 +91,19 @@ func TestEveryRouteCarriesAGate(t *testing.T) {
 // TestUserLevelRoutesAreClassified makes "any signed-in person may call this" a
 // decision somebody typed. A route is operator-only unless it is on this list, so
 // a new `withUserAuth` route fails here until its author says why a member may
-// reach it (and what the handler hides from them). The eight routes the 27 Oct
-// audit found open — roles, simulate, users, lookup, impact, onboarding, webhook
-// events — are deliberately absent: members never reach them through the proxy.
+// reach it (and what the handler hides from them). Every route here is one a
+// member screen reads: the proxy test (`route.test.ts`) fails when a member is
+// refused one, because the backend port is published and a member can skip the
+// proxy (backend-invariants-guarded 4.8). A read only operators make is
+// withOperatorAuth, never withUserAuth and trust the proxy.
 func TestUserLevelRoutesAreClassified(t *testing.T) {
 	user := map[string]bool{
-		"GET /api/v1/system/mode":                            true,
-		"GET /api/v1/bundles":                                true,
-		"GET /api/v1/bundles/{id}":                           true,
-		"GET /api/v1/bundles/{id}/roles":                     true,
-		"GET /api/v1/bundles/{id}/versions":                  true,
-		"GET /api/v1/catalog":                                true,
-		"GET /api/v1/applications":                           true,
-		"GET /api/v1/projects":                               true,
-		"GET /api/v1/topology":                               true,
-		"GET /api/v1/rules/mapping":                          true,
-		"GET /api/v1/rules/mapping/{id}":                     true,
-		"POST /api/v1/rules/mapping/validate":                true,
+		"GET /api/v1/catalog":                                true, // names only for members: services.Catalog
+		"GET /api/v1/applications":                           true, // counts for operators only: services.Applications
 		"GET /api/v1/terms":                                  true,
 		"GET /api/v1/requests":                               true, // own only: the handler filters
 		"POST /api/v1/requests":                              true, // own only: the handler binds the requester
 		"POST /api/v1/requests/{id}/withdraw":                true, // the requester's own act
-		"GET /api/v1/roles":                                  true,
 		"DELETE /api/v1/users/{uid}/shadow-credential":       true,
 		"GET /api/v1/users/{uid}/shadow-credential/status":   true,
 		"GET /api/v1/users/{uid}/shadow-credential/audit":    true,

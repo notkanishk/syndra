@@ -6,6 +6,10 @@ import { request } from "@/lib/api-client";
 import { sortByName } from "@/lib/sort";
 import type { ObservationBasis } from "@/lib/queries/useRoles";
 
+/**
+ * An operator's row. A member's read carries `application` alone
+ * (backend-invariants-guarded 4.8), which is all a member screen reads.
+ */
 export interface ApplicationView {
   application: {
     id: string;

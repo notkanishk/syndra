@@ -461,6 +461,12 @@ describe("the proxy exports every method the backend router registers", () => {
  * path to substitute — so a route there that a member cannot reach is always a
  * bug, and a new one (§26's doors) fails here the day it is added rather than
  * the day somebody signs in as a member.
+ *
+ * And `withUserAuth` means "a member may call this" (backend-invariants-guarded
+ * 4.8): the backend port is published, so a member can skip this proxy. A
+ * `withUserAuth` route members are refused here is a route only their own
+ * token reaches, and it belongs behind `withOperatorAuth`. One rule, both ways
+ * round: the router's member surface and this allowlist are the same set.
  */
 describe("the proxy allowlist against the backend's own router", () => {
   const router = readFileSync(
@@ -468,9 +474,11 @@ describe("the proxy allowlist against the backend's own router", () => {
     "utf8",
   );
   const memberRoutes = Array.from(
-    router.matchAll(/"(GET|POST|PUT|DELETE) \/api\/v1\/(me\/[^"]*)"/g),
-    (m) => ({ method: m[1], path: m[2] }),
-  );
+    router.matchAll(/"(GET|POST|PUT|DELETE) \/api\/v1\/([^"]*)",\s*(withCORS\(withUserAuth\()?/g),
+    (m) => ({ method: m[1], path: m[2], userLevel: m[3] !== undefined }),
+  )
+    .filter((r) => r.userLevel || r.path.startsWith("me/"))
+    .map(({ method, path }) => ({ method, path }));
 
   it("finds the member routes it is supposed to be checking", () => {
     // A regex that silently matched nothing would make every assertion below
@@ -483,7 +491,10 @@ describe("the proxy allowlist against the backend's own router", () => {
     // Path parameters are named by the router; any concrete value stands in,
     // because the allowlist matches on shape and the backend resolves the
     // subject from the session rather than from the path.
-    const segments = path.split("/").map((s) => (s.startsWith("{") ? "truenas" : s));
+    // `{uid}` is the member's own: `/users/{uid}/…` is self-scoped on both sides.
+    const segments = path
+      .split("/")
+      .map((s) => (s === "{uid}" ? MEMBER.id : s.startsWith("{") ? "truenas" : s));
     const handler = { GET, POST, PUT, DELETE }[method as "GET"];
     const res = await call(handler, method, segments, method === "GET" ? undefined : { body: {} });
     expect(res.status).not.toBe(403);

@@ -77,3 +77,32 @@ func TestGetCatalog_TellsTheServiceWhoIsReading(t *testing.T) {
 		t.Fatalf("want the service asked for a member then an operator ([false true]), got %v", asked)
 	}
 }
+
+// The apps handler tells the service who is reading, as the catalog's does
+// (backend-invariants-guarded 4.8). The shape itself is the service test's.
+func TestGetApplications_TellsTheServiceWhoIsReading(t *testing.T) {
+	t.Setenv("ZITADEL_DOMAIN", "example.zitadel.cloud")
+	orig := svcApplications
+	t.Cleanup(func() { svcApplications = orig })
+	var asked []bool
+	svcApplications = func(_ context.Context, operator bool) (any, error) {
+		asked = append(asked, operator)
+		return []any{}, nil
+	}
+	member := memberContext(httptest.NewRequest(http.MethodGet, "/api/v1/applications", nil), "rey_student")
+	operator := httptest.NewRequest(http.MethodGet, "/api/v1/applications", nil)
+	operator = operator.WithContext(withPrincipal(operator.Context(), &auth.Principal{
+		Subject:      "becky_lynch",
+		ProjectRoles: map[string]struct{}{"admin": {}},
+	}))
+	for _, r := range []*http.Request{member, operator} {
+		rr := httptest.NewRecorder()
+		handleGetApplications(rr, r)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
+		}
+	}
+	if len(asked) != 2 || asked[0] || !asked[1] {
+		t.Fatalf("want the service asked for a member then an operator ([false true]), got %v", asked)
+	}
+}

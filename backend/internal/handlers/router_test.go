@@ -145,6 +145,21 @@ func TestRouter_MemberDeniedOnOperatorRoutes(t *testing.T) {
 		{http.MethodGet, "/api/v1/onboarding/triggers"},
 		{http.MethodGet, "/api/v1/onboarding/missed"},
 		{http.MethodGet, "/api/v1/webhook/events"},
+		// Reads no member screen makes (backend-invariants-guarded 4.8): the
+		// backend port is published, so the proxy refusing them is not enough.
+		// /projects carried sample_members (names); /bundles* and /rules/mapping
+		// carried actor ids; /roles carried holder counts.
+		{http.MethodGet, "/api/v1/system/mode"},
+		{http.MethodGet, "/api/v1/bundles"},
+		{http.MethodGet, "/api/v1/bundles/b-1"},
+		{http.MethodGet, "/api/v1/bundles/b-1/roles"},
+		{http.MethodGet, "/api/v1/bundles/b-1/versions"},
+		{http.MethodGet, "/api/v1/projects"},
+		{http.MethodGet, "/api/v1/topology"},
+		{http.MethodGet, "/api/v1/rules/mapping"},
+		{http.MethodGet, "/api/v1/rules/mapping/r-1"},
+		{http.MethodPost, "/api/v1/rules/mapping/validate"},
+		{http.MethodGet, "/api/v1/roles"},
 	}
 	for _, tc := range cases {
 		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{}`))
