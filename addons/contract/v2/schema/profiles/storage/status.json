@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://syndra.example.org/addon-contract/2/schema/profiles/storage/status.json",
   "title": "Storage status",
-  "description": "storage.status's result (kind storage): the common status shape, plus where the member can connect and what their password waits on. Every valid reply is also a valid common/status.json reply. Read live, never stored.",
+  "description": "storage.status's result (kind storage): the common status shape, plus where the member can connect, and the common credential keys (needs_password, needs_new_password, administers) required, since every storage account has a member password. Every valid reply is also a valid common/status.json reply. Read live, never stored.",
   "type": "object",
   "allOf": [
     {
@@ -20,18 +20,6 @@
     "places_readable": {
       "type": "boolean",
       "description": "false is 'the folder permissions could not be read', never 'no places'."
-    },
-    "needs_password": {
-      "type": "boolean",
-      "description": "The account has no password yet, so it cannot be used until the member sets one."
-    },
-    "needs_new_password": {
-      "type": "boolean",
-      "description": "Access was given back after it was taken away, and the account waits for a new password."
-    },
-    "administers": {
-      "type": "boolean",
-      "description": "The account can administer the target itself (TrueNAS: a role from any privilege, or sudo of its own), so it can do more than the member's storage card shows. Said, never refused: such an account is adopted and its password set like any other."
     },
     "quota_read": {
       "type": "boolean",

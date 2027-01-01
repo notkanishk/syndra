@@ -17,6 +17,18 @@
         "$ref": "#/$defs/Meter"
       }
     },
+    "needs_password": {
+      "type": "boolean",
+      "description": "The account has no password yet, so it cannot be used until the member sets one. For a kind whose target has a member password (password.set); a profile may require it."
+    },
+    "needs_new_password": {
+      "type": "boolean",
+      "description": "Access was given back after it was taken away, and the account waits for a new password. As needs_password."
+    },
+    "administers": {
+      "type": "boolean",
+      "description": "The account can administer the target itself (TrueNAS: a role from any privilege, or sudo of its own), so it can do more than the member's card shows. Said, never refused: such an account is adopted and its password set like any other."
+    },
     "taken_at": {
       "type": "string",
       "format": "date-time",

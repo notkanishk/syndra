@@ -168,12 +168,12 @@ export interface TargetHealth {
    * without Syndra knowing and a silently expired key looks like an outage.
    */
   key_expiry?: "set" | "none" | "unrecorded";
-  /** SMB shares with auditing switched off. Activity reports for a member on
-   * one of these can only ever come back empty. */
-  unaudited_shares?: string[];
-  /** Whether the share list could be read at all — "nothing is unaudited" and
+  /** Resources with auditing switched off (a storage system's shares).
+   * Activity reports for a member on one of these can only ever come back empty. */
+  unaudited_resources?: string[];
+  /** Whether the resources could be read at all — "nothing is unaudited" and
    * "could not look" must not render as the same thing. */
-  shares_readable?: boolean;
+  audit_readable?: boolean;
 }
 
 /**

@@ -1,5 +1,6 @@
 {
   "usable": false,
+  "needs_password": true,
   "standing": {
     "usable": false,
     "waiting_on": "member",

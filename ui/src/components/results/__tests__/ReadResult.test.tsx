@@ -6,7 +6,11 @@ import { Reads, ReadResult } from "@/components/results/ReadResult";
 import { ActivityList } from "@/components/results/ActivityList";
 import {
   MEMBER,
+  administersLine,
   emptyEvents,
+  passwordWaiting,
+  passwordWaitingNext,
+  passwordWho,
   emptyMeters,
   emptyRecords,
   notReadableNext,
@@ -213,6 +217,40 @@ describe("status meters", () => {
     show(status({ meters: [], quota_read: false }), OPERATOR);
     expect(screen.getByText(notReadableNext(OPERATOR))).toBeInTheDocument();
     expect(screen.queryByText(notReadableNext(MEMBER))).toBeNull();
+  });
+});
+
+describe("status: what any kind says about the account", () => {
+  // A door system, not storage: the moved keys are said for every kind, never dropped.
+  it("says the account administers the system", () => {
+    show(status({ administers: true }));
+    expect(screen.getByText(administersLine(NAME))).toBeInTheDocument();
+  });
+
+  it("says nothing about administering when the add-on does not", () => {
+    show(status({ administers: false }));
+    expect(screen.queryByText(administersLine(NAME))).toBeNull();
+  });
+
+  it("tells a member the system waits on their password, and who acts", () => {
+    show(status({ needs_password: true }));
+    expect(screen.getByText(passwordWaiting(NAME, MEMBER, false))).toBeInTheDocument();
+    expect(screen.getByText(passwordWho(MEMBER))).toBeInTheDocument();
+    expect(screen.getByText(passwordWaitingNext(MEMBER))).toBeInTheDocument();
+  });
+
+  it("tells an operator the system waits on the person's new password, and that it is theirs to set", () => {
+    show(status({ needs_new_password: true }), OPERATOR);
+    expect(screen.getByText(passwordWaiting(NAME, OPERATOR, true))).toBeInTheDocument();
+    expect(screen.getByText(passwordWho(OPERATOR))).toBeInTheDocument();
+    expect(screen.getByText(passwordWaitingNext(OPERATOR))).toBeInTheDocument();
+    expect(screen.queryByText(passwordWaiting(NAME, OPERATOR, false))).toBeNull();
+  });
+
+  it("says no password wait when none is said", () => {
+    show(status({ needs_password: false, needs_new_password: false }));
+    expect(screen.queryByText(passwordWaiting(NAME, MEMBER, false))).toBeNull();
+    expect(screen.queryByText(passwordWaiting(NAME, MEMBER, true))).toBeNull();
   });
 });
 
