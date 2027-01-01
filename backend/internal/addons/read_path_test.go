@@ -277,6 +277,10 @@ func TestTheTrueNASAddOnLandsInTheReader(t *testing.T) {
 	if v.Read.None() || v.Shape != "status" || !ok || len(status.Meters) != 1 || !status.QuotaRead || len(v.AlsoSays) != 0 {
 		t.Fatalf("the status did not land: %+v", v)
 	}
+	// The credential keys land on the common status, where any kind says them.
+	if !status.NeedsPassword || status.NeedsNewPassword || status.Administers {
+		t.Errorf("the common status's credential keys did not land: %+v", status.Status)
+	}
 	if m := status.Meters[0]; m.Label != "makers" || m.Used != 19756849561 || m.Limit == nil || *m.Limit != 53687091200 || m.Unit != "bytes" {
 		t.Errorf("the meter did not land: %+v", m)
 	}

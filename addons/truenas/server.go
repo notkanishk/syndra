@@ -340,7 +340,9 @@ type Health struct {
 	// an operator should act on — a key CAN expire without Syndra knowing, and
 	// a silently expired key looks exactly like an outage.
 	CredentialExpiry string `json:"credential_expiry"`
-	// UnauditedShares names SMB shares with auditing switched off.
+	// UnauditedResources names SMB shares with auditing switched off, as
+	// health.json's kind-neutral unaudited_resources (a share is this kind's
+	// resource, as activity's events[].resource names it).
 	//
 	// On the health surface rather than only inside `activity.get`, because an
 	// activity report that comes back empty is indistinguishable from a member
@@ -348,10 +350,11 @@ type Health struct {
 	// the report they had no reason to run. Every share unaudited means the
 	// feature cannot work at all, and that is a deployment fact worth knowing
 	// before somebody depends on it.
-	UnauditedShares []string `json:"unaudited_shares,omitempty"`
-	// SharesReadable is whether the share list could be read at all. Without
-	// it, "no unaudited shares" and "could not look" are the same empty list.
-	SharesReadable bool `json:"shares_readable"`
+	UnauditedResources []string `json:"unaudited_resources,omitempty"`
+	// ResourcesReadable is whether the share list could be read at all.
+	// Without it, "no unaudited shares" and "could not look" are the same
+	// empty list.
+	ResourcesReadable bool `json:"resources_readable"`
 	// CircuitOpen says the add-on is refusing its own calls. Distinct from
 	// unreachable: an operator seeing only "unreachable" looks at the network,
 	// when what happened is that this backed off to avoid a lockout.
@@ -459,7 +462,7 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request, _ []byte) 
 		}
 		got, done := within(ctx, func() read { shares, err := s.unauditedShares(r.Context()); return read{shares, err} })
 		if done && got.err == nil {
-			h.SharesReadable, h.UnauditedShares = true, got.shares
+			h.ResourcesReadable, h.UnauditedResources = true, got.shares
 		}
 	}
 	if snap, found, err := s.store.GetSnapshot(); err == nil && found {

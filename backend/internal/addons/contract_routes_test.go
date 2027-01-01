@@ -183,7 +183,7 @@ func TestHealthReplyLands(t *testing.T) {
 	if h.SnapshotTakenAt == "" || h.LastReadAt == "" || h.KeyExpiresAt != "2027-02-01T00:00:00Z" || h.KeyExpiry != "set" {
 		t.Errorf("health dates did not land: %+v", h)
 	}
-	if len(h.UnauditedShares) != 1 || !h.SharesReadable {
+	if len(h.UnauditedResources) != 1 || h.UnauditedResources[0] != "scratch" || !h.ResourcesReadable {
 		t.Errorf("audit coverage did not land: %+v", h)
 	}
 }

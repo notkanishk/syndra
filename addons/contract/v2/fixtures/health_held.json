@@ -44,10 +44,10 @@
   ],
   "credential_expiry": "set",
   "credential_expires_at": "2027-02-01T00:00:00Z",
-  "unaudited_shares": [
+  "unaudited_resources": [
     "scratch"
   ],
-  "shares_readable": true,
+  "resources_readable": true,
   "circuit_open": false,
   "lifecycle": "read_only",
   "lifecycle_note": "Maintenance window.",

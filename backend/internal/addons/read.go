@@ -787,13 +787,14 @@ type TargetHealth struct {
 	// still expire — at which point the target simply stops answering and reads
 	// as an outage).
 	KeyExpiry string `json:"key_expiry,omitempty"`
-	// UnauditedShares names SMB shares with auditing off, and SharesReadable
-	// says whether the list could be read at all. Without the second, "nothing
-	// is unaudited" and "could not look" are the same empty list — and an
-	// activity report on an unaudited share comes back empty whether or not the
-	// member used it.
-	UnauditedShares []string `json:"unaudited_shares,omitempty"`
-	SharesReadable  bool     `json:"shares_readable"`
+	// UnauditedResources names the resources with auditing off (health.json's
+	// unaudited_resources, named as activity names a resource), and
+	// ResourcesReadable says whether the add-on could look at all. Without the
+	// second, "none unaudited" and "could not look" are the same empty list —
+	// and an activity report on an unaudited resource comes back empty whether
+	// or not the member used it.
+	UnauditedResources []string `json:"unaudited_resources,omitempty"`
+	ResourcesReadable  bool     `json:"resources_readable"`
 
 	Outcome Outcome `json:"-"`
 	Status  int     `json:"-"`
@@ -1071,8 +1072,8 @@ type healthWire struct {
 	LastReadAt          string       `json:"last_read_at"`
 	CredentialExpiresAt string       `json:"credential_expires_at"`
 	CredentialExpiry    string       `json:"credential_expiry"`
-	UnauditedShares     []string     `json:"unaudited_shares"`
-	SharesReadable      bool         `json:"shares_readable"`
+	UnauditedResources  []string     `json:"unaudited_resources"`
+	ResourcesReadable   bool         `json:"resources_readable"`
 }
 
 func (w healthWire) view(target string, status int, c Clock) TargetHealth {
@@ -1094,7 +1095,7 @@ func (w healthWire) view(target string, status int, c Clock) TargetHealth {
 		Lifecycle: w.Lifecycle, LifecycleNote: w.LifecycleNote, InFlight: w.InFlight, Drained: w.Drained,
 		LogHead: w.LogHead, LogRecords: w.LogRecords, SnapshotTakenAt: dated(target, w.SnapshotTakenAt, c),
 		LastReadAt: dated(target, w.LastReadAt, c), KeyExpiresAt: w.CredentialExpiresAt, KeyExpiry: w.CredentialExpiry,
-		UnauditedShares: w.UnauditedShares, SharesReadable: w.SharesReadable,
+		UnauditedResources: w.UnauditedResources, ResourcesReadable: w.ResourcesReadable,
 		Outcome: OutcomeSucceeded, Status: status,
 	}
 }
@@ -1277,7 +1278,7 @@ type StorageStatus struct {
 	// "nothing used".
 	QuotaRead bool `json:"quota_read"`
 	// Administers is the account able to administer the target itself
-	// (profiles/storage/status.json's administers): the card says it can do
+	// (common/status.json's administers): the card says it can do
 	// more than the card shows (owner, 29 Dec 2026).
 	Administers bool `json:"administers"`
 	// Standing is the account's standing as the add-on reports it in this
@@ -1584,7 +1585,7 @@ type PlaceRole struct {
 // Storage is a storage.status reply read into Syndra's view.
 func (r ReadReply) Storage() StorageStatus {
 	// The storage profile (profiles/storage/status.json): the common status,
-	// plus the six keys the storage card decides on.
+	// its credential keys required, plus the storage card's own three.
 	var w storageWire
 	raw, err := r.answer()
 	if err == nil {

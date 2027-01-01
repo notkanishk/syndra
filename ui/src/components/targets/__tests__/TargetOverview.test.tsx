@@ -257,8 +257,8 @@ describe("one target's page", () => {
     state.health = {
       reachable: true,
       lifecycle: "active",
-      shares_readable: true,
-      unaudited_shares: ["gitlab_data", "main"],
+      resources_readable: true,
+      unaudited_resources: ["gitlab_data", "main"],
     };
     renderTarget();
 
@@ -269,9 +269,9 @@ describe("one target's page", () => {
   it("does not claim auditing is fine when the share list could not be read", () => {
     state.roster = [summary([])];
     state.inventory = { target: "truenas", bound: 0, unmanaged: [] };
-    // shares_readable false: the difference between "nothing is unaudited" and
+    // resources_readable false: the difference between "nothing is unaudited" and
     // "could not look", which must not render identically.
-    state.health = { reachable: true, lifecycle: "active", shares_readable: false };
+    state.health = { reachable: true, lifecycle: "active", resources_readable: false };
     renderTarget();
 
     expect(screen.queryByText(/auditing is off/i)).toBeNull();

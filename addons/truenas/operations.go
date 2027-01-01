@@ -666,7 +666,7 @@ type ActivityReport struct {
 	// a different and much more reassuring statement than "we were not
 	// watching".
 	//
-	// Named apart from health's `unaudited_shares` on purpose. That one asks
+	// Named apart from health's `unaudited_resources` on purpose. That one asks
 	// the target-level question — is auditing on at all — and this one asks
 	// about one person, and a share can be audited and still be on this list.
 	// One name over two questions is the defect this whole branch keeps

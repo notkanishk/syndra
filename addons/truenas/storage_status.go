@@ -24,8 +24,9 @@ import (
 // about another.
 
 // StorageStatus is a member's own account, as the target sees it: the storage
-// profile's result (profiles/storage/status.json), the common status shape
-// plus where the account connects and what its password waits on. Who it is
+// profile's result (profiles/storage/status.json): the common status shape,
+// its credential keys (needs_password, needs_new_password, administers)
+// required, plus where the account connects. Who it is
 // (the username) is the backend's own binding, and stays off the wire.
 type StorageStatus struct {
 	// Usable is whether they can actually connect right now. NOT the same as

@@ -273,11 +273,15 @@ type Record struct {
 }
 
 // Status is common/status.json: whether the subject can use the target now,
-// and how much room is left.
+// and how much room is left. The credential keys (credentialKeys) are said by
+// a kind whose target has a member password; absent reads as false.
 type Status struct {
-	Usable   bool      `json:"usable"`
-	Standing *Standing `json:"standing"`
-	Meters   []Meter   `json:"meters"`
+	Usable           bool      `json:"usable"`
+	Standing         *Standing `json:"standing"`
+	Meters           []Meter   `json:"meters"`
+	NeedsPassword    bool      `json:"needs_password,omitempty"`
+	NeedsNewPassword bool      `json:"needs_new_password,omitempty"`
+	Administers      bool      `json:"administers,omitempty"`
 	Observation
 }
 
@@ -330,11 +334,16 @@ var shapes = map[string]resultShape{
 // the storage card decides on (storageExtra), decoded by Storage.
 const storageProfile = "profiles/storage/status.json"
 
-var storageExtra = []string{"places", "places_readable", "needs_password", "needs_new_password", "quota_read", "administers"}
+var storageExtra = []string{"places", "places_readable", "quota_read"}
+
+// credentialKeys are the common status's account keys: optional there, and
+// required by the storage profile, whose every account has a member password.
+var credentialKeys = []string{"needs_password", "needs_new_password", "administers"}
 
 var (
 	statusKeys = keySpec{
 		"usable": nil, "standing": nil, "meters": {"label": nil, "used": nil, "limit": nil, "unit": nil},
+		"needs_password": nil, "needs_new_password": nil, "administers": nil,
 		"taken_at": nil, "current": nil, "stale": nil}
 	activityKeys = keySpec{
 		"events":    {"at": nil, "event": nil, "success": nil, "address": nil, "resource": nil, "detail": nil},
@@ -362,9 +371,9 @@ var (
 		"events": {keys: []string{"at", "event", "success"}}}}
 	statusNeed = needSpec{keys: []string{"usable", "standing", "meters", "taken_at", "current"}, nested: map[string]needSpec{
 		"standing": standingNeed, "meters": metersNeed, "stale": staleNeed}}
-	// storageNeed is the status's, the storage card's six keys, and each
-	// place's own (profiles/storage/reach.json, Place).
-	storageNeed = needSpec{keys: slices.Concat(statusNeed.keys, storageExtra), nested: map[string]needSpec{
+	// storageNeed is the status's, the credential keys, the storage card's
+	// own three, and each place's own (profiles/storage/reach.json, Place).
+	storageNeed = needSpec{keys: slices.Concat(statusNeed.keys, credentialKeys, storageExtra), nested: map[string]needSpec{
 		"standing": standingNeed, "meters": metersNeed, "stale": staleNeed,
 		"places": {keys: []string{"share", "path", "access"}, nested: map[string]needSpec{"usage": {keys: []string{"used_bytes"}}}}}}
 )
