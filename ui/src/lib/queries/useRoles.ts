@@ -95,9 +95,10 @@ const KEYS = {
  * references (bundle_roles, mapping_rules, direct_role_grants). Backs the
  * clone-from picker and the Add-roles-to-bundle picker.
  */
-export function useGlobalRoleCatalog() {
+export function useGlobalRoleCatalog(enabled = true) {
   return useQuery({
     queryKey: KEYS.catalog,
+    enabled,
     queryFn: async (): Promise<CatalogRole[]> => {
       const data = await request<unknown>("/roles");
       return Array.isArray(data) ? (data as CatalogRole[]) : [];

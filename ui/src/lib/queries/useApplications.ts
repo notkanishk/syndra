@@ -53,10 +53,11 @@ const KEYS = {
   one: (id: string) => ["applications", id] as const,
 };
 
-/** List all applications. */
-export function useApplications() {
+/** List all applications. Operators only (withOperatorAuth); a member's page passes `enabled: false`. */
+export function useApplications(enabled = true) {
   return useQuery({
     queryKey: KEYS.list,
+    enabled,
     queryFn: async (): Promise<ApplicationView[]> => {
       const data = await request<unknown>("/applications");
       return Array.isArray(data) ? (data as ApplicationView[]) : [];

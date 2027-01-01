@@ -26,25 +26,25 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("GET /api/v1/claims/delivery", withCORS(withOperatorAuth(handleClaimDelivery)))
 	mux.HandleFunc("GET /api/v1/claims/status", withCORS(withOperatorAuth(handleClaimsStatus)))
 
-	// System mode diagnostic — auth-gated to avoid leaking deployment posture.
+	// System mode diagnostic — operators only, to avoid leaking deployment posture.
 	// UI consumes this to render a "Live"/"Demo"/"Degraded" indicator.
-	mux.HandleFunc("GET /api/v1/system/mode", withCORS(withUserAuth(handleSystemMode)))
+	mux.HandleFunc("GET /api/v1/system/mode", withCORS(withOperatorAuth(handleSystemMode)))
 
 	// Bundle Routes
-	mux.HandleFunc("GET /api/v1/bundles", withCORS(withUserAuth(handleGetBundles)))
+	mux.HandleFunc("GET /api/v1/bundles", withCORS(withOperatorAuth(handleGetBundles)))
 	mux.HandleFunc("POST /api/v1/bundles", withCORS(withOperatorAuth(handleCreateBundle)))
 	// Renaming is not versioned and reaches nobody. Deleting revokes what only this bundle was
 	// granting, per holder, in the transaction that removes it.
 	// Retiring keeps the bundle and its history; every write to a retired one is refused 409
 	// RETIRED (withLiveBundle), reads stay open.
-	mux.HandleFunc("GET /api/v1/bundles/{id}", withCORS(withUserAuth(handleGetBundle)))
+	mux.HandleFunc("GET /api/v1/bundles/{id}", withCORS(withOperatorAuth(handleGetBundle)))
 	mux.HandleFunc("PUT /api/v1/bundles/{id}", withCORS(withOperatorAuth(withLiveBundle(handleUpdateBundle))))
 	mux.HandleFunc("DELETE /api/v1/bundles/{id}", withCORS(withOperatorAuth(withLiveBundle(handleRetireBundle))))
-	mux.HandleFunc("GET /api/v1/bundles/{id}/roles", withCORS(withUserAuth(handleGetBundleRoles)))
+	mux.HandleFunc("GET /api/v1/bundles/{id}/roles", withCORS(withOperatorAuth(handleGetBundleRoles)))
 
 	// Bundle versioning. Editing a bundle changes its working copy and reaches
 	// nobody; publishing a version is the rehearsed step that can move holders.
-	mux.HandleFunc("GET /api/v1/bundles/{id}/versions", withCORS(withUserAuth(handleGetBundleVersions)))
+	mux.HandleFunc("GET /api/v1/bundles/{id}/versions", withCORS(withOperatorAuth(handleGetBundleVersions)))
 	mux.HandleFunc("GET /api/v1/bundles/{id}/holders", withCORS(withOperatorAuth(handleGetBundleHolders)))
 	mux.HandleFunc("GET /api/v1/bundles/{id}/draft", withCORS(withOperatorAuth(handleGetBundleDraft)))
 	// Included bundles (B8): working-copy edits, and who includes a bundle.
@@ -92,7 +92,7 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("GET /api/v1/users/{id}/access-history", withCORS(withOperatorAuth(handleGetUserAccessHistory)))
 
 	// Application Views
-	mux.HandleFunc("GET /api/v1/applications", withCORS(withUserAuth(handleGetApplications)))
+	mux.HandleFunc("GET /api/v1/applications", withCORS(withOperatorAuth(handleGetApplications)))
 	mux.HandleFunc("GET /api/v1/applications/{id}/simulate", withCORS(withOperatorAuth(handleSimulateApplication)))
 
 	// Claim shaping — what an application actually receives in its token.
@@ -120,19 +120,19 @@ func NewRouter() http.Handler {
 	mux.HandleFunc("POST /api/v1/lookup", withCORS(withOperatorAuth(handleLookup)))
 
 	// Project Views
-	mux.HandleFunc("GET /api/v1/projects", withCORS(withUserAuth(handleGetProjects)))
-	mux.HandleFunc("GET /api/v1/topology", withCORS(withUserAuth(handleGetTopology)))
+	mux.HandleFunc("GET /api/v1/projects", withCORS(withOperatorAuth(handleGetProjects)))
+	mux.HandleFunc("GET /api/v1/topology", withCORS(withOperatorAuth(handleGetTopology)))
 
 	// Rules Routes
-	mux.HandleFunc("GET /api/v1/rules/mapping", withCORS(withUserAuth(handleGetMappingRules)))
+	mux.HandleFunc("GET /api/v1/rules/mapping", withCORS(withOperatorAuth(handleGetMappingRules)))
 	mux.HandleFunc("POST /api/v1/rules/mapping", withCORS(withOperatorAuth(handleCreateMappingRule)))
-	mux.HandleFunc("GET /api/v1/rules/mapping/{id}", withCORS(withUserAuth(handleGetMappingRule)))
+	mux.HandleFunc("GET /api/v1/rules/mapping/{id}", withCORS(withOperatorAuth(handleGetMappingRule)))
 	mux.HandleFunc("PUT /api/v1/rules/mapping/{id}", withCORS(withOperatorAuth(handleUpdateMappingRule)))
 	// Retiring a rule revokes what only that rule was granting, in the same transaction that
 	// retires it — so a retired rule never leaves access behind that nothing explains. The rule
 	// stays, readable; a write to a retired one is refused 409 RETIRED.
 	mux.HandleFunc("DELETE /api/v1/rules/mapping/{id}", withCORS(withOperatorAuth(handleRetireMappingRule)))
-	mux.HandleFunc("POST /api/v1/rules/mapping/validate", withCORS(withUserAuth(handleValidateMappingRule)))
+	mux.HandleFunc("POST /api/v1/rules/mapping/validate", withCORS(withOperatorAuth(handleValidateMappingRule)))
 
 	// Roles that wait for you (N14 B): the one write place for which roles
 	// wait in Pending changes. Operator-gated, like every makerspace-wide setting.
@@ -186,7 +186,7 @@ func NewRouter() http.Handler {
 
 	// Role Management
 	mux.HandleFunc("POST /api/v1/roles", withCORS(withOperatorAuth(handleCreateRole)))
-	mux.HandleFunc("GET /api/v1/roles", withCORS(withUserAuth(handleGetGlobalRoleCatalog)))
+	mux.HandleFunc("GET /api/v1/roles", withCORS(withOperatorAuth(handleGetGlobalRoleCatalog)))
 	// Role → members: the reverse of "what can this person get into". Every row
 	// carries its access sources so removal can be named after its own source.
 	mux.HandleFunc("GET /api/v1/projects/{id}/roles/{key}/members", withCORS(withOperatorAuth(handleGetRoleMembers)))
