@@ -91,6 +91,7 @@ Profile, preferences and cosmetic extras, outside the core ([ADR-009](../../../d
 - [ ] 10.3 P3 **Store profile, preferences and cosmetic extras.** Name and email come from the core's identity read, read-only. Fields: preferred name, pronouns, photo, bio, skills, interests. No sensitive fields. Private by default. Member text is untrusted everywhere. `needs-triage`
 - [ ] 10.4 P3 **Let the member module fail alone.** Its own fetch behind the section error boundary; a failure shows only its own sections. `needs-triage`
 - [ ] 10.5 P3 **Dump and restore the member schema alone.** `pg_dump -n member` in the deploy step and a rehearsed restore on staging. `needs-triage`
+- [ ] 10.6 P3 **Let members pick a dashboard theme.** A cosmetic extra (owner, 2 Jan 2027): a few named themes beyond light and dark, chosen on Profile and stored with the member's preferences (10.3). Each theme is a token set in `ui/src/app/globals.css`, authored in full for both light and dark, and passes contrast checks; it changes look only, never structure. The console keeps its own look. `needs-triage`
 
 ## 11. From the research
 
@@ -120,3 +121,11 @@ A person's own access events, and personal notices from staff ([ADR-009](../../.
 - [ ] 13.3 P3 **Build the inbox and the `notify.events` consumer.** Read and unread, notices on the dashboard home; only a person's own events and waiting tasks. Down or behind, it blocks nothing and catches up. `needs-triage`
 - [ ] 13.4 P3 **Let staff send a personal notice.** One member, a required access topic, attached to the record when sent with an action; no reply, no edit; audit of sender, time and topic; text untrusted everywhere. `needs-triage`
 - [ ] 13.5 P3 **Send email through one `Sender` port.** No detail in the email; rate limits; each kind can be turned off except safety and legal; channel choices live in the member module. `needs-triage`
+
+## 14. What members may ask for
+
+Members see only what staff offer them, under names staff choose (owner, 2 Jan 2027). Goes with [backend-invariants-guarded 4.3](../backend-invariants-guarded/tasks.md) (members get names, never the directory): one fix for what a member can see. Today `GET /api/v1/catalog` (`services/views.go` `Catalog`) gives any signed-in member every Zitadel project, role and application.
+
+- [ ] 14.1 P2 **Let staff choose what members may ask for, and what it is called.** Per role and per bundle, in the console, one write place: "Members may ask for this" (off by default) and the name members see (empty means the Zitadel name, `coalesce(display_name, key)`, as today). Stored in Syndra, never written to Zitadel. The member name is shown only on the member face; the console keeps the Zitadel name with the member name beside it. Audit each change. `needs-triage`
+- [ ] 14.2 P2 **Filter the member's catalogue on the server.** A member's catalogue read returns only what is askable, under its member name, and nothing else: no other projects, roles, applications or Zitadel keys. Later also narrowed by tier eligibility. Operators keep the full catalogue. Tests: a member read never contains a role that is not askable; a member name replaces the Zitadel name; an empty member name falls back. `needs-triage`
+- [ ] 14.3 P2 **Draw the requests page from the member catalogue only.** The Ask list, request rows and the member home use the member name everywhere a member sees this role or bundle, including notices and history. `AskForAccess.tsx` (`useCatalogProjects`) and `RequestsScreen.tsx` (`useGlobalRoleCatalog`) read the filtered catalogue. Builds with the member home and requests redesign. `needs-triage`

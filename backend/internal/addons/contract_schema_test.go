@@ -278,6 +278,21 @@ func TestSchemasRefuseWhatTheyShould(t *testing.T) {
 		{"a stats bucket start that is not RFC 3339", "stats.json", "stats_storage.json", func(d map[string]any) {
 			d["points"].([]any)[0].(map[string]any)["start"] = "2026-11-09"
 		}},
+		// The credential keys are the common status's, not storage's (addon-contract
+		// 11.3): any kind with a member password says them the same way.
+		{"a common status whose needs_password is not a boolean", "common/status.json", "status.json", func(d map[string]any) {
+			d["needs_password"] = "yes"
+		}},
+		{"a common status whose administers is not a boolean", "common/status.json", "status.json", func(d map[string]any) {
+			d["administers"] = 1
+		}},
+		// Health's audit coverage names resources as activity does, no storage word.
+		{"health whose unaudited_resources is not a list of names", "health.json", "health.json", func(d map[string]any) {
+			d["unaudited_resources"] = "scratch"
+		}},
+		{"health whose audit_readable is not a boolean", "health.json", "health.json", func(d map[string]any) {
+			d["audit_readable"] = "true"
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var doc map[string]any

@@ -747,10 +747,10 @@ Schema: `v2/schema/health.json`.
   ],
   "credential_expiry": "set",
   "credential_expires_at": "2027-02-01T00:00:00Z",
-  "unaudited_shares": [
+  "unaudited_resources": [
     "scratch"
   ],
-  "shares_readable": true,
+  "audit_readable": true,
   "circuit_open": false,
   "lifecycle": "read_only",
   "lifecycle_note": "Maintenance window.",
@@ -865,8 +865,11 @@ Schema: `v2/schema/health.json`.
   `credential_scopes` is step 4. `credential_expiry` is `set` (with
   `credential_expires_at`), `none` (issued without an expiry) or
   `unrecorded` (nobody told the add-on).
-- `unaudited_shares` and `shares_readable` are the storage add-on's; a good
-  default is to leave them out unless they mean something for your app.
+- `unaudited_resources` names the resources whose auditing is off (shares,
+  doors, printers), as `activity.get`'s `events[].resource` names them, and
+  `audit_readable` says whether you could look. It is not activity's
+  `uncovered`: that asks whether one person is recorded. Leave both out when
+  your app has no audit log to switch off.
   `target_reads` belongs to `freshness`.
 
 ### `GET /subjects`
@@ -2113,8 +2116,8 @@ core: no feature declares it.
 |---|---|---|
 | `v2/schema/common/records.json` | things the subject holds or did: `id`, `label`, and `category`, `since`, `due`, `standing` when known | a generic list on the member's and the person's page |
 | `v2/schema/common/activity.json` | what the subject did, newest first, with the `resource` each event happened on, the resources not recording them (`uncovered`), and `truncated` | the person page's activity |
-| `v2/schema/common/status.json` | whether the subject can use the app now, and meters of use against a ceiling | a generic status block |
-| `v2/schema/profiles/storage/status.json` | `storage.status`: the status shape, plus places and password state, for kind `storage` | the storage card |
+| `v2/schema/common/status.json` | whether the subject can use the app now, and meters of use against a ceiling; with a member password (`password.set`), `needs_password`, `needs_new_password`, and `administers` for an account that can administer the app itself | a generic status block |
+| `v2/schema/profiles/storage/status.json` | `storage.status`: the status shape with its password keys required, plus places, for kind `storage` | the storage card |
 
 An id with no `result` in the registry (`health.get`) declares its own
 object, shown raw until a page reads it. Every `result` of a registry

@@ -3,6 +3,22 @@
 One entry per major or feature: what it is, the schema files it touches, and the
 fixture that changed. This file lives above both majors because it spans them.
 
+## No storage words in the core (addon-contract 11.4, 2 Jan 2027)
+
+Two leaks of kind `storage` into the core, fixed before major 2 ships.
+`health`'s `unaudited_shares` and `shares_readable` are now
+`unaudited_resources` and `audit_readable`. The first names the resources
+whose auditing is off, as `activity.get`'s `events[].resource` names them;
+the second says whether their auditing could be read at all (false is "could
+not look", never "none unaudited"). Named apart from activity's `uncovered`, which asks whether one person is
+recorded. And `needs_password`, `needs_new_password` and `administers` move
+from the storage profile into `common/status.json`, optional there, because
+any kind can have a member password; the storage profile still requires all
+three. Their wire names are unchanged. No back-compat inside contract 2.
+Schemas: `health.json`, `common/status.json`, `profiles/storage/status.json`.
+Fixtures: `health.json`, `health_held.json`, `status.json` (now says
+`needs_password`).
+
 ## A home location, never a home place (slice 6.10d, 29 Dec 2026)
 
 The owner's ruling, 29 Dec 2026: where home folders go is a "location" in

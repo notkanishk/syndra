@@ -8,6 +8,7 @@ import { TargetOverview } from "@/components/targets/TargetOverview";
 import { expectFullStrength } from "@/test-utils/fullStrength";
 import { makeProxyFetch } from "@/test-utils/proxyFetch";
 import { OVERVIEW_NEXT, RETENTION_TITLE } from "@/components/usage/copy";
+import { unauditedLine } from "@/components/results/copy";
 import { targetStats } from "@/components/usage/__tests__/fixtures";
 import type { AccountHome, TargetHealthWire, TargetInventory, TargetSetting, TargetSummary } from "@/lib/queries/useTargets";
 import type { WireRead } from "@/lib/queries/read";
@@ -252,13 +253,13 @@ describe("one target's page", () => {
   });
 
   it("says SMB auditing is off before anyone runs an empty activity report", () => {
-    state.roster = [summary([])];
+    state.roster = [{ ...summary([]), kind: "storage" }];
     state.inventory = { target: "truenas", bound: 0, unmanaged: [] };
     state.health = {
       reachable: true,
       lifecycle: "active",
-      shares_readable: true,
-      unaudited_shares: ["gitlab_data", "main"],
+      audit_readable: true,
+      unaudited_resources: ["gitlab_data", "main"],
     };
     renderTarget();
 
@@ -266,12 +267,23 @@ describe("one target's page", () => {
     expect(screen.getByText("gitlab_data")).toBeTruthy();
   });
 
+  it("says auditing is off in kind-neutral words for a system that is not storage", () => {
+    state.roster = [{ ...summary([]), kind: "access" }];
+    state.inventory = { target: "truenas", bound: 0, unmanaged: [] };
+    state.health = { reachable: true, lifecycle: "active", audit_readable: true, unaudited_resources: ["side door", "front door"] };
+    renderTarget();
+
+    expect(screen.getByText(unauditedLine(["side door", "front door"], "TrueNAS"))).toBeTruthy();
+    expect(screen.queryByText(/SMB/)).toBeNull();
+    expect(screen.queryByText(/Shares/)).toBeNull();
+  });
+
   it("does not claim auditing is fine when the share list could not be read", () => {
     state.roster = [summary([])];
     state.inventory = { target: "truenas", bound: 0, unmanaged: [] };
-    // shares_readable false: the difference between "nothing is unaudited" and
+    // audit_readable false: the difference between "nothing is unaudited" and
     // "could not look", which must not render identically.
-    state.health = { reachable: true, lifecycle: "active", shares_readable: false };
+    state.health = { reachable: true, lifecycle: "active", audit_readable: false };
     renderTarget();
 
     expect(screen.queryByText(/auditing is off/i)).toBeNull();

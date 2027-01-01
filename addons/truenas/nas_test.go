@@ -145,7 +145,7 @@ func TestTheCheckRunsOnANewConnection(t *testing.T) {
 //
 // Measured against the live NAS before this was fixed: after 60 seconds idle
 // the next call failed, `/health` reported `reachable: false` and
-// `shares_readable: false`, and the call after that succeeded — because the
+// `audit_readable: false`, and the call after that succeeded — because the
 // failure had dropped the dead socket. Nothing was ever wrong with the NAS. The
 // add-on was holding a connection that had already gone, and reporting the
 // target down because of it.
