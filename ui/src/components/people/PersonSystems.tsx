@@ -5,7 +5,7 @@ import { down } from "@/components/kinds/storage/state";
 import { whyLine } from "@/components/results/copy";
 import { NotReadLine } from "@/components/ui/ReadFreshness";
 import type { Why } from "@/lib/queries/read";
-import { Fragment, type ReactNode } from "react";
+import { type ReactNode } from "react";
 
 import { UserName } from "@/components/names/UserName";
 import { useShownNames } from "@/components/names/shownNames";
@@ -19,6 +19,7 @@ import { Card, LabelRow } from "@/components/ui/Card";
 import { NextStep } from "@/components/ui/NextStep";
 import { ReadAgainError, ReadAgainProvider } from "@/components/ui/ReadFreshness";
 import { Notice } from "@/components/ui/Notice";
+import { SystemBoundary } from "@/components/SystemBoundary";
 import { ViewUsage } from "@/components/usage/UsageCard";
 import { StandingLine } from "@/components/ui/StandingLine";
 import { Relative } from "@/components/ui/Time";
@@ -92,10 +93,10 @@ export function SystemsSection({
         <ReadAgainProvider value={{ press: again.press }}>
           <ReadAgainError error={again.error} />
           {data.map((view) => (
-            <Fragment key={view.target}>
+            <SystemBoundary key={view.target} name={view.name}>
               {card(view)}
               <ViewUsage view={view} person={name} />
-            </Fragment>
+            </SystemBoundary>
           ))}
         </ReadAgainProvider>
       ) : (

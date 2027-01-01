@@ -2,6 +2,7 @@
 
 import React from "react";
 
+import { SystemBoundary } from "@/components/SystemBoundary";
 import { CountChip } from "@/components/ui/Badge";
 
 /**
@@ -34,6 +35,7 @@ export function Region({
   count,
   lede,
   id,
+  system,
   children,
 }: {
   title: string;
@@ -42,6 +44,8 @@ export function Region({
   lede?: React.ReactNode;
   /** Anchor, so the touch index can jump to it. */
   id: string;
+  /** The system's display name: a body that throws while drawing says it under the heading, in the region's seat. */
+  system: string;
   children: React.ReactNode;
 }) {
   return (
@@ -59,7 +63,9 @@ export function Region({
           </p>
         )}
       </div>
-      <div className="grid gap-4">{children}</div>
+      <div className="grid gap-4">
+        <SystemBoundary name={system}>{children}</SystemBoundary>
+      </div>
     </section>
   );
 }

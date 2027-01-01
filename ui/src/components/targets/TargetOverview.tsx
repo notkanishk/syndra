@@ -220,7 +220,7 @@ export function TargetOverview({ target }: { target: string }) {
             Two machines, kept apart (board, A-01): what Syndra can reach, and what
             the system says about itself, each ending by saying which one to look
             at. A fault in either is one Notice above them. */}
-        <Region id="land" title="Whether changes can land">
+        <Region id="land" system={name} title="Whether changes can land">
           {health.error && !health.data ? (
             // Syndra's own server failed, not the target: said so, and that
             // nothing was changed. No reading, count or age until it answers.
@@ -299,6 +299,7 @@ export function TargetOverview({ target }: { target: string }) {
             the only content here that is costing somebody access today. */}
         <Region
           id="waiting"
+          system={name}
           title="Waiting on you"
           count={waitingKnown ? waiting : null}
           lede={`Things Syndra found and will not settle by itself: an account that differs from what Syndra expects, a change log on ${name} that was altered, or a change ${name} never answered. Each needs a decision from you.`}
@@ -348,6 +349,7 @@ export function TargetOverview({ target }: { target: string }) {
             take the roster away from the only sentence that explains it. */}
         <Region
           id="accounts"
+          system={name}
           title={`Accounts on ${name}`}
           lede="Three separate lists: accounts Syndra manages, accounts it did not create, and accounts it created that no role needs any more. Each takes a different action."
         >
@@ -362,6 +364,7 @@ export function TargetOverview({ target }: { target: string }) {
             and reconciliation is the thing that calls them on a schedule. */}
         <Region
           id="runs"
+          system={name}
           title="What runs here"
           lede={`What Syndra is able to do on ${name}, and the scheduled check that keeps accounts in step.`}
         >
@@ -376,7 +379,7 @@ export function TargetOverview({ target }: { target: string }) {
             an add-on that reports no statistics says so in place. The retention
             control is Advanced's (A-23 R2), the region's last card, so nothing
             above it moves when it comes and goes. */}
-        <Region id="stats" title={OVERVIEW_TITLE} lede={OVERVIEW_LEDE}>
+        <Region id="stats" system={name} title={OVERVIEW_TITLE} lede={OVERVIEW_LEDE}>
           <TargetStats target={target} kind={registered?.kind} name={name} />
           <AdvancedOnly gap={16}>
             <StatsRetention target={target} />

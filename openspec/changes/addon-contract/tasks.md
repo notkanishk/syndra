@@ -4049,6 +4049,7 @@ Source facts: the middleware at tags `TS-25.10.7` and `TS-27.0.1`. Nothing was r
     - `map` with no `FEATURES.md` prints an empty line, where the page says "No map yet".
     - Two sections with one heading in one `tasks.md` merge at the first.
     - Refinements: `page.html`'s second sort by line, the node header's `filter`/`flatMap` and the bar mutated after it, the CLI's per-section `tickets` lambda, `features.mjs`'s `void push` and `&&` one-liners, and "Not yet filed"'s sentence living in the data. A CLI test mirroring the page's ordering case, and a page test for "No map yet".
+- [x] 11.3 P2 **Each system fails alone.** *Built (2 Jan 2027), branch `feat/system-boundary` (add-on UI plan, step 1, Seam A).* A system's card that throws while drawing is caught in its own place by `SystemBoundary` (`ErrorBoundary` with a `fallback`): "Couldn't show {system}. Nothing was changed." and Try again, in the card's seat; its neighbours and the page stay. Wrapped three times: `MemberTargetCard` (`/storage`, `/systems/{target}`), each system's card and usage on the person page (`SystemsSection`), and every `Region` body on the target page. The app-wide boundary is unchanged. No query per card: `Read<T>` already isolates data failures per system. Test: `components/__tests__/SystemBoundary.test.tsx`, one case per place, each red without its wrap.
 
 ## 12. After cutover: facts from add-ons
 

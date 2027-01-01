@@ -10,6 +10,7 @@ import { ArrowLink } from "@/components/ui/ArrowLink";
 import { Card, CardHeader, CardRow } from "@/components/ui/Card";
 import { NotReadLine } from "@/components/ui/ReadFreshness";
 import { StandingLine } from "@/components/ui/StandingLine";
+import { SystemBoundary } from "@/components/SystemBoundary";
 import { NOTHING_TO_DO } from "@/lib/outcome";
 import type { MyTargetView } from "@/lib/queries/useMyStorage";
 
@@ -36,12 +37,15 @@ const KIND_CARD: Record<string, (props: CardProps) => React.ReactElement> = {
 export function MemberTargetCard(props: CardProps) {
   const Module = KIND_CARD[props.view.kind ?? ""] ?? CoreMemberCard;
   // "What I have used" is every kind's, from the same descriptors, so it sits
-  // beside the kind's card and not inside any of them.
+  // beside the kind's card and not inside any of them. One system that throws
+  // while drawing is caught here, in its own place (SystemBoundary).
   return (
-    <div className="grid gap-4">
-      <Module {...props} />
-      <ViewUsage view={props.view} />
-    </div>
+    <SystemBoundary name={props.view.name}>
+      <div className="grid gap-4">
+        <Module {...props} />
+        <ViewUsage view={props.view} />
+      </div>
+    </SystemBoundary>
   );
 }
 
