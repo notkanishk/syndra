@@ -5,12 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { PersonAccess } from "@/components/people/PersonAccess";
 
-const view = vi.hoisted(() => ({ advanced: false, extra: {} as Record<string, unknown> }));
+const view = vi.hoisted(() => ({ extra: {} as Record<string, unknown> }));
 
-vi.mock("@/lib/ui-view", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/ui-view")>()),
-  useIsAdvanced: () => view.advanced,
-}));
 
 vi.mock("@/lib/queries/useUsers", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/queries/useUsers")>()),
@@ -53,20 +49,11 @@ function renderPerson() {
   );
 }
 
-// The Basic header is the person's name, email, role and team (route-users-id). The 18-digit
-// subject id sat after them, so a screenshot of the page carried an opaque number.
+// The header is the person's name, email, role and team (route-users-id), then the subject id.
 describe("a person's header", () => {
-  it("shows no raw id in Basic", () => {
-    view.advanced = false;
+  it("keeps the id reachable for an operator", () => {
     renderPerson();
     expect(screen.getByRole("heading", { name: "Charlotte Flair" })).toBeInTheDocument();
-    expect(screen.getByText(/charlotte@example.edu/)).toBeInTheDocument();
-    expect(screen.queryByText("312458847001600001")).not.toBeInTheDocument();
-  });
-
-  it("keeps the id reachable in Advanced", () => {
-    view.advanced = true;
-    renderPerson();
     expect(screen.getByText("312458847001600001")).toBeInTheDocument();
   });
 

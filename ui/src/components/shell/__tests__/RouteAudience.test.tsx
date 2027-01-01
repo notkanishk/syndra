@@ -4,15 +4,16 @@ import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import Sidebar from "@/components/shell/Sidebar";
-import { UiViewProvider } from "@/lib/ui-view";
+import { navLeaves, OPERATOR_NAV } from "@/lib/nav";
+import { ViewerProvider } from "@/lib/viewer";
 
 /**
  * `/requests` is the one route both MEMBER_NAV and the operator navs point at,
  * because it serves a queue to operators and a submission form to members from
  * the same URL. The rail must not read that shared href as a signal to switch
  * audience — audience comes from the session, never from the route. Unlike
- * Sidebar.test.tsx, `useUiView` is NOT mocked here: this exercises the real
- * session → UiViewProvider → audience wiring the other file bypasses.
+ * Sidebar.test.tsx, `useViewer` is NOT mocked here: this exercises the real
+ * session → ViewerProvider → audience wiring the other file bypasses.
  */
 
 const pathname = vi.hoisted(() => ({ value: "/" }));
@@ -28,9 +29,9 @@ function renderRail(isOperator: boolean) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <UiViewProvider isOperator={isOperator}>
+      <ViewerProvider isOperator={isOperator}>
         <Sidebar />
-      </UiViewProvider>
+      </ViewerProvider>
     </QueryClientProvider>,
   );
 }
@@ -53,5 +54,23 @@ describe("the shared /requests route does not bend the rail", () => {
     const rail = screen.getByRole("navigation", { name: "Main navigation" });
     expect(within(rail).getByRole("link", { name: "My access" })).toBeTruthy();
     expect(within(rail).queryByText("Home")).toBeNull();
+  });
+});
+
+// The Basic view was retired on 2 Jan 2027 (owner). Through the real provider, an operator's rail is
+// the whole operator nav with no view control, and a stale view cookie changes nothing: nothing reads it.
+describe("the console has one view", () => {
+  it("shows an operator the full nav and no view switch, whatever view cookie is left", () => {
+    document.cookie = "syndra_ui_view=basic; path=/";
+    pathname.value = "/";
+    const { container } = renderRail(true);
+
+    const rail = screen.getByRole("navigation", { name: "Main navigation" });
+    const rows = within(rail).getAllByRole("link").map((link) => link.textContent?.replace(/\d+$/, "").trim());
+    expect(rows).toEqual(navLeaves(OPERATOR_NAV).map((leaf) => leaf.label));
+    expect(container.querySelector(".unfold")).toBeNull();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByText(/^(Basic|Advanced)$/)).toBeNull();
+    document.cookie = "syndra_ui_view=; path=/; max-age=0";
   });
 });

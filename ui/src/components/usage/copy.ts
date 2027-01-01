@@ -103,10 +103,10 @@ export const DROPPED: Record<string, (n: number) => string> = {
   past_retention: (n) => `${n} ${n === 1 ? "value" : "values"} older than Syndra keeps`,
   series: (n) => `${n} ${n === 1 ? "value" : "values"} from more series than Syndra keeps`,
 };
-/** In the card's fold (Advanced): one line per metric with something dropped, the metric's label capped by the renderer. */
+/** In the card's fold (operators): one line per metric with something dropped, the metric's label capped by the renderer. */
 export const droppedFor = (metric: string, parts: string[]) => `${metric}: the last count did not keep ${formatList(parts)}.`;
 
-/** Insights (operators, Advanced view). */
+/** Insights (operators). */
 export const INSIGHTS_TAB = "Usage";
 export const INSIGHTS_LEDE = "How much of each thing is used across the makerspace: how it spreads over the people who used it, and what each of them used. Only operators see this.";
 export const windowFrom = (day: string) => `The last 30 days, from ${day}`;

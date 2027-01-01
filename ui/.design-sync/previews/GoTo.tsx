@@ -3,20 +3,13 @@
 // Phone: The same pane, floating at the top under the notch; the nav sheet opens it. No scope buttons: the offer is tapped, or @ # / typed.
 // moves:end
 import { useEffect } from "react";
-import { GoTo, SyndraRoot, UiViewProvider, useUiView } from "ui";
+import { GoTo, SyndraRoot, ViewerProvider } from "ui";
 
 const noop = () => {};
 /** The card wrapper is transformed, so it is the containing block for the fixed overlay: give it the viewport. */
 const stage = { margin: -24, height: "100dvh" } as const;
 
-/** Pins the operator's view; the provider persists it, so every cell sets its own. */
-function View({ view, children }: { view: "basic" | "advanced"; children: React.ReactNode }) {
-  const { setView } = useUiView();
-  useEffect(() => setView(view), [setView, view]);
-  return <>{children}</>;
-}
-
-/** The pages Go to may list: the current view's tree (src/lib/nav.ts), here a short excerpt. */
+/** The pages Go to may list: the operator's tree (src/lib/nav.ts), here a short excerpt. */
 const leaf = (label: string, href: string) => ({ kind: "leaf" as const, label, href });
 const nav = [
   leaf("Home", "/"),
@@ -58,39 +51,33 @@ function Typing({ text, children }: { text: string; children: React.ReactNode })
   return <>{children}</>;
 }
 
-/** "pri" typed in Advanced: People, Projects, Apps and Bundles, each A to Z, the first row selected. */
+/** "pri" typed: People, Projects, Apps and Bundles, each A to Z, the first row selected. */
 export const WithResults = () => (
   <SyndraRoot pathname="/" data={data}>
-    <UiViewProvider isOperator>
-      <View view="advanced">
-        <Typing text="pri">
-          <div style={stage}><GoTo open onClose={noop} nav={nav} /></div>
-        </Typing>
-      </View>
-    </UiViewProvider>
+    <ViewerProvider isOperator>
+      <Typing text="pri">
+        <div style={stage}><GoTo open onClose={noop} nav={nav} /></div>
+      </Typing>
+    </ViewerProvider>
   </SyndraRoot>
 );
 
 /** No match: one quiet line and no guidance. */
 export const NothingByThatName = () => (
   <SyndraRoot pathname="/" data={data}>
-    <UiViewProvider isOperator>
-      <View view="basic">
-        <Typing text="zzzz">
-          <div style={stage}><GoTo open onClose={noop} nav={nav} /></div>
-        </Typing>
-      </View>
-    </UiViewProvider>
+    <ViewerProvider isOperator>
+      <Typing text="zzzz">
+        <div style={stage}><GoTo open onClose={noop} nav={nav} /></div>
+      </Typing>
+    </ViewerProvider>
   </SyndraRoot>
 );
 
 /** Open with nothing typed: pages only, A to Z. */
 export const Pages = () => (
   <SyndraRoot pathname="/" data={data}>
-    <UiViewProvider isOperator>
-      <View view="basic">
-        <div style={stage}><GoTo open onClose={noop} nav={nav} /></div>
-      </View>
-    </UiViewProvider>
+    <ViewerProvider isOperator>
+      <div style={stage}><GoTo open onClose={noop} nav={nav} /></div>
+    </ViewerProvider>
   </SyndraRoot>
 );

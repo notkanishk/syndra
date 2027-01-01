@@ -6,10 +6,10 @@ import { useEffect, useState } from "react";
 import { GoTo } from "@/components/ui/GoTo";
 import { keepLately } from "@/lib/go-to";
 import { otherDialogOpen, typingIn } from "@/lib/keys";
-import { memberNav, navFor, targetNav } from "@/lib/nav";
+import { memberNav, targetNav } from "@/lib/nav";
 import { useMySystems } from "@/lib/queries/useMySystems";
 import { useTargets } from "@/lib/queries/useTargets";
-import { useUiView } from "@/lib/ui-view";
+import { useViewer } from "@/lib/viewer";
 
 /** Dispatch on `window` to open Go to by touch (the phone top bar's button). */
 export const OPEN_GO_TO = "syndra:open-go-to";
@@ -21,18 +21,13 @@ export const OPEN_GO_TO = "syndra:open-go-to";
  */
 export function GoToHost() {
   const [open, setOpen] = useState(false);
-  const { audience, isOperator } = useUiView();
+  const { audience, isOperator } = useViewer();
   // Every place opened goes to the front of Lately (A-24 §8): mounted once in the shell, it sees each one.
   const pathname = usePathname();
   useEffect(() => keepLately(pathname), [pathname]);
   const { data: targets } = useTargets(isOperator);
   const { data: mine } = useMySystems(audience === "member");
-  const nav =
-    audience === "advanced"
-      ? targetNav(targets ?? [])
-      : audience === "member"
-        ? memberNav(mine ?? [])
-        : navFor(audience);
+  const nav = audience === "member" ? memberNav(mine ?? []) : targetNav(targets ?? []);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {

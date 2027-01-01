@@ -7,8 +7,7 @@ import { CopyableValue } from "@/components/ui/CopyableValue";
  * The one designed fallback for a name nothing could place, so a person, a
  * project and a role all fail the same way (#35): a plain faint phrase in the
  * name's slot, never the id. The id is the only thing anyone can look up in
- * Zitadel, in Basic as much as in Advanced (A-07 §7), so it follows in both
- * views as faint mono text that copies. Every Name component and every server-view heading that cannot name
+ * Zitadel (A-07 §7), so it follows as faint mono text that copies. Every Name component and every server-view heading that cannot name
  * its project comes here, so a degraded read has one look instead of a raw id
  * on each page that thought of its own fallback.
  */

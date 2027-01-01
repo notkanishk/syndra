@@ -11,7 +11,7 @@ import { UserName } from "@/components/names/UserName";
 import { useShownNames } from "@/components/names/shownNames";
 import { RowSkeleton } from "@/components/states";
 import { SYSTEM_WORDS } from "@/components/targets/TargetReading";
-import { AdvancedLink } from "@/components/ui/AdvancedLink";
+import Link from "next/link";
 import { Reads } from "@/components/results/ReadResult";
 import { ArrowLink } from "@/components/ui/ArrowLink";
 import { StatusDot, type StatusTone } from "@/components/ui/Badge";
@@ -115,9 +115,9 @@ export function CardTop({ target, name, status }: { target: string; name: string
   return (
     <div className="px-5 pb-3 pt-4">
       <span className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
-        <AdvancedLink href={`/system/targets/${target}`} className="type-card-title text-ink link-hover">
+        <Link href={`/system/targets/${target}`} className="type-card-title text-ink link-hover">
           {name}
-        </AdvancedLink>
+        </Link>
         {status}
       </span>
     </div>
@@ -242,9 +242,9 @@ export function HoldRow({ view, seat, page }: { view: PersonTargetView; seat: Re
             {view.holds.length > 1 && (
               <>
                 {" · "}
-                <AdvancedLink href={page} className="font-semibold text-accent-text link-hover">
+                <Link href={page} className="font-semibold text-accent-text link-hover">
                   and {view.holds.length - 1} more
-                </AdvancedLink>
+                </Link>
               </>
             )}
           </Faint>

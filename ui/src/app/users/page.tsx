@@ -1,7 +1,7 @@
 "use client";
 
 import { useBundles } from "@/lib/queries/useBundles";
-import { useUiView } from "@/lib/ui-view";
+import { useViewer } from "@/lib/viewer";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -227,7 +227,7 @@ export default function PeoplePage() {
   const drawn = leaving.window(limit);
   // Selection spans the whole filter, not the rendered page.
   const selection = useRowSelection(useMemo(() => rows.map((entry) => entry.user.id), [rows]));
-  const { selfId } = useUiView();
+  const { selfId } = useViewer();
   // One basis for the whole list: every row carries an identical copy of when
   // Zitadel was read, so the line says it once, under the search.
   const basis = all.find((entry) => entry.observation)?.observation;

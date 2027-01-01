@@ -10,7 +10,7 @@ import { serviceAccountHref } from "@/lib/queries/useServiceAccounts";
 import type { UserProfile } from "@/lib/types";
 
 /**
- * The Kind row of "This account" on a person's page (A-07 §28, Advanced, an
+ * The Kind row of "This account" on a person's page (A-07 §28, an
  * operator's). The mark lives on the account's own page once it is made, so a
  * service account here only points there.
  *

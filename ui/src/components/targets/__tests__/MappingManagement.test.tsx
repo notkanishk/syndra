@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -141,13 +141,13 @@ vi.mock("@/lib/queries/useMappings", async () => {
   };
 });
 
-function renderMappings(view: "basic" | "advanced" = "advanced") {
+function renderMappings() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <UiViewProvider isOperator initialView={view}>
+      <ViewerProvider isOperator>
         <MappingManagement target="truenas" />
-      </UiViewProvider>
+      </ViewerProvider>
     </QueryClientProvider>,
   );
 }
@@ -176,32 +176,20 @@ describe("what roles reach a target", () => {
     expect(screen.getByText("group → lab_makers")).toBeInTheDocument();
   });
 
-  it("hides a role's ids in Basic, and labels the count of people it moves", () => {
-    state.holders = ["u1"];
-    renderMappings("basic");
-    expect(screen.queryByRole("button", { name: /Technical detail/ })).toBeNull();
-    expect(screen.getByText("1 person holds this role")).toBeInTheDocument();
-  });
-
   // The count sits in the "Gives" column, before the Technical fold, which is the row's last part:
-  // it never drops to a line of its own, and Basic leaves no empty line or gap at the end.
+  // it never drops to a line of its own.
   it("puts the count with what the role gives, and the Technical fold last", () => {
     state.holders = ["u1", "u2"];
-    const advanced = renderMappings();
+    renderMappings();
     const count = document.querySelector("[data-holders]") as HTMLElement;
     const gives = screen.getByText("Gives the lab_makers group");
     expect(count.parentElement).toBe(gives.parentElement);
     const row = count.closest("[data-card-row]") as HTMLElement;
-    const fold = screen.getByRole("button", { name: /Technical detail/ }).closest(".unfold") as HTMLElement;
+    const technical = screen.getByRole("button", { name: /Technical detail/ });
     // The fold is under the row, on a line of its own after it: never inside the row, where the seat comes last.
-    expect(row.contains(fold)).toBe(false);
-    expect(row.nextElementSibling).toBe(fold);
-    advanced.unmount();
-
-    renderMappings("basic");
-    const basicRow = (document.querySelector("[data-holders]") as HTMLElement).closest("[data-card-row]") as HTMLElement;
-    expect(basicRow.querySelector(".unfold")).toBeNull();
-    expect(basicRow.querySelector("[data-action-seat]")).toHaveTextContent("Remove");
+    expect(row.contains(technical)).toBe(false);
+    expect(row.nextElementSibling?.contains(technical)).toBe(true);
+    expect(row.querySelector("[data-action-seat]")).toHaveTextContent("Remove");
   });
 
   // D-1 §5 #20: three verbs in one wide seat, the same on every row, held or not.

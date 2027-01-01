@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { RetryPill } from "@/components/shell/RetryPill";
 import { retryBadge } from "@/components/shell/navTones";
-import { BASIC_NAV, ADVANCED_NAV, type NavEntry, type NavLeaf } from "@/lib/nav";
+import { OPERATOR_NAV, type NavEntry, type NavLeaf } from "@/lib/nav";
 import { tonesInPlay, touchDestinations } from "@/lib/touch-nav";
 
 /**
@@ -16,9 +16,8 @@ import { tonesInPlay, touchDestinations } from "@/lib/touch-nav";
 const leaves = (nav: NavEntry[]): NavLeaf[] => nav.flatMap((e) => (e.kind === "leaf" ? [e] : e.children));
 
 describe("the retry pill", () => {
-  it("has a seat in Basic (Home) and in Advanced (Home and Pending changes)", () => {
-    expect(leaves(BASIC_NAV).filter((l) => l.retries).map((l) => l.label)).toEqual(["Home"]);
-    expect(leaves(ADVANCED_NAV).filter((l) => l.retries).map((l) => l.label)).toEqual(["Home", "Pending changes"]);
+  it("has a seat on Home and Pending changes", () => {
+    expect(leaves(OPERATOR_NAV).filter((l) => l.retries).map((l) => l.label)).toEqual(["Home", "Pending changes"]);
   });
 
   it("is amber with the count while retrying, danger once given up, absent otherwise", () => {
@@ -62,7 +61,7 @@ describe("the retry pill", () => {
   });
 
   it("lights a collapsed Changes group on a phone", () => {
-    const changes = touchDestinations(ADVANCED_NAV).find((d) => d.label === "Changes")!;
+    const changes = touchDestinations(OPERATOR_NAV).find((d) => d.label === "Changes")!;
     expect(tonesInPlay(changes, { pending_propagation: 0, retrying: 1 })).toContain("warn");
     expect(tonesInPlay(changes, { pending_propagation: 0, gave_up: 1 })).toContain("danger");
   });

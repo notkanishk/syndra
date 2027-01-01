@@ -6,14 +6,13 @@ import { usePathname } from "next/navigation";
 import { useTargets } from "@/lib/queries/useTargets";
 import { useMySystems } from "@/lib/queries/useMySystems";
 import { lampRoom, useIndicators, type Indicators } from "@/lib/queries/useIndicators";
-import { leafMatches, memberNav, operatorNav, type NavLeaf } from "@/lib/nav";
+import { leafMatches, memberNav, targetNav, type NavLeaf } from "@/lib/nav";
 // Shared with the tab bar, because the rail and the tab bar are two renderings
 // of one tree and a count that is danger in one cannot be accent in the other.
 import { BADGE_TONE } from "@/components/shell/navTones";
 import { RetryPill } from "@/components/shell/RetryPill";
-import { useUiView } from "@/lib/ui-view";
+import { useViewer } from "@/lib/viewer";
 import { useFlashOnChange } from "@/lib/motion";
-import { Unfold } from "@/lib/motion";
 import { PlaceMarks, usePlace } from "@/components/shell/Place";
 import { SyndraMark } from "./SyndraMark";
 
@@ -30,7 +29,7 @@ import { SyndraMark } from "./SyndraMark";
  */
 export default function Sidebar() {
   const pathname = usePathname();
-  const { audience, isOperator } = useUiView();
+  const { audience, isOperator } = useViewer();
   const reading = useIndicators(isOperator);
   const { data, isPlaceholderData } = reading;
   // The placeholder zeros are not a reading: until a real one lands, and for
@@ -47,23 +46,11 @@ export default function Sidebar() {
   // below every static row when it lands, so nothing above them moves.
   const member = audience === "member";
   const { data: mine } = useMySystems(member);
-  // An operator's rail is Advanced's whole tree in both views; what Basic
-  // lacks is folded shut, so a row both share is the same row in each and
-  // switching moves only the parts that come and go (A-08 §3).
-  const advanced = audience === "advanced";
-  const entries = member ? memberNav(mine ?? []) : operatorNav(targets ?? []);
+  const entries = member ? memberNav(mine ?? []) : targetNav(targets ?? []);
   // The lamp (A-24 Q5, A-25 moment 3): it breathes on a live reading, amber while Zitadel isn't answering.
   const room = lampRoom(isOperator, reading);
   // Your place: the pill and its light, gliding only when a press on a row took you there.
-  const place = usePlace<HTMLElement>(pathname, advanced);
-  const followsView = (advancedOnly: boolean | undefined, key: string, part: React.ReactNode) =>
-    advancedOnly ? (
-      <Unfold key={key} open={advanced}>
-        {part}
-      </Unfold>
-    ) : (
-      part
-    );
+  const place = usePlace<HTMLElement>(pathname);
 
   return (
     // Hidden below tablet rather than unmounted. It keeps polling there, which
@@ -80,50 +67,39 @@ export default function Sidebar() {
         <span className="relative font-display text-[18px] font-semibold tracking-[-0.01em]">Syndra</span>
       </div>
 
-      {/* No `gap`: each row carries its own 3px above it (`mt-[3px]`), so a part
-          that folds takes its gap with it and the rows after it do not hop. */}
+      {/* No `gap`: each row carries its own 3px above it (`mt-[3px]`). */}
       <nav ref={place.ref} onClick={place.onClick} className="relative -mt-[3px] flex flex-col" aria-label="Main navigation">
         <PlaceMarks group={place.ref} box={place.box} travel={place.travel} axis="rail" />
         {entries.map((entry) =>
-          entry.kind === "leaf"
-            ? followsView(
-                entry.advancedOnly,
-                entry.href,
+          entry.kind === "leaf" ? (
+            <NavRow
+              key={entry.href}
+              item={entry}
+              pathname={pathname}
+              indicators={indicators}
+              settled={!isPlaceholderData}
+              nested={false}
+              boxed={place.box !== null}
+            />
+          ) : (
+            <div key={entry.label} className="contents">
+              {/* A parent with children is a section label, not a link. */}
+              <div className="mt-[3px] px-3 pb-[5px] pt-4">
+                <span className="type-nav-group">{entry.label}</span>
+              </div>
+              {entry.children.map((child) => (
                 <NavRow
-                  key={entry.href}
-                  item={entry}
+                  key={child.href}
+                  item={child}
                   pathname={pathname}
                   indicators={indicators}
                   settled={!isPlaceholderData}
-                  nested={false}
+                  nested
                   boxed={place.box !== null}
-                />,
-              )
-            : followsView(
-                entry.advancedOnly,
-                entry.label,
-                <div key={entry.label} className="contents">
-                  {/* A parent with children is a section label, not a link. */}
-                  <div className="mt-[3px] px-3 pb-[5px] pt-4">
-                    <span className="type-nav-group">{entry.label}</span>
-                  </div>
-                  {entry.children.map((child) =>
-                    followsView(
-                      !entry.advancedOnly && child.advancedOnly,
-                      child.href,
-                      <NavRow
-                        key={child.href}
-                        item={child}
-                        pathname={pathname}
-                        indicators={indicators}
-                        settled={!isPlaceholderData}
-                        nested
-                        boxed={place.box !== null}
-                      />,
-                    ),
-                  )}
-                </div>,
-              ),
+                />
+              ))}
+            </div>
+          ),
         )}
       </nav>
     </div>

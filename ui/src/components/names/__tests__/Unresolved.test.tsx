@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ProjectName, RoleRef, UserName } from "@/components/names";
 import { projectLabel } from "@/components/names/Unresolved";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 
 // Zitadel unreachable: the catalog answered, and knows nobody and no project.
 const miss = { value: undefined, resolved: true } as const;
@@ -22,9 +22,9 @@ const USER_ID = "366421618001445894";
 
 const inView = (view: "basic" | "advanced", ui: React.ReactNode) =>
   render(
-    <UiViewProvider isOperator initialView={view}>
+    <ViewerProvider isOperator>
       {ui}
-    </UiViewProvider>,
+    </ViewerProvider>,
   );
 
 /**

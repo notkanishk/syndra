@@ -18,7 +18,6 @@ import { motionInTests } from "@/test-utils/motion";
 // what caused it decides only when it starts.
 
 const state = vi.hoisted(() => ({
-  advanced: true,
   // Whether a write of the reader's own landed in the last 30s (lib/query-client).
   own: false,
   terms: [] as Array<{ name: string; start: string; end: string }> | undefined,
@@ -71,11 +70,6 @@ vi.mock("@/lib/queries/useOperations", () => ({
 }));
 vi.mock("@/lib/queries/useIndicators", () => ({
   useIndicatorsRead: () => ({ data: { unconfirmed_revocations: 0, holds_due: 0 }, isPlaceholderData: false }),
-}));
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => state.advanced,
-  useUiView: () => ({ view: "basic", setView: () => {} }),
-  UiViewProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 // The real AppShell, its own parts stood in for (as AppShell.test.tsx does): it spends the door.
 vi.mock("@/components/shell/Sidebar", () => ({ default: () => null }));
@@ -137,7 +131,6 @@ const later = (ms: number) => act(() => vi.advanceTimersByTime(ms));
 const drifting = () => ({ ...quiet(), drift: { count: 3, top: [] } });
 
 beforeEach(() => {
-  state.advanced = true;
   state.own = false;
   state.terms = [];
   state.loading = false;
@@ -223,17 +216,6 @@ describe("Home's calm line and grid hand over", () => {
     expect(gridPhase()).toBe("closing");
   });
 
-  it("the view switch swaps at once, even with the pointer inside, because you asked", () => {
-    const home = mount();
-    fireEvent.pointerOver(screen.getByRole("region", { name: "Time-sensitive" }));
-
-    state.advanced = false;
-    home.reread();
-    expect(gridPhase()).toBe("closing");
-    later(TINT_MS);
-    expect(calmPhase()).toBe("opening");
-  });
-
   it("'Checked, nothing waiting:' goes with the grid, by the same Unfold", () => {
     const home = mount();
     const line = screen.getByText(/Checked, nothing waiting/);
@@ -290,17 +272,6 @@ describe("Home's all-clear, as an ending", () => {
     expect(line().querySelector("[data-close-line]")).toBeNull();
   });
 
-  it("a switch to a view with less in it is not an emptying: no lift, no bloom, no close", () => {
-    state.own = true;
-    const home = mount(); // Advanced, with drift: Basic has no drift block
-    state.advanced = false;
-    home.reread();
-    later(TINT_MS);
-    expect(line()).not.toHaveClass("lift-in");
-    expect(line().querySelector(".ember-open")).toBeNull();
-    expect(line().querySelector("[data-close-line]")).toBeNull();
-  });
-
   it("emptied by the reader's own act: it blooms, the list closes, and only the first time today", () => {
     state.own = true;
     const home = empty();
@@ -336,16 +307,6 @@ describe("Home's all-clear, as an ending", () => {
     expect(line().querySelector("[data-close-line]")).toBeNull();
     // The line is the same all-clear, at rest: the dot still holds its ember.
     expect(line().querySelector(".ember")).not.toBeNull();
-  });
-
-  it("a switch between Basic and Advanced while it stays clear keeps the same line: it does not fade in again", () => {
-    state.own = true;
-    const home = empty();
-    const first = line();
-    state.advanced = false;
-    home.reread();
-    later(TINT_MS);
-    expect(line()).toBe(first);
   });
 
   it("closes again the next day", () => {

@@ -5,7 +5,7 @@ import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import Sidebar from "@/components/shell/Sidebar";
-import { GlideIndicator, SETTLE_MS, TINT_MS } from "@/lib/motion";
+import { GlideIndicator, SETTLE_MS } from "@/lib/motion";
 import { motionInTests } from "@/test-utils/motion";
 import { block, colour, css, over, ratio, type RGBA } from "./cssTokens";
 
@@ -14,11 +14,8 @@ import { block, colour, css, over, ratio, type RGBA } from "./cssTokens";
 // it; only when the pointer took you there.
 
 const pathname = vi.hoisted(() => ({ value: "/" }));
-const view = vi.hoisted(() => ({ audience: "basic" }));
 vi.mock("next/navigation", () => ({ usePathname: () => pathname.value }));
-vi.mock("@/lib/ui-view", () => ({
-  useUiView: () => ({ audience: view.audience, isOperator: true, view: view.audience, setView: () => {}, revealInAdvanced: () => {} }),
-}));
+vi.mock("@/lib/viewer", () => ({ useViewer: () => ({ audience: "operator", isOperator: true }) }));
 vi.mock("@/lib/queries/useTargets", () => ({ useTargets: () => ({ data: [] }) }));
 vi.mock("@/lib/queries/useMySystems", () => ({ useMySystems: () => ({ data: [] }) }));
 vi.mock("@/lib/queries/useIndicators", async (original) => ({
@@ -39,7 +36,6 @@ const link = (name: string) => within(nav()).getByRole("link", { name: new RegEx
 
 beforeEach(() => {
   pathname.value = "/";
-  view.audience = "basic";
   // A test of the motion itself: the run is still by default (reduced motion lands it at once).
   motionInTests();
 });
@@ -121,67 +117,6 @@ describe("what a click is, and how long a glide lasts", () => {
       expect(light()!.className).not.toMatch(/place-light-glide/);
     } finally {
       vi.useRealTimers();
-    }
-  });
-});
-
-describe("a place that folds away", () => {
-  it("leaves no pill on any row when Advanced turns to Basic under it (its row folds, the next would take its seat)", () => {
-    // jsdom runs no animations; give Unfold an engine that does, so the row really folds (it is
-    // there, closing) rather than leaving at once.
-    const engine = Element.prototype as unknown as { getAnimations?: () => Animation[] };
-    const had = "getAnimations" in engine;
-    engine.getAnimations = () => [];
-    try {
-      pathname.value = "/bundles";
-      view.audience = "advanced";
-      const shell = render(rail());
-      expect(pill()).not.toBeNull();
-      view.audience = "basic";
-      shell.rerender(rail());
-      // The row is folding: it has no place, so there is no pill and no light anywhere.
-      expect(nav().querySelector('.unfold[data-phase="closing"] a[aria-current="page"]')).not.toBeNull();
-      expect(pill()).toBeNull();
-      expect(light()).toBeNull();
-    } finally {
-      if (!had) delete engine.getAnimations;
-    }
-  });
-
-  it("finds the row once the fold it arrives in has opened, though nothing was resized (the fold's phase is watched)", async () => {
-    // The fold opens on its own timer and no size the ResizeObserver was given changes, so only the
-    // watch on the group's folds can say the row now has its place.
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        disconnect() {}
-      },
-    );
-    const engine = Element.prototype as unknown as { getAnimations?: () => Animation[] };
-    const had = "getAnimations" in engine;
-    engine.getAnimations = () => [];
-    vi.useFakeTimers();
-    try {
-      pathname.value = "/bundles";
-      const shell = render(rail());
-      // Basic: Bundles is not in the rail, so there is no place and no pill.
-      expect(pill()).toBeNull();
-      view.audience = "advanced";
-      shell.rerender(rail());
-      // The row arrives inside an opening fold: no place yet.
-      expect(nav().querySelector('.unfold[data-phase="opening"] a[aria-current="page"]')).not.toBeNull();
-      expect(pill()).toBeNull();
-      // Async: a mutation is reported on a microtask, after the fold's timer has set its phase.
-      await act(async () => {
-        vi.advanceTimersByTime(TINT_MS + SETTLE_MS + 100);
-      });
-      expect(nav().querySelector('.unfold[data-phase="open"] a[aria-current="page"]')).not.toBeNull();
-      expect(pill()).not.toBeNull();
-    } finally {
-      vi.useRealTimers();
-      vi.unstubAllGlobals();
-      if (!had) delete engine.getAnimations;
     }
   });
 });

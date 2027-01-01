@@ -70,8 +70,8 @@ function linked(id: string, text: string, className: string, link: boolean, titl
  * a person's access view groups roles under a `project_name` it computed
  * itself, with a same-request `project_name_resolved` verdict rather than a
  * client-side lookup. Unresolved renders the same honest way `UserName`
- * does: the shared "Unknown project" phrase, with the id beside it in
- * Advanced, never standing alone in the name's slot.
+ * does: the shared "Unknown project" phrase, with the id beside it,
+ * never standing alone in the name's slot.
  */
 export function ResolvedProjectName({
   name,

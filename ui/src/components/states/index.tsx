@@ -15,7 +15,7 @@ import { Notice } from "@/components/ui/Notice";
 // the same 403 in two files until this import existed.
 import { NOTHING_CHANGED, failureMessage, zitadelFailed, mayHaveGoneThrough, nextStep, partialSentence, sentence } from "@/lib/outcome";
 import { SKELETON_DELAY_MS, TINT_MS, stillMotion } from "@/lib/motion";
-import { useUiView } from "@/lib/ui-view";
+import { useViewer } from "@/lib/viewer";
 import type { Read } from "@/lib/queries/read";
 
 /**
@@ -272,7 +272,7 @@ export function isNeverRead(error: unknown): boolean {
  * it fills in when Zitadel answers.
  */
 function NeverRead() {
-  const { isOperator } = useUiView();
+  const { isOperator } = useViewer();
   const client = useQueryClient();
   useEffect(() => {
     const again = setInterval(

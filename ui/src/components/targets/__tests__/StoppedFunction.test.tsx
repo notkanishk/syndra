@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TargetOverview } from "@/components/targets/TargetOverview";
 import { ApiError } from "@/lib/api-client";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 import type { RetryReply, TargetHealthWire, TargetSummary, VersionFunction } from "@/lib/queries/useTargets";
 import { readNow } from "@/test-utils/wire";
 
@@ -134,12 +134,12 @@ function withRecords(observed: Observed[] | undefined, more: Partial<TargetHealt
 /** The contract's fixture, read by the split's rule: both records stand, the function's shape unchanged. */
 const fixture = withRecords(update.observed);
 
-function renderTarget(view: "basic" | "advanced" = "basic") {
+function renderTarget() {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <UiViewProvider isOperator initialView={view}>
+      <ViewerProvider isOperator>
         <TargetOverview target="truenas" />
-      </UiViewProvider>
+      </ViewerProvider>
     </QueryClientProvider>,
   );
 }
@@ -633,9 +633,9 @@ describe("Try again", () => {
   });
 });
 
-describe("the functions row and its list (Advanced)", () => {
+describe("the functions row and its list", () => {
   it("seats a stopped function as stopped, and says each record under it", async () => {
-    renderTarget("advanced");
+    renderTarget();
     const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
     expect(within(row).getByText("1 of 2 stopped")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show the list" }));
@@ -650,7 +650,7 @@ describe("the functions row and its list (Advanced)", () => {
 
   it("seats an account-only stop as Not for n accounts, the function checked fine", async () => {
     state.health = withRecords([narrowRec]);
-    renderTarget("advanced");
+    renderTarget();
     const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
     expect(within(row).getByText("Not for 1 account")).toBeTruthy();
     // Checked fine: not named among the functions off.
@@ -660,14 +660,14 @@ describe("the functions row and its list (Advanced)", () => {
   it("seats a stopped and a changed function together as off", () => {
     state.health = withRecords([ownRec]);
     state.health.version_check!.functions!.push({ name: "audit.query", effect: "read", verdict: "missing" });
-    renderTarget("advanced");
+    renderTarget();
     const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
     expect(within(row).getByText("2 of 3 off")).toBeTruthy();
   });
 
   it("counts a function both stopped and changed once, as off, names it once, and says both under it", async () => {
     state.health = withRecords([ownRec], {}, "changed");
-    renderTarget("advanced");
+    renderTarget();
     const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
     expect(within(row).getByText("1 of 2 off")).toBeTruthy();
     expect(within(row).getByText("user.update")).toBeTruthy();
@@ -682,7 +682,7 @@ describe("the functions row and its list (Advanced)", () => {
     state.health = withRecords([narrowRec]);
     state.health.version_check!.state = "changed";
     state.health.version_check!.functions!.push({ name: "audit.query", effect: "read", verdict: "missing" });
-    renderTarget("advanced");
+    renderTarget();
     const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
     expect(within(row).getByText("1 of 3 changed")).toBeTruthy();
   });

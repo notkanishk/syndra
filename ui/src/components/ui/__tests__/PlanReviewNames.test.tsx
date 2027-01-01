@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { PlanReview } from "@/components/ui/PlanReview";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 import type { BulkPlan } from "@/lib/queries/useBulkGrants";
 
 /**
@@ -23,9 +23,9 @@ describe("PlanReview names", () => {
 
   it("never says the name is not available", () => {
     render(
-      <UiViewProvider isOperator initialView="advanced">
+      <ViewerProvider isOperator>
         <PlanReview plan={plan} />
-      </UiViewProvider>,
+      </ViewerProvider>,
     );
     expect(screen.queryByText(/name not available/i)).toBeNull();
     expect(screen.getByText("Unknown account")).toBeTruthy();

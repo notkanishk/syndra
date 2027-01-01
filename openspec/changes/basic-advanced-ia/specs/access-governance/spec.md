@@ -12,6 +12,8 @@ The previous rail injected a Drift section at the top whenever its count went no
 
 Switching Basic → Advanced MUST append sections only. It MUST NOT reorder or rename anything already present.
 
+> **2 Jan 2027 (owner): the Basic view is retired** (BIA-43). The sentence above about switching Basic → Advanced is history: there is no view switch and one operator rail (`OPERATOR_NAV`). The rest of this requirement still holds.
+
 #### Scenario: A count going non-zero moves nothing
 
 - **GIVEN** the Advanced rail rendered with every indicator at zero

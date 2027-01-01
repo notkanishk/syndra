@@ -24,10 +24,6 @@ const state = vi.hoisted(() => ({
   extend: vi.fn(),
 }));
 
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => false,
-  useUiView: () => ({ revealInAdvanced: vi.fn() }),
-}));
 
 vi.mock("@/lib/queries/useUpstream", () => ({
   useUpstreamUserGrants: () => ({

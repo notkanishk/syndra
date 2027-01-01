@@ -13,7 +13,6 @@ import type { SessionUser } from "@/lib/session";
  * there, and then leaves them assuming they misread the page.
  */
 const state = vi.hoisted(() => ({
-  advanced: true,
   findings: 0,
 }));
 
@@ -62,10 +61,6 @@ vi.mock("@/lib/queries/useOperations", () => ({
     refetch: vi.fn(),
   }),
 }));
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => state.advanced,
-  useUiView: () => ({ view: "basic", setView: () => {} }),
-}));
 vi.mock("@/components/home/Makerspace", () => ({ Makerspace: () => <div /> }));
 
 // One object, as the query cache gives: a fresh one per render reads as a new list.
@@ -83,7 +78,6 @@ function renderHome() {
 }
 
 beforeEach(() => {
-  state.advanced = true;
   state.findings = 0;
 });
 
@@ -95,17 +89,6 @@ describe("every count in the Today headline has somewhere to go", () => {
     expect(await screen.findByText("Waiting on a decision")).toBeTruthy();
     expect(screen.getByText(/2 differences Syndra found/)).toBeTruthy();
     expect(screen.getByRole("link", { name: /^Open / })).toBeTruthy();
-  });
-
-  // Basic's headline does not count findings, so Basic must not show the block:
-  // the count and the block have to agree about which view they are in.
-  it("keeps it out of Basic, where the headline does not count it", async () => {
-    state.advanced = false;
-    state.findings = 2;
-    renderHome();
-
-    expect((await screen.findAllByText(/Nothing here needs you/)).length).toBeGreaterThan(0);
-    expect(screen.queryByText("Waiting on a decision")).toBeNull();
   });
 
   it("says nothing when there is nothing disputed", async () => {

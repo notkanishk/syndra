@@ -270,7 +270,7 @@ export interface AccessHistory {
   roles: RoleHistory[];
 }
 
-/** A person's roles since a makerspace day (A-24 §9, access over time). Operators, in Advanced. */
+/** A person's roles since a makerspace day (A-24 §9, access over time). Operators only. */
 export function useAccessHistory(userId: string, since: string, enabled = true) {
   return useQuery({
     queryKey: ["users", "history", userId, since],

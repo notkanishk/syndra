@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { notePage } from "@/lib/motion";
 import { Notice } from "@/components/ui/Notice";
-import { Tinted, Unfold } from "@/lib/motion";
+import { Unfold } from "@/lib/motion";
 import { setMediaQuery } from "@/test-utils/media";
 import { motionInTests } from "@/test-utils/motion";
 
@@ -116,27 +116,6 @@ describe("closing an Unfold (A-08 §3)", () => {
     const region = screen.getByText("part").closest(".unfold") as HTMLElement;
     expect(region.style.marginBottom).toBe("-18px");
     expect(screen.getByText("part")).toHaveStyle({ paddingBottom: "18px" });
-  });
-});
-
-describe("an inline bit of an Advanced line", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    motionInTests();
-  });
-  afterEach(() => vi.useRealTimers());
-
-  it("is simply there at first paint, fades before it goes, and tints in when the view reaches it", () => {
-    const { rerender } = render(<Tinted show>id-1</Tinted>);
-    expect(screen.getByText("id-1")).not.toHaveClass("tint-in");
-
-    rerender(<Tinted show={false}>id-1</Tinted>);
-    expect(screen.getByText("id-1")).toHaveClass("tint-out", "pointer-events-none");
-    act(() => void vi.advanceTimersByTime(121));
-    expect(screen.queryByText("id-1")).toBeNull();
-
-    rerender(<Tinted show>id-1</Tinted>);
-    expect(screen.getByText("id-1")).toHaveClass("tint-in");
   });
 });
 

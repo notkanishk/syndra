@@ -25,7 +25,6 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: () => {}, replace: () => {} }),
   useSearchParams: () => new URLSearchParams(""),
 }));
-vi.mock("@/lib/ui-view", () => ({ useIsAdvanced: () => false }));
 vi.mock("@/lib/queries/useNameResolver", () => ({
   useNameResolver: () => ({
     resolveProject: (id: string) => ({ value: catalog.projects.get(id), resolved: true }),

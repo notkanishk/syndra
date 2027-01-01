@@ -21,7 +21,6 @@
     "ThemeToggle": "src/components/shell/ThemeToggle.tsx",
     "TopBar": "src/components/shell/TopBar.tsx",
     "TouchNav": "src/components/shell/TouchNav.tsx",
-    "ViewSwitch": "src/components/shell/ViewSwitch.tsx",
     "DegradedBanner": "src/components/states/DegradedBanner.tsx",
     "RowSkeleton": "src/components/states/index.tsx",
     "EmptyState": "src/components/states/index.tsx",
@@ -34,7 +33,6 @@
     "ActionOutcome": "src/components/ui/ActionOutcome.tsx",
     "AnchoredPanel": "src/components/ui/Anchored.tsx",
     "ArriveList": "src/lib/motion/arrive.tsx",
-    "AdvancedLink": "src/components/ui/AdvancedLink.tsx",
     "ArrowLink": "src/components/ui/ArrowLink.tsx",
     "Avatar": "src/components/ui/Avatar.tsx",
     "Badge": "src/components/ui/Badge.tsx",
@@ -124,7 +122,6 @@
     "LogTime": "src/components/ui/Time.tsx",
     "ClockTime": "src/components/ui/Time.tsx",
     "Unfold": "src/lib/motion/unfold.tsx",
-    "Tinted": "src/lib/motion/unfold.tsx",
     "UnfoldOnArrival": "src/lib/motion/unfold.tsx",
     "WaitsMark": "src/components/ui/WaitsMark.tsx",
     "WithheldPill": "src/components/ui/Withheld.tsx",
@@ -141,7 +138,7 @@
     "dts.mjs": "types come from tsc declarations of .design-sync/entry.tsx; the app ships no .d.ts tree"
   },
   "dtsPropsFor": {
-    "AppShell": "/** Signed-in user; role \"admin\" unlocks the Basic/Advanced view switch. */\n  session: { id: string; name: string; email: string; title: string; team: string; status: string; avatar: string; role: \"admin\" | \"user\"; accessToken?: string; sessionType: \"demo\" | \"oidc\"; /** First sign-in: Home greets instead of welcoming back. */ firstVisit?: boolean; /** When they last signed in before this one. */ previousSignIn?: string };\n  /** The operator's stored Basic/Advanced choice, read from its cookie by the server. */\n  initialView?: \"basic\" | \"advanced\";\n  children: React.ReactNode;",
+    "AppShell": "/** Signed-in user; role \"admin\" is an operator, \"user\" a member. */\n  session: { id: string; name: string; email: string; title: string; team: string; status: string; avatar: string; role: \"admin\" | \"user\"; accessToken?: string; sessionType: \"demo\" | \"oidc\"; /** First sign-in: Home greets instead of welcoming back. */ firstVisit?: boolean; /** When they last signed in before this one. */ previousSignIn?: string };\n  children: React.ReactNode;",
     "TopBar": "session: { id: string; name: string; email: string; title: string; team: string; status: string; avatar: string; role: \"admin\" | \"user\"; accessToken?: string; sessionType: \"demo\" | \"oidc\"; /** First sign-in: Home greets instead of welcoming back. */ firstVisit?: boolean; /** When they last signed in before this one. */ previousSignIn?: string };",
     "AccountSheet": "session: { id: string; name: string; email: string; title: string; team: string; status: string; avatar: string; role: \"admin\" | \"user\"; accessToken?: string; sessionType: \"demo\" | \"oidc\"; /** First sign-in: Home greets instead of welcoming back. */ firstVisit?: boolean; /** When they last signed in before this one. */ previousSignIn?: string };",
     "ActionOutcome": "outcome: { kind: \"applied\" | \"queued\" | \"no_change\" | \"refused\" | \"failed\"; /** What happened, in physical terms. */ message: string; detail?: string; /** Present on refused and failed. */ requestId?: string; sessionEnded?: boolean; /** Syndra sends it on its own (no Send needed). */ sendsItself?: boolean; /** Some of it happened: what did not. */ partial?: string; /** The caller's own next step; otherwise the kind decides. */ next?: string; recorded?: boolean; /** Seconds before trying again is useful. */ retryAfter?: number };\n  placement?: \"inline\" | \"block\" | \"seat\";\n  /** The decision in the act's own vocabulary (\"Approved\", \"Given\", \"Given to 12 people\"). Required: never a generic \"Applied\". */\n  word: string;\n  /** The person this change is about: \"Waiting for you to send\" opens Pending changes narrowed to them. */\n  person?: string;\n  className?: string;",

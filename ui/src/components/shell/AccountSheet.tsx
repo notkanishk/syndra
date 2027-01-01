@@ -30,7 +30,7 @@ const SYSTEM_NOTE = "Your account here, and what to do next";
  * Who you are signed in as, and the two things that belong to this device.
  *
  * One control opens it on every surface, so account never depends on having a
- * nav sheet — a member with a tab bar and an advanced operator with a rail
+ * nav sheet — a member with a tab bar and an operator with a rail
  * reach it the same way.
  *
  * Sign-out lives here rather than in the header or the rail, and that is the

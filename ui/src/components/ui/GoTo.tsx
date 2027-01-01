@@ -13,7 +13,7 @@ import { ARRIVE_MS, FLASH_MS, SETTLE_MS, TINT_MS, stillMotion } from "@/lib/moti
 import type { NavEntry } from "@/lib/nav";
 import { useIndicatorsRead } from "@/lib/queries/useIndicators";
 import { useNameCatalog } from "@/lib/queries/useNameCatalog";
-import { useUiView } from "@/lib/ui-view";
+import { useViewer } from "@/lib/viewer";
 import { useDebounce } from "@/lib/useDebounce";
 import { useIsPhone } from "@/lib/useViewport";
 
@@ -27,19 +27,18 @@ import { useIsPhone } from "@/lib/useViewport";
 type GoToProps = {
   open: boolean;
   onClose: () => void;
-  /** Which pages may be listed: the current view's nav tree. */
+  /** Which pages may be listed: this session's nav tree. */
   nav: NavEntry[];
 };
 
-/** What the box is for, by who is asking (A-26 §0): a member has pages only; Advanced may also ask. */
+/** What the box is for, by who is asking (A-26 §0): a member has pages only; an operator may also ask. */
 export const GO_TO_PLACEHOLDER = {
   member: "A page",
-  basic: "A person, a role, or a page",
-  advanced: "A person, a role, a page, or a question",
+  operator: "A person, a role, a page, or a question",
 } as const;
 
 /** A phone's field says less: the board's words (A-26 §0). */
-export const GO_TO_PHONE_PLACEHOLDER = { member: "A page", basic: "A name, or a page", advanced: "A name, or a question" } as const;
+export const GO_TO_PHONE_PLACEHOLDER = { member: "A page", operator: "A name, or a question" } as const;
 
 export function GoTo({ open, onClose, nav }: GoToProps) {
   return (
@@ -81,13 +80,13 @@ type Thing = { type: "answer"; key: "answer" } | { type: "ask"; key: string; tex
  * Go to as chosen (A-26 §0; owner, 21 Nov 2026). One glass pane: the lamp, the field, and one quiet line
  * at rest (the last place). Typing grows one list beneath, best match first. A kind's word offers its
  * scope ("Tab  only people"); Tab, the offer, or `@` `#` `/` first enters it, and Backspace on an empty
- * field gives the typing back. Esc clears everything typed or chosen, then closes. In Advanced a question
+ * field gives the typing back. Esc clears everything typed or chosen, then closes. An operator's question
  * is answered in place, from Insights' own reads, once the typing has rested, and `↵` or `⌘↵` follows it
  * on the map. Entering a scope is one gesture that starts at the lamp; nothing about the field or the
  * typing ever waits for it.
  */
 export function GoToPane({ nav, onGo }: { nav: NavEntry[]; onGo: () => void }) {
-  const { audience, isOperator } = useUiView();
+  const { audience, isOperator } = useViewer();
   const { catalog, bundles } = useNameCatalog();
   const { data: indicators } = useIndicatorsRead(isOperator);
   const here = usePathname();
@@ -105,11 +104,11 @@ export function GoToPane({ nav, onGo }: { nav: NavEntry[]; onGo: () => void }) {
   const listId = `${base}-list`;
   const names = audience !== "member";
 
-  // A question is Advanced's: its answer is followed on Insights' map, which only Advanced has (A-26 §0a).
+  // A question is an operator's: its answer is followed on Insights' map (A-26 §0a).
   // It is asked once the typing has rested a settle, so no read goes out per key and the answer does not
   // flicker through every prefix. Until then the last answer stays, quieted and not to be followed: it
   // answers a question no longer in the field (`stale`).
-  const asking = audience === "advanced" && !scope && QUESTION_START.test(query.trim());
+  const asking = names && !scope && QUESTION_START.test(query.trim());
   const settled = useDebounce(asking ? query : "", SETTLE_MS);
   const ask = useGoToAsk(settled, catalog?.users);
   const answer = asking ? ask.answer?.panel : undefined;
@@ -120,7 +119,6 @@ export function GoToPane({ nav, onGo }: { nav: NavEntry[]; onGo: () => void }) {
     const source = {
       nav,
       names,
-      bundles: audience === "advanced",
       people: catalog?.users,
       projects: catalog?.projects,
       apps: catalog?.applications,
@@ -132,7 +130,7 @@ export function GoToPane({ nav, onGo }: { nav: NavEntry[]; onGo: () => void }) {
     // Under an answer, the places its question names; a question not yet answered lists none.
     if (asking) return answer ? goToNamed(source, ask.named) : [];
     return goToRows(source, query, scope, more);
-  }, [asking, answer, ask.named, nav, names, audience, catalog, bundles, lately, here, indicators?.pending_propagation, query, scope, more]);
+  }, [asking, answer, ask.named, nav, names, catalog, bundles, lately, here, indicators?.pending_propagation, query, scope, more]);
   const things: Thing[] = [
     ...(answer ? [{ type: "answer", key: "answer" } as const] : []),
     ...(asking && !answer && !working && !failed ? GO_TO_ASKS.map((text) => ({ type: "ask", key: `ask:${text}`, text }) as const) : []),

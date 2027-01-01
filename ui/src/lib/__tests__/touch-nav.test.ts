@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ADVANCED_NAV, BASIC_NAV, memberNav, targetNav } from "@/lib/nav";
+import { OPERATOR_NAV, memberNav, targetNav } from "@/lib/nav";
 import {
   destinationMatches,
   destinationsWantingAttention,
@@ -17,21 +17,18 @@ describe("the rail becomes destinations without gaining or losing one", () => {
     expect(navShape(destinations)).toBe("tabs");
   });
 
-  // Basic has four entries, one of which is a group of three. The group is one
-  // destination or the bar has six tabs and the rule that produced it is gone.
-  it("collapses Basic's Access group into one destination that keeps the group's name", () => {
-    const destinations = touchDestinations(BASIC_NAV);
-    expect(destinations).toHaveLength(4);
-    expect(destinations.map((d) => d.label)).toEqual(["Home", "People", "Access", "Requests"]);
-    expect(navShape(destinations)).toBe("tabs");
+  // A group is one destination, or the sheet lists every child of every group.
+  it("collapses the Access group into one destination that keeps the group's name", () => {
+    const destinations = touchDestinations(OPERATOR_NAV);
+    expect(destinations.slice(0, 4).map((d) => d.label)).toEqual(["Home", "People", "Access", "Requests"]);
 
     const access = destinations[2];
     expect(access.href, "the tab lands on the group's first child").toBe("/projects");
     expect(access.children?.map((c) => c.label)).toEqual(["Projects", "Roles", "Apps"]);
   });
 
-  it("sends Advanced to the sheet, because eleven destinations are not four", () => {
-    const destinations = touchDestinations(ADVANCED_NAV);
+  it("sends an operator to the sheet, because eleven destinations are not four", () => {
+    const destinations = touchDestinations(OPERATOR_NAV);
     expect(destinations).toHaveLength(11);
     expect(navShape(destinations)).toBe("sheet");
   });
@@ -44,7 +41,7 @@ describe("the rail becomes destinations without gaining or losing one", () => {
 });
 
 describe("a destination knows when it is the one you are looking at", () => {
-  const destinations = touchDestinations(BASIC_NAV);
+  const destinations = touchDestinations(OPERATOR_NAV);
   const access = destinations[2];
 
   it("matches a group when any child does", () => {
@@ -65,7 +62,7 @@ describe("a destination knows when it is the one you are looking at", () => {
 });
 
 describe("what the sheet's entry reports", () => {
-  const destinations = touchDestinations(ADVANCED_NAV);
+  const destinations = touchDestinations(OPERATOR_NAV);
 
   // Three findings plus eleven expiries plus three holds is seventeen of
   // nothing: no single action reduces it and no operator can act on it. The

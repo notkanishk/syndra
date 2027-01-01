@@ -33,7 +33,7 @@ import {
   type SignIn,
 } from "@/lib/queries/useClaimShape";
 import { sortAccounts } from "@/lib/sort";
-import { useUiView } from "@/lib/ui-view";
+import { useViewer } from "@/lib/viewer";
 
 import { check5, check6, checkWords, verdict, type CheckContext } from "./claim-words";
 import { ToolRow } from "./ToolRow";
@@ -62,7 +62,7 @@ function useMinute() {
  * page's tools card (A-15 §6); its live list unfolds under it, in the card.
  */
 export function DebugMode({ appId, ctx }: { appId: string; ctx: Omit<CheckContext, "person"> }) {
-  const { selfId } = useUiView();
+  const { selfId } = useViewer();
   const [on, setOn] = useState(false);
   const live = useDebugSignIns(appId, on);
   const session = live.data?.session ?? null;

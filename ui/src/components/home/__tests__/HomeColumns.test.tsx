@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
 import { motionInTests } from "@/test-utils/motion";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Home } from "@/components/home/Home";
-import { TINT_MS } from "@/lib/motion";
 import type { SessionUser } from "@/lib/session";
 
 // route-home, layout 1c (chosen 2 Oct 2026): "Time-sensitive" on the left, work that
@@ -17,7 +16,6 @@ import type { SessionUser } from "@/lib/session";
 // what was checked and is clear, so a missing block never reads as a missing check.
 
 const state = vi.hoisted(() => ({
-  advanced: true,
   requests: [] as unknown[],
   accounts: [] as unknown[],
   indicators: { unconfirmed_revocations: 0, holds_due: 0 } as Record<string, unknown>,
@@ -76,10 +74,6 @@ vi.mock("@/lib/queries/useIndicators", () => ({
     isPlaceholderData: !state.indicatorsReal,
   }),
 }));
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => state.advanced,
-  useUiView: () => ({ view: "basic", setView: () => {} }),
-}));
 vi.mock("@/components/home/Makerspace", () => ({ Makerspace: () => <div /> }));
 vi.mock("@/components/requests/Holding", () => ({ HoldingNote: () => null, alreadyHeld: () => false, ApproveButton: ({ onClick }: { onClick: () => void }) => <button type="button" onClick={onClick}>Approve</button> }));
 
@@ -124,7 +118,6 @@ function everyBlock() {
 }
 
 beforeEach(() => {
-  state.advanced = true;
   state.requests = [];
   state.accounts = [];
   state.onboarding = { welcome_bundle_configured: true, missed: [] };
@@ -227,79 +220,7 @@ describe("Home's two columns", () => {
     }
   });
 
-  // A-08 §3: one switch moves everything one way. Advanced's blocks open by Unfold, Basic's own
-  // sentence folds away, and the blocks both views have hold still.
-  it("switching Basic to Advanced opens its blocks by Unfold and folds Basic's footnote", () => {
-    Object.defineProperty(Element.prototype, "getAnimations", { value: () => [], configurable: true }); motionInTests(); // Unfold asks stillMotion() first
-    try {
-      state.advanced = false;
-      state.requests = [request];
-      state.governance = { ...quiet(), expiring_grants: [grant], drift: { count: 3, top: [] } };
-      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      const home = () => (
-        <QueryClientProvider client={client}>
-          <Home session={session} />
-        </QueryClientProvider>
-      );
-      const view = render(home());
-      const requests = screen.getByText("Open requests");
-      expect(screen.queryByRole("link", { name: "Review on Drift" })).toBeNull();
-      const footnote = screen.getByRole("link", { name: "Drift" });
-      expect(footnote.closest(".unfold")).toHaveAttribute("data-phase", "open");
-
-      state.advanced = true;
-      view.rerender(home());
-
-      expect(screen.getByText("Open requests")).toBe(requests);
-      expect(screen.getByRole("link", { name: "Review on Drift" }).closest(".unfold")).toHaveAttribute(
-        "data-phase",
-        "opening",
-      );
-      // Folding, not gone: it fades first and its gap closes after.
-      expect(screen.getByRole("link", { name: "Drift", hidden: true }).closest(".unfold")).toHaveAttribute(
-        "data-phase",
-        "closing",
-      );
-    } finally {
-      delete (Element.prototype as { getAnimations?: unknown }).getAnimations;
-    }
-  });
-
-  // The calm line and the block grid hand over by Unfold, not by a ternary: the switch (or a
-  // read) that flips one flips the other, and neither may swap in a single frame.
-  it("hands the calm line over to the grid by Unfold when Advanced brings work", () => {
-    Object.defineProperty(Element.prototype, "getAnimations", { value: () => [], configurable: true }); motionInTests(); // Unfold asks stillMotion() first
-    vi.useFakeTimers();
-    try {
-      state.advanced = false;
-      state.governance = { ...quiet(), drift: { count: 3, top: [] } };
-      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      const home = () => (
-        <QueryClientProvider client={client}>
-          <Home session={session} />
-        </QueryClientProvider>
-      );
-      const view = render(home());
-      expect(screen.getByText("Nothing here needs you.").closest(".unfold")).toHaveAttribute("data-phase", "open");
-      expect(screen.queryByText("Drift")).toBeNull();
-
-      state.advanced = true;
-      view.rerender(home());
-
-      expect(screen.getByText("Nothing here needs you.").closest(".unfold")).toHaveAttribute("data-phase", "closing");
-      // The grid opens one tint behind the calm line's fade, so no frame shows both words at rest.
-      expect(screen.queryByText("Drift")).toBeNull();
-      act(() => void vi.advanceTimersByTime(TINT_MS));
-      expect(screen.getByText("Drift").closest(".unfold[data-phase]")).not.toBeNull();
-      expect(screen.getByRole("region", { name: "Time-sensitive" })).toBeTruthy();
-    } finally {
-      vi.useRealTimers();
-      delete (Element.prototype as { getAnimations?: unknown }).getAnimations;
-    }
-  });
-
-  it("Basic: expiring access is time-sensitive, requests wait", () => {
-    state.advanced = false;
+  it("expiring access is time-sensitive, requests wait", () => {
     state.requests = [request];
     state.governance = { ...quiet(), expiring_grants: [grant] };
     renderHome();
@@ -371,14 +292,6 @@ describe("the line under the headline", () => {
     expect(screen.queryByRole("link", { name: "Holds due" })).toBeNull();
   });
 
-  it("Basic names only the places Basic shows", () => {
-    state.advanced = false;
-    state.requests = [request];
-    renderHome();
-    const line = screen.getByText(/Checked, nothing waiting/).parentElement!;
-    expect(within(line).getByRole("link", { name: "Expiring access" })).toBeTruthy();
-    expect(within(line).queryByRole("link", { name: "Drift" })).toBeNull();
-  });
 });
 
 describe("the calm line when nothing needs you", () => {

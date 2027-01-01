@@ -5,13 +5,13 @@ import { useState, type ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TargetOverview } from "@/components/targets/TargetOverview";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 import type { TargetHealthWire, TargetSummary, VersionFunction } from "@/lib/queries/useTargets";
 import { asRead, readNow } from "@/test-utils/wire";
 
 /**
  * Slice 9h, option B: the version check on the system page. A notice that says who still has access and
- * what to do; in Advanced, the health report's row "Functions Syndra uses" and its dialog. Calm at rest.
+ * what to do; the health report's row "Functions Syndra uses" and its dialog. Calm at rest.
  */
 
 const miss = { value: undefined, resolved: true } as const;
@@ -111,13 +111,13 @@ const atRest = (more: Partial<TargetHealthWire> = {}): TargetHealthWire => ({
   ...more,
 });
 
-function renderTarget(view: "basic" | "advanced" = "advanced") {
+function renderTarget() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <UiViewProvider isOperator initialView={view}>
+      <ViewerProvider isOperator>
         <TargetOverview target="truenas" />
-      </UiViewProvider>
+      </ViewerProvider>
     </QueryClientProvider>,
   );
 }
@@ -132,12 +132,12 @@ beforeEach(() => {
 });
 
 /** The page again, as a poll that lands redraws it: same tree, so nothing remounts. */
-function redraw(rerender: (ui: ReactElement) => void, view: "basic" | "advanced" = "advanced") {
+function redraw(rerender: (ui: ReactElement) => void) {
   rerender(
     <QueryClientProvider client={new QueryClient()}>
-      <UiViewProvider isOperator initialView={view}>
+      <ViewerProvider isOperator>
         <TargetOverview target="truenas" />
-      </UiViewProvider>
+      </ViewerProvider>
     </QueryClientProvider>,
   );
 }
@@ -187,16 +187,12 @@ describe("while held", () => {
     expect(screen.getByText(/Their revocations wait unsent until Ringside NAS's add-on is updated\./)).toBeTruthy();
   });
 
-  it("names the changed functions under the row in Advanced, and none anywhere in Basic", () => {
+  it("names the changed functions under the row", () => {
     state.health = held();
-    const { unmount } = renderTarget();
+    renderTarget();
     const row = screen.getByText("Functions Syndra uses").closest("[data-card-row]") as HTMLElement;
     expect(within(row).getByText("user.update, audit.query".split(", ").sort().join(", "))).toBeTruthy();
     expect(within(row).getByText("2 of 4 changed")).toBeTruthy();
-    unmount();
-    renderTarget("basic");
-    expect(showTheList()).toBeNull();
-    expect(document.body.textContent).not.toMatch(/user\.update|audit\.query|group\.create/);
   });
 });
 
@@ -271,9 +267,9 @@ describe("the dialog", () => {
     const client = new QueryClient();
     rerender(
       <QueryClientProvider client={client}>
-        <UiViewProvider isOperator initialView="advanced">
+        <ViewerProvider isOperator>
           <TargetOverview target="truenas" />
-        </UiViewProvider>
+        </ViewerProvider>
       </QueryClientProvider>,
     );
     const dialog = screen.getByRole("dialog");

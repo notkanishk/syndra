@@ -9,8 +9,8 @@ Wrap every screen in `SyndraRoot`. It mounts the query client, name resolver, th
 <SyndraRoot pathname="/users">{/* screen */}</SyndraRoot>
 ```
 
-- `pathname` is the current route; `Sidebar`, `TopBar` and `TouchNav` mark the active nav item from it. Navigation itself comes from `BASIC_NAV` / `ADVANCED_NAV` - never hand-build a nav.
-- `AppShell session={...}` is the page frame (sidebar + top bar + scroll area). `session.role: "admin"` is an operator (Basic/Advanced view switch); `"user"` is a member.
+- `pathname` is the current route; `Sidebar`, `TopBar` and `TouchNav` mark the active nav item from it. Navigation itself comes from `OPERATOR_NAV` (and the member's rail) - never hand-build a nav.
+- `AppShell session={...}` is the page frame (sidebar + top bar + scroll area). `session.role: "admin"` is an operator; `"user"` is a member.
 - Components that read data (`UserName`, `ProjectName`, `RoleRef`, `UserAvatar`, `DegradedBanner`) take ids, not names. Give them data through `SyndraRoot data={[{ key: ["name-catalog"], value: { users, projects, applications } }]}`; keys also include `["system", "mode"]` and `["governance", "indicators"]`.
 
 ## Styling idiom

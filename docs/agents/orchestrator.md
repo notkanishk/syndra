@@ -25,7 +25,7 @@ Every Agent call sets `model`. Builders run at effort `medium` and reviewers at 
 2. **Design** (skip it for a fix that has no design question).
    - A Sonnet recorder writes the context brief.
    - The designer shapes the work. For a new screen it then **grills**: behaviour questions in rounds. You relay each round to the owner with AskUserQuestion and resume the designer with his answers.
-   - The designer draws options as a prototype. You look at its captures once and publish it as a private artifact (BRIDGE 3a). **Taste is shown, never asked in words**: any visual choice, however small, goes to the owner as a side-by-side page with the real tokens, a replay, a hold-at-peak control and a theme switch.
+   - The designer draws options as a prototype. You look at its captures once and open it locally from `private/boards/`; it is never published (BRIDGE 3a). Once the design is final, the usual design update follows. **Taste is shown, never asked in words**: any visual choice, however small, goes to the owner as a side-by-side page with the real tokens, a replay, a hold-at-peak control and a theme switch.
    - The owner picks. The designer writes the **build spec** (`templates/build-spec.md`).
 3. **Build.** Brief a fresh `syndra-builder` (`templates/builder-brief.md`) with only the task: the branch, the spec section and the board.
    - Choose the model: Opus for anything with logic (once-only gates, state, timing, keyboard, search, multi-step flows), Sonnet for pure CSS, copy and docs.
@@ -95,3 +95,4 @@ New features (a new model, Code Mode, a saved workflow script for the build → 
 - 2026-11-21 — Builders wait on a completion notice or Monitor, never a `pgrep -f` poll loop (it matches itself; owner found 26 left running: "what are these then, if useless please cleanup").
 - **2026-11-27.** Fable's scope (owner, 26 Nov: "fable is only used for design, decision, and sensitive architecture design decisions"; "final security also goes through fable. but only final after opus gives it a green pass."; for Syndra, 27 Nov: "yes add the fable security row"). Added the final security reviewer.
 - **2026-12-29.** Add-on contract, until main: P0 to P2 fixed before merge, P3 and refinements to 11.2 (owner: "yes to the rule", after the open-ticket count kept growing from review findings).
+- **2027-01-02.** Prototypes stay local in `private/boards/` (ignored via `.git/info/exclude`), never published as artifacts (owner: "dont publish artifacts, you can just have them locally in a private folder in the project root"; "this is only for prototypes, once finalised you can do the usual design update").

@@ -35,12 +35,10 @@ export interface GoToResult {
 }
 
 export interface GoToSource {
-  /** The pages this session may open: its own view's navigation tree (lib/nav.ts). */
+  /** The pages this session may open: its own navigation tree (lib/nav.ts). */
   nav: NavEntry[];
   /** People, projects, roles, apps and bundles are an operator's to open; a member's list is pages only. */
   names?: boolean;
-  /** Bundles are Advanced's: Basic has no Bundles page to land on. */
-  bundles?: boolean;
   people?: CatalogAccount[];
   projects?: ProjectCatalog[];
   apps?: ApplicationCatalog[];
@@ -150,18 +148,16 @@ function catalogue(source: GoToSource): GoToResult[] {
       href: `/applications/${encodeURIComponent(a.id)}`,
     })),
   );
-  if (source.bundles) {
-    add(
-      "Bundles",
-      sortByName(source.bundleList ?? [], (b) => b.name).map((b) => ({
-        key: `bundle:${b.id}`,
-        name: b.name,
-        descriptor: roleCount(b.roles?.length),
-        kind: "Bundle",
-        href: `/bundles/${encodeURIComponent(b.id)}`,
-      })),
-    );
-  }
+  add(
+    "Bundles",
+    sortByName(source.bundleList ?? [], (b) => b.name).map((b) => ({
+      key: `bundle:${b.id}`,
+      name: b.name,
+      descriptor: roleCount(b.roles?.length),
+      kind: "Bundle",
+      href: `/bundles/${encodeURIComponent(b.id)}`,
+    })),
+  );
   return out;
 }
 

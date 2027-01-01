@@ -27,6 +27,12 @@ Tasks are in [`changes/addon-contract/tasks.md`](changes/addon-contract/tasks.md
 
 ---
 
+## Basic view retired (2 Jan 2027)
+
+The console has one view, what Advanced showed (owner; `basic-advanced-ia` BIA-43, PR on `feat/drop-basic-view`). Its layout gate is a staging run after deploy if no local replay was recorded.
+
+---
+
 ## Member dashboard and tiers (1 Jan 2027)
 
 Decided: [ADR-008](../docs/adr/008-syndra-is-each-members-dashboard.md); work in [`changes/member-tiers/tasks.md`](changes/member-tiers/tasks.md). Syndra will read per-person facts from add-ons (a `facts` feature, after cutover; add-ons still never call Syndra). Before opening to the university: member-tiers sections 1 and 2 (`backend-invariants-guarded` 4.3, names only on a member's `/catalog`, is built).

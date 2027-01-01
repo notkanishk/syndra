@@ -40,7 +40,6 @@ vi.mock("@/lib/queries/useTargets", () => ({
   }),
 }));
 vi.mock("@/lib/queries/useIndicators", () => ({ useAutoRetry: () => true }));
-vi.mock("@/lib/ui-view", () => ({ useUiView: () => ({ view: "basic", setView: () => {} }), useIsAdvanced: () => false }));
 vi.mock("@/components/names/shownNames", () => ({ useShownNames: () => ({ role: (_p: string, k: string) => (k === "laser" ? "Laser operator" : k) }) }));
 vi.mock("@/components/names/UserName", () => ({ UserName: ({ id }: { id: string }) => <span>{id}</span> }));
 

@@ -1,5 +1,5 @@
 /**
- * The layout check: a real browser, every page, every width, both views.
+ * The layout check: a real browser, every page, every width.
  *
  * jsdom lays nothing out, which is how a column starved to 36px and a People
  * count cut to "2 u" reached staging past a green suite (audit, 19 Nov 2026).
@@ -18,7 +18,6 @@
  *   --widths 320,390,768,1024,1100,1280,1440   1100 is in the band (1080–1240) only it catches
  *   --pages /,/users,...                   default: every list page below, plus detail pages
  *                                          found from the lists (first rows of People, Projects, Bundles)
- *   --views basic,advanced
  *   --themes light                         light and dark never differed in the audit
  *   --user dev_admin                       the demo identity it signs in as
  *   --record / --replay [--tape file]
@@ -62,7 +61,6 @@ const { values: opt } = parseArgs({
     base: { type: "string" },
     widths: { type: "string", default: "320,390,768,1024,1100,1280,1440" },
     pages: { type: "string" },
-    views: { type: "string", default: "basic,advanced" },
     themes: { type: "string", default: "light" },
     user: { type: "string", default: "dev_admin" },
     record: { type: "boolean", default: false },
@@ -115,7 +113,7 @@ try {
   process.exit(3);
 }
 
-async function context(view) {
+async function context() {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   if (opt.replay) {
     await ctx.route("**/api/proxy/**", (route) => {
@@ -143,7 +141,6 @@ async function context(view) {
     (user) => fetch("/auth/login", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: `userId=${user}&next=/` }),
     opt.user,
   );
-  await ctx.addCookies([{ name: "syndra_ui_view", value: view, url: base }]);
   await page.goto(`${base}/`);
   if (new URL(page.url()).pathname === "/login") {
     console.error(`Not signed in as ${opt.user}: ${base} has no demo sign-in for it.`);
@@ -181,81 +178,79 @@ async function discover(ctx) {
 
 const findings = [];
 let runs = 0;
-for (const view of list(opt.views)) {
-  const ctx = await context(view);
-  const pages = opt.pages ? list(opt.pages) : [...PAGES, ...(await discover(ctx))];
-  for (const path of [...new Set(pages)]) {
-    await Promise.all(
-      widths.map(async (width) => {
-        const page = await ctx.newPage();
-        await page.setViewportSize({ width, height: 900 });
-        // A page that never answers is a finding, not a hung check (evaluate has no timeout of its own).
-        const stuck = setTimeout(() => page.close().catch(() => {}), 90_000);
-        try {
-          await page.goto(base + path, { waitUntil: "load" });
-          if (new URL(page.url()).pathname === "/login") {
-            console.error(`${path}: bounced to /login, the session was lost.`);
-            process.exit(2);
-          }
-          await settle(page);
-          for (const theme of list(opt.themes)) {
-            await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
-            await page.waitForTimeout(150);
-            const found = await page.evaluate(detect, { tablet: 720 });
-            runs++;
-            for (const [kind, lines] of Object.entries(found)) {
-              for (const line of lines) findings.push(`${path} ${width} ${view} ${theme} ${kind} ${line}`);
-            }
-          }
-          // Go to, opened as it is opened, by its key, on Home: its light must be spent inside the window
-          // (A-26). Only the `goto` rule is read with it open: the rest are the page's, under a dialog.
-          if (path === "/") {
-            await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-            await page.keyboard.press("/");
-            const opened = await page.waitForSelector('[role="dialog"][aria-label="Go to"]', { timeout: 5000 }).catch(() => null);
-            if (!opened) findings.push(`${path} ${width} ${view} goto Go to did not open with its key`);
-            else {
-              await page.waitForTimeout(1100);
-              const goto = new Set((await page.evaluate(detect, { tablet: 720 })).goto);
-              // Then a scope, entered by its key: the gesture's lights are measured at their largest (each
-              // of its animations held at the frame where it reaches furthest), and again once it is done.
-              await page.keyboard.type("@");
-              await page.evaluate(() => {
-                for (const animation of document.querySelector(".go-to-pane")?.parentElement?.getAnimations({ subtree: true }) ?? []) {
-                  const frames = animation.effect.getKeyframes();
-                  // How far a frame reaches: its scale's area (one value scales both ways), plus a run's own reach in px.
-                  const reach = (frame) => {
-                    const scale = String(frame.scale ?? 1).split(" ").map(Number);
-                    return scale[0] * (scale[1] ?? scale[0]) + (parseFloat(frame["--reach"] ?? "0") || 0);
-                  };
-                  const furthest = frames.reduce((best, frame) => (reach(frame) > reach(best) ? frame : best), frames[0]);
-                  animation.pause();
-                  animation.currentTime = furthest.computedOffset * animation.effect.getComputedTiming().duration;
-                }
-              });
-              for (const line of (await page.evaluate(detect, { tablet: 720 })).goto) goto.add(`at its largest: ${line}`);
-              await page.evaluate(() => {
-                for (const animation of document.querySelector(".go-to-pane")?.parentElement?.getAnimations({ subtree: true }) ?? []) animation.finish();
-              });
-              for (const line of (await page.evaluate(detect, { tablet: 720 })).goto) goto.add(line);
-              for (const line of goto) findings.push(`${path} ${width} ${view} goto ${line}`);
-              await page.keyboard.press("Escape");
-              await page.keyboard.press("Escape");
-            }
-          }
-        } catch (error) {
-          findings.push(`${path} ${width} ${view} error ${error.message.split("\n")[0]}`);
-        } finally {
-          clearTimeout(stuck);
-          await page.close().catch(() => {});
+const ctx = await context();
+const pages = opt.pages ? list(opt.pages) : [...PAGES, ...(await discover(ctx))];
+for (const path of [...new Set(pages)]) {
+  await Promise.all(
+    widths.map(async (width) => {
+      const page = await ctx.newPage();
+      await page.setViewportSize({ width, height: 900 });
+      // A page that never answers is a finding, not a hung check (evaluate has no timeout of its own).
+      const stuck = setTimeout(() => page.close().catch(() => {}), 90_000);
+      try {
+        await page.goto(base + path, { waitUntil: "load" });
+        if (new URL(page.url()).pathname === "/login") {
+          console.error(`${path}: bounced to /login, the session was lost.`);
+          process.exit(2);
         }
-      }),
-    );
-    console.error(`checked ${path} (${view})`);
-  }
-  await Promise.allSettled(reads);
-  await ctx.close();
+        await settle(page);
+        for (const theme of list(opt.themes)) {
+          await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+          await page.waitForTimeout(150);
+          const found = await page.evaluate(detect, { tablet: 720 });
+          runs++;
+          for (const [kind, lines] of Object.entries(found)) {
+            for (const line of lines) findings.push(`${path} ${width} ${theme} ${kind} ${line}`);
+          }
+        }
+        // Go to, opened as it is opened, by its key, on Home: its light must be spent inside the window
+        // (A-26). Only the `goto` rule is read with it open: the rest are the page's, under a dialog.
+        if (path === "/") {
+          await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+          await page.keyboard.press("/");
+          const opened = await page.waitForSelector('[role="dialog"][aria-label="Go to"]', { timeout: 5000 }).catch(() => null);
+          if (!opened) findings.push(`${path} ${width} goto Go to did not open with its key`);
+          else {
+            await page.waitForTimeout(1100);
+            const goto = new Set((await page.evaluate(detect, { tablet: 720 })).goto);
+            // Then a scope, entered by its key: the gesture's lights are measured at their largest (each
+            // of its animations held at the frame where it reaches furthest), and again once it is done.
+            await page.keyboard.type("@");
+            await page.evaluate(() => {
+              for (const animation of document.querySelector(".go-to-pane")?.parentElement?.getAnimations({ subtree: true }) ?? []) {
+                const frames = animation.effect.getKeyframes();
+                // How far a frame reaches: its scale's area (one value scales both ways), plus a run's own reach in px.
+                const reach = (frame) => {
+                  const scale = String(frame.scale ?? 1).split(" ").map(Number);
+                  return scale[0] * (scale[1] ?? scale[0]) + (parseFloat(frame["--reach"] ?? "0") || 0);
+                };
+                const furthest = frames.reduce((best, frame) => (reach(frame) > reach(best) ? frame : best), frames[0]);
+                animation.pause();
+                animation.currentTime = furthest.computedOffset * animation.effect.getComputedTiming().duration;
+              }
+            });
+            for (const line of (await page.evaluate(detect, { tablet: 720 })).goto) goto.add(`at its largest: ${line}`);
+            await page.evaluate(() => {
+              for (const animation of document.querySelector(".go-to-pane")?.parentElement?.getAnimations({ subtree: true }) ?? []) animation.finish();
+            });
+            for (const line of (await page.evaluate(detect, { tablet: 720 })).goto) goto.add(line);
+            for (const line of goto) findings.push(`${path} ${width} goto ${line}`);
+            await page.keyboard.press("Escape");
+            await page.keyboard.press("Escape");
+          }
+        }
+      } catch (error) {
+        findings.push(`${path} ${width} error ${error.message.split("\n")[0]}`);
+      } finally {
+        clearTimeout(stuck);
+        await page.close().catch(() => {});
+      }
+    }),
+  );
+  console.error(`checked ${path}`);
 }
+await Promise.allSettled(reads);
+await ctx.close();
 await browser.close();
 if (opt.record) {
   writeFileSync(tapePath, JSON.stringify(tape), { mode: 0o600 });

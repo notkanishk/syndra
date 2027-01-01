@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -51,9 +51,9 @@ const finding = (over: Partial<MergeFinding> = {}): MergeFinding => ({
 
 const tree = () => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <UiViewProvider isOperator initialView="basic">
+    <ViewerProvider isOperator>
       <MergeFindings target="truenas" />
-    </UiViewProvider>
+    </ViewerProvider>
   </QueryClientProvider>
 );
 
@@ -152,9 +152,9 @@ describe("the last finding leaves in order (M3)", () => {
     const client = new QueryClient();
     const probe = () => (
       <QueryClientProvider client={client}>
-        <UiViewProvider isOperator initialView="basic">
+        <ViewerProvider isOperator>
           <MergeFindings target="truenas" onDrawn={(n, by) => void seen.push([n, by])} />
-        </UiViewProvider>
+        </ViewerProvider>
       </QueryClientProvider>
     );
     const { rerender, container } = render(probe());

@@ -7,26 +7,24 @@ import { AccountSheet } from "@/components/shell/AccountSheet";
 import { OPEN_GO_TO } from "@/components/shell/GoToHost";
 import { SyndraMark } from "@/components/shell/SyndraMark";
 import { ThemeToggle } from "@/components/shell/ThemeToggle";
-import { ViewSwitch } from "@/components/shell/ViewSwitch";
 import { notePage } from "@/lib/motion";
 import { usePageCrumb } from "@/lib/page-crumb";
 import { crumbsFor } from "@/lib/nav";
 import { useSystemNamesIfRead } from "@/lib/queries/useFieldSchema";
 import type { SessionUser } from "@/lib/session";
-import { useUiView } from "@/lib/ui-view";
+import { useViewer } from "@/lib/viewer";
 import { lampRoom, useIndicatorsRead } from "@/lib/queries/useIndicators";
 
 /**
  * The 66px header: where you are on the left, what you're looking at on the
- * right. The view switch sits beside the account chip and away from the rail,
- * so it reads as "what I'm looking at" rather than a destination.
+ * right.
  */
 export function TopBar({ session }: { session: SessionUser }) {
   const pathname = usePathname();
   // In render, not an effect: the page's parts render after this in the same
   // pass and ask whether they are its first paint (a Notice, A-08 §5).
   notePage(pathname);
-  const { audience, isOperator } = useUiView();
+  const { audience, isOperator } = useViewer();
   // The phone's lamp is the rail's (A-25 moment 3): one reading, one answer.
   const room = lampRoom(isOperator, useIndicatorsRead(isOperator));
   const { crumb } = usePageCrumb();
@@ -38,12 +36,8 @@ export function TopBar({ session }: { session: SessionUser }) {
   const crumbs = crumbsFor(pathname, audience, useSystemNamesIfRead(isOperator));
   const trail = crumb ? [...crumbs, { label: crumb }] : crumbs;
 
-  // Under 360px an operator's Basic bar (mark, Go to, switch, account) is wider than the
-  // screen at the usual spacing and pushes the account button off it; the crumb has
-  // nothing left to give. So the gaps and the right padding close up, and nothing leaves or
-  // wraps. The left padding stays: the mark's glow needs it. The room that frees is a few
-  // pixels, which would show the crumb as half a letter, so there it is hidden: its box stays, its links
-  // leave the tab order and the accessibility tree (WCAG 2.4.7: no invisible focus).
+  // Under 360px the gaps and the right padding close up, so nothing leaves or wraps. The left
+  // padding stays: the mark's glow needs it.
   return (
     <header className="flex h-[66px] flex-none items-center gap-2.5 border-b border-line px-4 max-narrow:gap-1.5 max-narrow:pr-2.5 tablet:h-(--bar) tablet:gap-4 tablet:px-(--page-x)">
       {/* The mark has a seat on a phone (A-20 P6): the rail that holds it is
@@ -54,7 +48,7 @@ export function TopBar({ session }: { session: SessionUser }) {
       {/* `relative`: the words paint over the lamp's glow beside them (A-25 moment 3). */}
       <nav
         aria-label="Where you are"
-        className={`relative min-w-0 truncate text-body ${isOperator && audience === "basic" ? "max-narrow:invisible" : ""}`}
+        className="relative min-w-0 truncate text-body"
       >
         {trail.length === 0 ? (
           <span className="font-semibold text-ink">Syndra</span>
@@ -87,7 +81,7 @@ export function TopBar({ session }: { session: SessionUser }) {
 
       <span className="flex-1" />
 
-      {/* Go to, by touch (A-20 P6): a button, not a tab — Basic keeps its four.
+      {/* Go to, by touch (A-20 P6): a button, not a tab.
           Operators only; a member's three pages need no jump. It asks the one
           Go to that GoToHost mounts, so nothing is duplicated. */}
       {isOperator && (
@@ -100,14 +94,6 @@ export function TopBar({ session }: { session: SessionUser }) {
           Go to
         </button>
       )}
-
-      {/* Advanced reaches the switch at the top of its nav sheet, so on a
-          phone it is not also here — the same control in two places at once is
-          two answers to "where does this live". Basic has no sheet, so the
-          header is the only home it has. */}
-      <span className={audience === "advanced" ? "hidden tablet:flex" : "flex"}>
-        <ViewSwitch />
-      </span>
 
       {/* Appearance is reachable from the account sheet at every width. The
           header keeps its one-tap toggle only where there is room for one. */}

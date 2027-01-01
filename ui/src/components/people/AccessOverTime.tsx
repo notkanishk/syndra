@@ -41,7 +41,7 @@ const rule = (first: boolean, track = false) => (first ? "" : track ? "@tablet:b
  * grammar (A-23): the strong baseline colour, the accent for today; spans, as the term line draws, not
  * a chart. The dates are Syndra's records; held today is the standing, the page's own read of Zitadel.
  * The picture is one image named by the board's sentence; each line is also one sentence in a list a
- * screen reader reads. Operators, in Advanced (the caller).
+ * screen reader reads. Operators only (the caller).
  */
 export function AccessOverTime({ userId, lines }: { userId: string; lines: number }) {
   const today = civilDay(new Date());

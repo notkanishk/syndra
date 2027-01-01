@@ -11,10 +11,6 @@ import { PersonAccess } from "@/components/people/PersonAccess";
  * measures it in a browser.
  */
 
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => false,
-  useUiView: () => ({ revealInAdvanced: vi.fn() }),
-}));
 
 vi.mock("@/lib/queries/useUpstream", () => ({
   useUpstreamUserGrants: () => ({
@@ -94,10 +90,12 @@ describe("a person's role row", () => {
   // "Community - Basic" wrapped a word a line over it; on a phone the name kept 230px.
   it("is three columns on the row's own width: four across from 878px, stacked below it, the source never starved", () => {
     renderPerson();
-    const row = screen.getByText("Community - Basic").closest("[data-card-row]")!;
+    // The first is the row's source; the operator's lineage under the row names the bundle again.
+    const bundle = screen.getAllByText("Community - Basic")[0];
+    const row = bundle.closest("[data-card-row]")!;
     expect(row).toHaveClass("@container");
     const [name, source, status] = Array.from(row.querySelectorAll(":scope > [data-col]"));
-    expect(source).toContainElement(screen.getByText("Community - Basic"));
+    expect(source).toContainElement(bundle);
     // Four across: name 230, source at least 160, status 240 (D-1 §5 #22), seat 200, gaps: 878.
     expect(name).toHaveClass("w-full", "@min-[878px]:w-[230px]", "@min-[878px]:flex-none");
     expect(source).toHaveClass("@min-[878px]:min-w-[160px]", "@min-[878px]:flex-[1_1_0%]");

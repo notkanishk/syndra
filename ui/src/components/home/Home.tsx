@@ -6,7 +6,7 @@ import { useSystemNames } from "@/lib/queries/useFieldSchema";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApproveButton, HoldingNote } from "@/components/requests/Holding";
 
-import { AdvancedLink } from "@/components/ui/AdvancedLink";
+import Link from "next/link";
 
 import { AccessSource } from "@/components/access/AccessSource";
 import { ClaimsLine } from "@/components/home/ClaimsLine";
@@ -45,9 +45,8 @@ import { NOTHING_TO_DO, outcomeFromError, type ActionOutcome as Outcome, type Au
 import { useExtend } from "@/lib/useExtend";
 import type { SessionUser } from "@/lib/session";
 import type { ServiceAccount } from "@/lib/types";
-import { useIsAdvanced } from "@/lib/ui-view";
 import { ArriveList } from "@/lib/motion";
-import { ARROW_LINK, ArrowLink } from "@/components/ui/ArrowLink";
+import { ArrowLink } from "@/components/ui/ArrowLink";
 import { StatusDot } from "@/components/ui/Badge";
 import { NO_BUNDLE, peopleHref } from "@/lib/people-filters";
 import { useIsPhone } from "@/lib/useViewport";
@@ -84,8 +83,8 @@ const CHECKED_LINK = "inline-flex min-h-[var(--tap)] items-center text-small des
  * Where "today" still appears below it is the day and nothing else: today's
  * work, what expires today. It is never the name of this page.
  *
- * **Work, on top.** Open requests, expiring access, and — in Advanced — pending
- * changes and unexplained access. Every block here is something you can finish.
+ * **Work, on top.** Open requests, expiring access, pending changes and
+ * unexplained access. Every block here is something you can finish.
  * Nothing is ever inserted above this zone, and nothing below it can push it
  * down: the queue is the first thing under the cursor or the page has failed.
  *
@@ -106,15 +105,10 @@ const CHECKED_LINK = "inline-flex min-h-[var(--tap)] items-center text-small des
  * this page exists to prevent. The half of the rule worth keeping is kept, and
  * enforced below: **every number is a link into the thing it counts.** Still no
  * charts, still nothing you can only look at.
- *
- * Basic shows two work blocks. Advanced appends two more, because Pending
- * changes and Unexplained access belong to the machine, and the machine lives
- * in Advanced.
  */
 export function Home({ session, door = false }: { session: SessionUser; door?: boolean }) {
   // Home is the most-visited first paint (S11): the greeting tints in, then the blocks arrive.
   const head = usePageHead();
-  const advanced = useIsAdvanced();
   const summary = useGovernanceSummary();
   const requests = useRequestsAdmin("pending");
   // Every request, only to say whether any came in since they were last here (A-20 P18).
@@ -200,16 +194,12 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
     unowned.length > 0,
     retrying + gaveUp > 0,
     stopped.length > 0,
-    ...(advanced
-      ? [
-          toSend > 0,
-          unconfirmedWrites.count > 0,
-          (drift?.count ?? 0) > 0,
-          unvouched.length > 0,
-          findings > 0,
-          unconfirmed > 0,
-        ]
-      : []),
+    toSend > 0,
+    unconfirmedWrites.count > 0,
+    (drift?.count ?? 0) > 0,
+    unvouched.length > 0,
+    findings > 0,
+    unconfirmed > 0,
   ].filter(Boolean).length;
 
   // What the line under the headline may call checked and clear. A block that
@@ -219,14 +209,13 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
   const clear: Array<[string, string]> = [
     queue.rows.length === 0 && ["Requests", "/requests"],
     expiring.length === 0 && ["Expiring access", "/review/expiring-access"],
-    advanced && (drift?.count ?? 0) === 0 && ["Drift", "/governance/drift"],
-    advanced && (propagation?.count ?? 0) === 0 && gaveUp === 0 && ["Pending changes", "/governance/pending"],
-    advanced &&
-      readIndicators?.unconfirmed_revocations === 0 && [
-        "Unfinished revocations",
-        "/governance/unconfirmed-revocations",
-      ],
-    advanced && readIndicators?.holds_due === 0 && ["Holds due", "/review/holds"],
+    (drift?.count ?? 0) === 0 && ["Drift", "/governance/drift"],
+    (propagation?.count ?? 0) === 0 && gaveUp === 0 && ["Pending changes", "/governance/pending"],
+    readIndicators?.unconfirmed_revocations === 0 && [
+      "Unfinished revocations",
+      "/governance/unconfirmed-revocations",
+    ],
+    readIndicators?.holds_due === 0 && ["Holds due", "/review/holds"],
   ].filter((entry): entry is [string, string] => Array.isArray(entry));
 
   const who = firstName(session);
@@ -254,12 +243,11 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
   const calm = blocks === 0 && queue.rows.length === 0 && gaps.rows.length === 0;
   const swap = useCalmHandover(calm, {
     ready: !loading && !error,
-    advanced,
     rows: queue.rows.length + gaps.rows.length,
   });
   // Home emptied in front of the reader (A-24 §4.1): the all-clear lifts, and its dot blooms when it was
   // their own act (a write of theirs that landed in the last 30s). Home's work is one queue for this.
-  const { cleared, glow, spend, clearing } = useQueueCleared(calm ? NO_WORK : WORK, !loading && !error, true, advanced);
+  const { cleared, glow, spend, clearing } = useQueueCleared(calm ? NO_WORK : WORK, !loading && !error, true);
   // The list closes, the vivid ending, at most once a day on this device and only by their own hand.
   // Decided in render, so the title is never drawn one size and then another.
   // Lift, light and close are one opening of one clearing: spent by the all-clear's first mount, or by a read
@@ -289,9 +277,7 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
   // the seat that is already there, so the date line never moves.
   const welcome = session.firstVisit && !error && !loading && calm && swap.showsCalm;
 
-  // One wrapper, so the Basic footnote's Unfold is not a direct child of the
-  // arriving list (its settled rule would stop the unfold playing). It is also
-  // what the pointer and focus are inside of, for a swap that waits (S5).
+  // One wrapper: what the pointer and focus are inside of, for a swap that waits (S5).
   const grid = (
     <div className="flex flex-col gap-6" {...swap.holdProps}>
       {/* The two groups stacked, a region apart (D-1 §6 pass 3; Q6, recommended, pending owner: back to
@@ -308,8 +294,9 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
             expiring.length > 0 ||
             retrying + gaveUp > 0 ||
             stopped.length > 0 ||
-            (advanced &&
-              ((drift?.count ?? 0) > 0 || unvouched.length > 0 || unconfirmedWrites.count > 0))
+            (drift?.count ?? 0) > 0 ||
+            unvouched.length > 0 ||
+            unconfirmedWrites.count > 0
           }
           className="min-w-0"
         >
@@ -317,11 +304,9 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
             title="Time-sensitive"
             note="Access ends, stays wrong, or goes unseen if you wait."
           >
-            <Block open={advanced && (drift?.count ?? 0) > 0}>
+            <Block open={(drift?.count ?? 0) > 0}>
               <UnexplainedAccess count={drift?.count ?? 0} />
             </Block>
-            {/* Both views (owner, 5 Nov 2026): a retry, and the end of one,
-                are never only in Advanced. */}
             <Block open={retrying + gaveUp > 0}>
               <Retries
                 retrying={retrying}
@@ -334,15 +319,13 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
             <Block open={expiring.length > 0}>
               <ExpiringSoon grants={expiring} />
             </Block>
-            <Block open={advanced && unvouched.length > 0}>
+            <Block open={unvouched.length > 0}>
               <UnvouchedTargets targets={unvouched} />
             </Block>
-            {/* Both views (owner, 28 Dec 2026), as Retries: a system that didn't
-                make a change is never only in Advanced. */}
             <Block open={stopped.length > 0}>
               <StoppedSystems systems={stopped} />
             </Block>
-            <Block open={advanced && unconfirmedWrites.count > 0}>
+            <Block open={unconfirmedWrites.count > 0}>
               <UnconfirmedWrites summary={unconfirmedWrites} />
             </Block>
           </QueueColumn>
@@ -354,7 +337,9 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
             onboardingGaps > 0 ||
             gaps.rows.length > 0 ||
             unowned.length > 0 ||
-            (advanced && (findings > 0 || unconfirmed > 0 || toSend > 0))
+            findings > 0 ||
+            unconfirmed > 0 ||
+            toSend > 0
           }
           className="min-w-0"
         >
@@ -368,28 +353,18 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
             <Block open={unowned.length > 0}>
               <ServiceAccountsToLookAt accounts={unowned} />
             </Block>
-            <Block open={advanced && findings > 0}>
+            <Block open={findings > 0}>
               <MergeFindingsWaiting count={findings} />
             </Block>
-            <Block open={advanced && unconfirmed > 0}>
+            <Block open={unconfirmed > 0}>
               <NotConfirmed count={unconfirmed} bySystem={unconfirmedBy} />
             </Block>
-            <Block open={advanced && toSend > 0}>
+            <Block open={toSend > 0}>
               <PendingChanges count={toSend} reachable={propagation?.zitadel_reachable ?? true} />
             </Block>
           </QueueColumn>
         </Unfold>
       </div>
-
-      {/* Basic's own sentence folds when Advanced opens (A-08 §3), by the same
-          Unfold as everything else the switch moves. */}
-      <Unfold open={!advanced} gap={24}>
-        {/* Two ways there, not a sentence about them (A-20 P10): each switches the view on the way. */}
-        <div className="flex flex-wrap gap-x-6 gap-y-1">
-          <ArrowLink href="/governance/pending">Pending changes</ArrowLink>
-          <ArrowLink href="/governance/drift">Drift</ArrowLink>
-        </div>
-      </Unfold>
     </div>
   );
   if (!calm) held.current = { grid, blocks };
@@ -468,13 +443,13 @@ export function Home({ session, door = false }: { session: SessionUser; door?: b
                 line with one. */}
             <MetaRow>
               {clear.map(([name, href]) => (
-                <AdvancedLink
+                <Link
                   key={href}
                   href={href}
                   className={`${CHECKED_LINK} text-ink link-hover`}
                 >
                   {name}
-                </AdvancedLink>
+                </Link>
               ))}
             </MetaRow>
           </div>
@@ -603,7 +578,7 @@ function closesOnce(at: string): boolean {
  * here needs you." beside a block that still needs you.
  *
  * What caused the swap decides only when it starts:
- *  - the view switch, or work arriving on a calm Home: at once;
+ *  - work arriving on a calm Home: at once;
  *  - the last row leaving (a decision after its beat, 5b; a row a read dropped,
  *    which has already waited for the pointer to leave its list, S5): at once;
  *  - anything else emptying Home (another operator, a background read): it
@@ -617,19 +592,19 @@ function closesOnce(at: string): boolean {
  * reopening Unfold rather than reversing it, because `Unfold` runs keyframes.
  * Reversing from where it is needs Unfold on transitions, as `leave-row` is.
  */
-function useCalmHandover(calm: boolean, now: { ready: boolean; advanced: boolean; rows: number }) {
+function useCalmHandover(calm: boolean, now: { ready: boolean; rows: number }) {
   const [target, setTarget] = useState(calm);
   const [opened, setOpened] = useState(calm);
   const [was, setWas] = useState(now);
   const [pointer, setPointer] = useState(false);
   const [focus, setFocus] = useState(false);
 
-  if (was.ready !== now.ready || was.advanced !== now.advanced || was.rows !== now.rows) setWas(now);
+  if (was.ready !== now.ready || was.rows !== now.rows) setWas(now);
   if (!now.ready || !was.ready) {
     if (target !== calm) setTarget(calm);
     if (opened !== calm) setOpened(calm);
   } else if (target !== calm) {
-    const atOnce = !calm || was.advanced !== now.advanced || was.rows > 0 || !(pointer || focus);
+    const atOnce = !calm || was.rows > 0 || !(pointer || focus);
     if (atOnce) {
       setTarget(calm);
       // The grid goes, and nothing is inside it any more.
@@ -974,12 +949,12 @@ function ServiceAccountsToLookAt({ accounts }: { accounts: ServiceAccount[] }) {
         {(account) => (
           <CardRow key={account.id} seat="narrow">
             {/* 100px, not a sentence's 180: a name is short, so owner and seat keep its line in a narrow block. */}
-            <AdvancedLink
+            <Link
               href={serviceAccountHref(account.id)}
               className="min-w-[100px] flex-1 text-body font-semibold [overflow-wrap:anywhere] link-hover"
             >
               {account.name}
-            </AdvancedLink>
+            </Link>
             <div className="w-full tablet:w-[170px] shrink-0 text-body">
               <Owner id={account.owner_id} />
             </div>
@@ -1042,9 +1017,7 @@ export function Retries({
         <CardRow
           seat="default"
           action={
-            <AdvancedLink href="/governance/pending" className={ARROW_LINK}>
-              {auto ? "See when" : "Pending changes"} <span aria-hidden>→</span>
-            </AdvancedLink>
+            <ArrowLink href="/governance/pending">{auto ? "See when" : "Pending changes"}</ArrowLink>
           }
         >
           <span className="inline-flex min-w-[180px] flex-1 items-center gap-2 text-body">
@@ -1065,9 +1038,7 @@ export function Retries({
           seat="default"
           action={
             <>
-              <AdvancedLink href="/governance/pending?gave_up=1" className={ARROW_LINK}>
-                See {gaveUp === 1 ? "it" : "them"} <span aria-hidden>→</span>
-              </AdvancedLink>
+              <ArrowLink href="/governance/pending?gave_up=1">{`See ${gaveUp === 1 ? "it" : "them"}`}</ArrowLink>
               <Button
                 variant="outline"
                 size="sm"
@@ -1322,7 +1293,7 @@ function stoppedLine(s: StoppedSystem, system: string): string {
  * Differences the reconciliation found and is not entitled to resolve.
  *
  * This count was already inside the headline's arithmetic and had no block of
- * its own, so an operator on Advanced could read "6 things need you", scan the
+ * its own, so an operator could read "6 things need you", scan the
  * page, and find five. A number that names work with no way to reach it is
  * worse than a number that is missing: it sends somebody looking for a screen
  * that is not there, and then leaves them assuming they misread it.

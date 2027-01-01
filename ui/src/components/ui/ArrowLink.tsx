@@ -1,4 +1,4 @@
-import { AdvancedLink } from "@/components/ui/AdvancedLink";
+import Link from "next/link";
 
 /**
  * "Somewhere else →": the one link that goes to another page.
@@ -26,9 +26,9 @@ export function ArrowLink({
 }) {
   return (
     // `data-arrow-link`: the row guards find a way on by it, so it can be held to its row's seat (D-1 §4).
-    <AdvancedLink href={href} data-arrow-link className={`${ARROW_LINK} ${className}`}>
+    <Link href={href} data-arrow-link className={`${ARROW_LINK} ${className}`}>
       {children}
       <span aria-hidden>→</span>
-    </AdvancedLink>
+    </Link>
   );
 }

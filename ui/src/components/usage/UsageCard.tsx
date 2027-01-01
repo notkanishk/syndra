@@ -7,8 +7,8 @@ import { Band, cellWords } from "@/components/usage/Band";
 import { insightsUsageHref } from "@/components/usage/InsightsUsage";
 import { Axis, changeWords, MetricBlock } from "@/components/usage/MetricBlock";
 import { meteredMetric, observedLimits } from "@/components/kinds/limits";
-import { AdvancedOnly } from "@/components/ui/AdvancedOnly";
 import { ArrowLink } from "@/components/ui/ArrowLink";
+import { useViewer } from "@/lib/viewer";
 import { Card, CardHeader, CardRow } from "@/components/ui/Card";
 import { FoldChevron } from "@/components/ui/FoldChevron";
 import { addDays } from "@/components/insights/days";
@@ -24,12 +24,13 @@ const MAX_LINES = 12;
 
 /**
  * The card's one fold (A-23 Q2, closed): every gap in the widest window a metric shows, merged across
- * the card's metrics where range, series and reason are the same, then in Advanced what the last count
- * did not keep, then that a striped day is not a zero. A `began` gap is before the record, not a gap,
+ * the card's metrics where range, series and reason are the same, then (operators only) what the last
+ * count did not keep, then that a striped day is not a zero. A `began` gap is before the record, not a gap,
  * and is never listed. Present only when there is something to say.
  */
 function Fold({ metrics, windows, person }: { metrics: StatsMetric[]; windows: UsageWindows; person: boolean }) {
   const [open, setOpen] = useState(false);
+  const { isOperator } = useViewer();
   const end = addDays(windows.today, 1);
   const seen = new Set<string>();
   const lines: Array<{ start: string; said: string }> = [];
@@ -45,7 +46,7 @@ function Fold({ metrics, windows, person }: { metrics: StatsMetric[]; windows: U
     }
   }
   lines.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
-  const dropped = metrics.flatMap((metric) => {
+  const dropped = !isOperator ? [] : metrics.flatMap((metric) => {
     const parts = Object.entries(metric.collected?.dropped ?? {})
       .filter(([reason, n]) => n > 0 && copy.DROPPED[reason])
       .map(([reason, n]) => copy.DROPPED[reason](n));
@@ -54,7 +55,7 @@ function Fold({ metrics, windows, person }: { metrics: StatsMetric[]; windows: U
   if (lines.length === 0 && dropped.length === 0) return null;
   const shown = lines.slice(0, MAX_LINES);
 
-  const fold = (
+  return (
     <div data-fold className="row-divider flex flex-col gap-2.5 px-5 py-3.5">
       <button
         type="button"
@@ -76,21 +77,17 @@ function Fold({ metrics, windows, person }: { metrics: StatsMetric[]; windows: U
             </ul>
           )}
           {dropped.length > 0 && (
-            <AdvancedOnly gap={4}>
-              <ul className="flex flex-col gap-1">
-                {dropped.map((d) => (
-                  <li key={d}>{d}</li>
-                ))}
-              </ul>
-            </AdvancedOnly>
+            <ul className="flex flex-col gap-1">
+              {dropped.map((d) => (
+                <li key={d}>{d}</li>
+              ))}
+            </ul>
           )}
           <span className="text-faint">{copy.GAPS_NOTE}</span>
         </div>
       </Unfold>
     </div>
   );
-  // Only the dropped values to say: a fold Basic does not have.
-  return lines.length > 0 ? fold : <AdvancedOnly>{fold}</AdvancedOnly>;
 }
 
 /**

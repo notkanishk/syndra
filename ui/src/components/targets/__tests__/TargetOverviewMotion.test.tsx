@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -96,9 +96,9 @@ const anchor = {
 // A new element each time, so a rerender really draws again.
 const tree = () => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <UiViewProvider isOperator initialView="advanced">
+    <ViewerProvider isOperator>
       <TargetOverview target="truenas" />
-    </UiViewProvider>
+    </ViewerProvider>
   </QueryClientProvider>
 );
 

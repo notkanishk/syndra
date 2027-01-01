@@ -16,7 +16,7 @@ import { glideTo } from "@/lib/motion";
 import { CAP, capText, dayWords, dimensionWords, formatValue } from "@/lib/usage";
 
 /**
- * Insights, Usage (Advanced view, operators only): every system's per-person
+ * Insights, Usage (operators only): every system's per-person
  * metrics grouped by unit. Each breakdown is its spread over the people who
  * used it in the last 30 days (how many, the middle, nine in ten), with no
  * floor, and then those people and anyone else who used it in the last 12

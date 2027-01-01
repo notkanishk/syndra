@@ -14,7 +14,6 @@ import type { SessionUser } from "@/lib/session";
  * the headline the same way every other Home block does.
  */
 const state = vi.hoisted(() => ({
-  advanced: true,
   onboarding: {
     welcome_bundle_configured: true,
     missed: [] as Array<{ user_id: string; name: string; email: string }>,
@@ -66,10 +65,6 @@ vi.mock("@/lib/queries/useOperations", () => ({
     refetch: vi.fn(),
   }),
 }));
-vi.mock("@/lib/ui-view", () => ({
-  useIsAdvanced: () => state.advanced,
-  useUiView: () => ({ view: "basic", setView: () => {} }),
-}));
 vi.mock("@/components/home/Makerspace", () => ({ Makerspace: () => <div /> }));
 vi.mock("@/components/names", async () => {
   const actual = await vi.importActual<typeof import("@/components/names")>("@/components/names");
@@ -92,7 +87,6 @@ function renderHome() {
 }
 
 beforeEach(() => {
-  state.advanced = true;
   state.onboarding = { welcome_bundle_configured: true, missed: [] };
 });
 

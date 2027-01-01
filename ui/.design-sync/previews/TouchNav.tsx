@@ -2,40 +2,24 @@
 // Moves: The Go to a page sheet rises from the edge. Still: appears at once.
 // Phone: This is the phone: the tab bar, and the sheet for the rest of the pages.
 // moves:end
-import { useEffect } from "react";
-import { SyndraRoot, TouchNav, UiViewProvider, useUiView } from "ui";
-
-/** Pins the operator's view; the provider persists it, so every cell sets its own. */
-function View({ view, children }: { view: "basic" | "advanced"; children: React.ReactNode }) {
-  const { setView } = useUiView();
-  useEffect(() => setView(view), [setView, view]);
-  return <>{children}</>;
-}
+import { SyndraRoot, TouchNav, ViewerProvider } from "ui";
 
 /** Full-bleed phone screen (390px viewport; the card is only as tall as the bar): the bar sits at its bottom. Destinations come from src/lib/nav.ts. */
 const phone = { margin: -24, height: 140, display: "flex", flexDirection: "column", justifyContent: "flex-end", background: "var(--canvas)" } as const;
 
 export const MemberTabs = () => (
   <SyndraRoot pathname="/">
-    <UiViewProvider isOperator={false}>
+    <ViewerProvider isOperator={false}>
       <div style={phone}><TouchNav /></div>
-    </UiViewProvider>
+    </ViewerProvider>
   </SyndraRoot>
 );
 
-export const OperatorBasicTabs = () => (
-  <SyndraRoot pathname="/users">
-    <UiViewProvider isOperator>
-      <View view="basic"><div style={phone}><TouchNav /></div></View>
-    </UiViewProvider>
-  </SyndraRoot>
-);
-
-/** Advanced has too many destinations for tabs, so it collapses to one go-to bar. */
-export const OperatorAdvancedSheetBar = () => (
+/** An operator has too many destinations for tabs, so it collapses to one go-to bar. */
+export const OperatorSheetBar = () => (
   <SyndraRoot pathname="/governance/drift">
-    <UiViewProvider isOperator>
-      <View view="advanced"><div style={phone}><TouchNav /></div></View>
-    </UiViewProvider>
+    <ViewerProvider isOperator>
+      <div style={phone}><TouchNav /></div>
+    </ViewerProvider>
   </SyndraRoot>
 );

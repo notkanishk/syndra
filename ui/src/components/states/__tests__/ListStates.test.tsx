@@ -5,12 +5,12 @@ import { describe, expect, it } from "vitest";
 
 import { ListStates } from "@/components/states";
 import { ApiError } from "@/lib/api-client";
-import { UiViewProvider } from "@/lib/ui-view";
+import { ViewerProvider } from "@/lib/viewer";
 
 function renderList(error: unknown, isOperator = true) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
-      <UiViewProvider isOperator={isOperator}>
+      <ViewerProvider isOperator={isOperator}>
         <ListStates
           isLoading={false}
           error={error}
@@ -21,7 +21,7 @@ function renderList(error: unknown, isOperator = true) {
         >
           <p>Roman Reigns</p>
         </ListStates>
-      </UiViewProvider>
+      </ViewerProvider>
     </QueryClientProvider>,
   );
 }
@@ -29,7 +29,7 @@ function renderList(error: unknown, isOperator = true) {
 describe("ListStates arrival", () => {
   const list = (isEmpty: boolean) => (
     <QueryClientProvider client={new QueryClient()}>
-      <UiViewProvider isOperator>
+      <ViewerProvider isOperator>
         <ListStates
           isLoading={false}
           error={null}
@@ -39,7 +39,7 @@ describe("ListStates arrival", () => {
         >
           <p>Roman Reigns</p>
         </ListStates>
-      </UiViewProvider>
+      </ViewerProvider>
     </QueryClientProvider>
   );
 
