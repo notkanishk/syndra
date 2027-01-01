@@ -4059,12 +4059,12 @@ Source facts: the middleware at tags `TS-25.10.7` and `TS-27.0.1`. Nothing was r
 
 Add-on UI slices 3 to 8 (owner accepted the design, 2 Jan 2027; [ADR-009](../../../docs/adr/009-what-syndra-is.md): draw per kind). After cutover, under 11.2's rule.
 
-- [ ] 11.4 P3 **Move `down`, `Faint` and the role-name hook out of storage.** Into core; remove the duplicate hooks and `gbWords`. `ready-for-agent`
-- [ ] 11.5 P3 **Put one kind interface in `components/kinds`.** Fold the four kind maps in, reroute the core imports of `kinds/storage`, and lint core to import only `@/components/kinds`. `ready-for-agent`
-- [ ] 11.6 P3 **Share the account steps between member and person cards.** The person storage card becomes the generic card plus the kind's own rows; must match boards A-01 and A-02 (layout check). `ready-for-agent`
-- [ ] 11.7 P3 **Draw one credential block for any `password.set`.** `ready-for-agent`
-- [ ] 11.8 P3 **Draw one limit override for any per-person limit.** `ready-for-agent`
-- [ ] 11.9 P3 **Draw one setting row for the `settings` feature.** The home location keeps only its own preview. `ready-for-agent`
+- [ ] 11.5 P3 **Move `down`, `Faint` and the role-name hook out of storage.** Into core; remove the duplicate hooks and `gbWords`. `ready-for-agent`
+- [ ] 11.6 P3 **Put one kind interface in `components/kinds`.** Fold the four kind maps in, reroute the core imports of `kinds/storage`, and lint core to import only `@/components/kinds`. `ready-for-agent`
+- [ ] 11.7 P3 **Share the account steps between member and person cards.** The person storage card becomes the generic card plus the kind's own rows; must match boards A-01 and A-02 (layout check). `ready-for-agent`
+- [ ] 11.8 P3 **Draw one credential block for any `password.set`.** `ready-for-agent`
+- [ ] 11.9 P3 **Draw one limit override for any per-person limit.** `ready-for-agent`
+- [ ] 11.10 P3 **Draw one setting row for the `settings` feature.** The home location keeps only its own preview. `ready-for-agent`
 
 ## 12. After cutover: facts from add-ons
 
