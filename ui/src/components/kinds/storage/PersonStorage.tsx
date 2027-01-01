@@ -31,7 +31,7 @@ import { formatBytes, formatList, formatShortDate } from "@/lib/format";
 import { Meter } from "@/components/ui/Meter";
 import { HomeMonth } from "@/components/usage/UsageCard";
 import { drawsHome } from "@/components/kinds/storage/limits";
-import { administersLine } from "@/components/kinds/storage/captions";
+import { administersLine } from "@/components/results/copy";
 import type { PersonTargetView, RoleSource, StorageStatus, StoragePlace } from "@/lib/queries/useMyStorage";
 import { sortByName } from "@/lib/sort";
 

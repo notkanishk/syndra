@@ -452,7 +452,12 @@ and nothing becomes a major 3 later (owner decisions 18, 20):
   its generic `resource`), and `common/status.json` (`usable`, `standing`, a
   list of `{label, used, limit, unit}`; `storage.status` answers the storage
   profile `profiles/storage/status.json`, this shape plus places and password
-  state, decided in slice 6a). A new operation picks one of these, a kind
+  state, decided in slice 6a). *2 Jan 2027 (11.4):* the password state is the
+  common shape's, optional there, since any kind can have a member password:
+  `needs_password`, `needs_new_password` and `administers`. The storage
+  profile requires them and adds places. Health's audit coverage is
+  `unaudited_resources` and `audit_readable`, named apart from activity's
+  `uncovered`. A new operation picks one of these, a kind
   profile of one, or declares its own; its own is shown raw until a kind
   module reads it.
 - **`effect`: what the operation changes** (registry only; the backend

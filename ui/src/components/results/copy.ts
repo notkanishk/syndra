@@ -1,5 +1,6 @@
 import { formatList } from "@/lib/format";
 import { NOTHING_TO_DO } from "@/lib/outcome";
+import { sortNames } from "@/lib/sort";
 import { displayLocale } from "@/lib/locale";
 import { REASON, type Why } from "@/lib/queries/read";
 
@@ -54,6 +55,32 @@ export const uncoveredNote = (places: string[], who: Reader) => {
   return `${formatList(places)} did not record ${whom}, so nothing from ${them} appears here, whether or not it happened. ${
     who.audience === "member" ? NOTHING_TO_DO : "Switch recording on there."
   }`;
+};
+
+/**
+ * The account can administer the system itself (`administers`, addon-contract 11.1). The owner's words,
+ * 29 Dec 2026, said alike by every kind: the storage card's account row uses it too.
+ */
+export const administersLine = (system: string) => `This account is a ${system} admin: it can do more than this card shows.`;
+
+/**
+ * The system waits on the person's password (`needs_password`, or `needs_new_password` after access was
+ * given back): said to the reader, with who acts. Only the person can set it, so an operator has nothing to do.
+ */
+export const passwordWaiting = (name: string, who: Reader, fresh: boolean) =>
+  `${name} is waiting for ${who.audience === "member" ? "you" : who.person} to set a ${fresh ? "new " : ""}password.`;
+export const passwordWho = (who: Reader) => `Only ${who.audience === "member" ? "you" : who.person} can set it.`;
+export const passwordWaitingNext = (who: Reader) => (who.audience === "member" ? "Ask makerspace staff where to set it." : NOTHING_TO_DO);
+
+/**
+ * Places the system keeps no audit log for (`unaudited_resources`), said where the operator reads health, for
+ * any kind but storage (which names its shares and where to switch it on, `kinds/storage/readings.tsx`).
+ */
+export const UNAUDITED_TITLE = "Auditing is off";
+export const unauditedLine = (places: string[], name: string) => {
+  const one = places.length === 1;
+  const it = one ? "it" : "them";
+  return `${formatList(sortNames(places))} ${one ? "has" : "have"} auditing off, so a member's activity report on ${it} comes back empty whether or not they used ${it}. Switch auditing on for ${it} in ${name}.`;
 };
 
 /** Under an empty activity list: an empty list that is not the same as nothing having happened. */

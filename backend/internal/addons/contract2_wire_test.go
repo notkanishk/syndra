@@ -314,6 +314,7 @@ func TestEveryReplyDecodesIntoAWireTypeOfContractFields(t *testing.T) {
 		{Standing{}, "common/standing.json", nil},
 		{placeWire{}, "profiles/storage/reach.json", []string{"$defs", "Place"}},
 		{storageWire{}, "profiles/storage/status.json", nil},
+		{Status{}, "common/status.json", nil},
 	} {
 		var doc map[string]any
 		if err := json.Unmarshal(mustRead(t, "schema", p.schema), &doc); err != nil {

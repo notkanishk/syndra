@@ -70,6 +70,10 @@ export interface StatusResult {
   usable: boolean;
   standing: Standing;
   meters: Array<{ label: string; used: number; limit?: number; unit: string }>;
+  /** The common status's credential keys, said by any kind with a member password. */
+  needs_password?: boolean;
+  needs_new_password?: boolean;
+  administers?: boolean;
   /** False: the meters are not the whole of it, some usage could not be read. */
   quota_read?: boolean;
 }

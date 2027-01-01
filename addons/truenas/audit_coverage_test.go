@@ -155,11 +155,11 @@ func TestHealthStillAsksWhetherAuditingIsOnAtAll(t *testing.T) {
 
 	var h Health
 	decodeHealth(t, s, &h)
-	if !h.SharesReadable {
+	if !h.AuditReadable {
 		t.Fatal("the share list was readable")
 	}
-	if len(h.UnauditedShares) != 1 || h.UnauditedShares[0] != "off" {
-		t.Fatalf("only the switched-off share belongs on the target-level answer: %v", h.UnauditedShares)
+	if len(h.UnauditedResources) != 1 || h.UnauditedResources[0] != "off" {
+		t.Fatalf("only the switched-off share belongs on the target-level answer: %v", h.UnauditedResources)
 	}
 }
 

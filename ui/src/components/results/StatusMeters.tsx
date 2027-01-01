@@ -2,7 +2,19 @@
 
 import { ReadFreshness, useReadAgainPress } from "@/components/ui/ReadFreshness";
 import type { Read } from "@/lib/queries/read";
-import { NO_LIMIT, emptyMeters, notReadableNext, ofLimit, usageUnread, usageUnreadBody, type Reader } from "@/components/results/copy";
+import {
+  NO_LIMIT,
+  administersLine,
+  emptyMeters,
+  notReadableNext,
+  ofLimit,
+  passwordWaiting,
+  passwordWaitingNext,
+  passwordWho,
+  usageUnread,
+  usageUnreadBody,
+  type Reader,
+} from "@/components/results/copy";
 import { Meter } from "@/components/ui/Meter";
 import { Notice } from "@/components/ui/Notice";
 import { formatLimit } from "@/lib/fields";
@@ -49,6 +61,13 @@ export function StatusMeters({ result, read, name, reader }: { result: StatusRes
       {unread && (
         <UsageUnread name={name} some={meters.length > 0} reader={reader} />
       )}
+      {/* The common status's credential keys, said for any kind: a wait on the person, with who acts. */}
+      {(result.needs_password || result.needs_new_password) && (
+        <Notice tone="neutral" title={passwordWaiting(name, reader, result.needs_new_password === true)} next={passwordWaitingNext(reader)}>
+          {passwordWho(reader)}
+        </Notice>
+      )}
+      {result.administers && <p className="m-0 text-small text-faint">{administersLine(name)}</p>}
       <ReadFreshness read={read} system={name} subject={name} reader={reader} onRefresh={again} />
     </div>
   );

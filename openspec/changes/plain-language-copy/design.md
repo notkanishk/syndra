@@ -725,6 +725,17 @@ One set of generic renderers (`ui/src/components/results/`) draws every member-s
 | One place that was not recording, to an operator | {place} did not record {person}, so nothing from that place appears here, whether or not it happened. Switch recording on there. |
 | Several places that were not recording, to an operator | {place} and {place} did not record {person}, so nothing from those places appears here, whether or not it happened. Switch recording on there. |
 | Under an empty activity list when some places were not recording | Some places were not recording this account, so this is not the same as nothing having happened. See below. |
+| A status whose system waits on the person's password, to a member (`needs_password`, any kind) | {name} is waiting for you to set a password. |
+| The same, after access was given back (`needs_new_password`), to a member | {name} is waiting for you to set a new password. |
+| The same, to an operator | {name} is waiting for {person} to set a password. |
+| The same after access was given back, to an operator | {name} is waiting for {person} to set a new password. |
+| Who acts on that wait, to a member | Only you can set it. |
+| Who acts on that wait, to an operator | Only {person} can set it. |
+| Its next step, to a member (no generic place to set it exists) | Ask makerspace staff where to set it. |
+| Its next step, to an operator | Nothing for you to do. |
+| A system's health, some places keeping no audit log (`unaudited_resources`, any kind but storage; storage names its shares and SMB) (heading) | Auditing is off |
+| The same, one place | {place} has auditing off, so a member's activity report on it comes back empty whether or not they used it. Switch auditing on for it in {name}. |
+| The same, several places | {place} and {place} have auditing off, so a member's activity report on them comes back empty whether or not they used them. Switch auditing on for them in {name}. |
 
 A record's lateness is the add-on's word (its standing note and next step, for example "Overdue since 3 November" and "Bring it back to the front desk"), never worked out in the UI from a date. The meters that were read stay when some usage was not; empty meters never stand in for "nothing used". Records open in their most logical order, soonest due first (so overdue comes before due soon), then records with no due date, then by name (owner, 13 Nov 2026), and the Record, Since and Due headings re-sort the list (`SortHead`; a record with no date in the column in force always sits last). Meters and uncovered places stay alphabetical (case aside), since a place's name is what a person looks up. Where a sentence differs by reader it is one row per reader, and the code takes the reader (`Reader` in `copy.ts`) rather than choosing words inline. The storage kind says "shares" for the same places in `kinds/storage/ActivityCoverage.tsx`.
 
@@ -869,7 +880,7 @@ An add-on that reports statistics (feature `stats`) gets the same four surfaces 
 | When the last count ran (the totals card's end row) | Last counted {age} |
 | The totals card's step, on a system whose metrics include a per-person one (a system with none ends on "Nothing for you to do.") | Nothing for you to do. Who used what is in Insights. |
 | The same, on a storage system (the owner's ruling of 18 Nov 2026; the storage kind supplies it, `kinds/storage/captions.ts`, so no other kind says "share") | Nothing for you to do. Who used each share is in Insights. |
-| The storage card's account row, member's own and staff's view of a person, when the account can administer the system itself (a role from any privilege, or sudo of its own; `storage.status`'s `administers`, `kinds/storage/captions.ts` administersLine, addon-contract 11.1). Syndra adopts it and sets its password like any other account; this line is all it says (Owner, 29 Dec 2026) | This account is a {system} admin: it can do more than this card shows. |
+| The storage card's account row, member's own and staff's view of a person, when the account can administer the system itself (a role from any privilege, or sudo of its own; `administers` in any kind's status; `results/copy.ts` administersLine, said by the storage card and the generic status alike, addon-contract 11.1 and 11.4). Syndra adopts it and sets its password like any other account; this line is all it says (Owner, 29 Dec 2026) | This account is a {system} admin: it can do more than this card shows. |
 | The member's storage card: a place they can change that TrueNAS does not count on its own (`not_counted: "folder"`, `kinds/storage/captions.ts`) | Not counted on its own |
 | The same, a folder that is encrypted and whose key is not loaded (`not_counted: "locked"`): said as the folder, never as their account, with who can unlock it (section 1, "Ask makerspace staff" is a next step; never "the NAS") | Not counted: this folder is encrypted and locked. Ask makerspace staff to unlock it. |
 | Its link, to Insights, Usage at this system | Open Usage |

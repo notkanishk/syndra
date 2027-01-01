@@ -45,14 +45,16 @@
       "format": "date-time",
       "description": "When the credential expires; present only when credential_expiry is set."
     },
-    "unaudited_shares": {
+    "unaudited_resources": {
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "description": "Resources on the target whose auditing is off, so they record no one's activity (a share, a door, a printer), named as common/activity.json's events[].resource names them. The target-level question, named apart from activity's uncovered[] (is this subject recorded there): every resource here is in any activity report's uncovered[], and a resource can be audited and still be in one."
     },
-    "shares_readable": {
-      "type": "boolean"
+    "audit_readable": {
+      "type": "boolean",
+      "description": "Whether the add-on could read its resources' auditing at all. false is 'could not look', never 'none unaudited'."
     },
     "circuit_open": {
       "type": "boolean"
