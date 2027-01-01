@@ -115,8 +115,8 @@ Access-policy research (outside this repo), cited by file number. All P3, after 
 
 A person's own access events, and personal notices from staff ([ADR-009](../../../docs/adr/009-what-syndra-is.md); design.md, "Notify module"). All after cutover.
 
-- [ ] 13.1 P2 **Give the notify module its own schema and role.** Schema `notify`, role `syndra_notify` with no rights on `public`, `vouch` or `member`, own pool, DSN and timeouts; live-DB test that the role cannot read or write them. Settle the design's open point (how events cross) first. `ready-for-agent`
+- [ ] 13.1 P2 **Give the notify module its own schema and role.** Schema `notify`, role `syndra_notify` with no rights on `public`, `vouch` or `member`, own pool, DSN and timeouts; live-DB test that the role cannot read or write them. The guard test asserts exactly the crossing grants: the core's role, `syndra_vouch` and `syndra_member` have `USAGE` on `notify` and `INSERT` on `notify.events`, and no other right in the schema. `ready-for-agent`
 - [ ] 13.2 P2 **Guard the notify module's border.** `backend/internal/notify` imports no access code, and other modules only add events; repoguard tests for imports and for SQL and migrations staying on their side. `ready-for-agent`
-- [ ] 13.3 P3 **Build the inbox and its outbox consumer.** Read and unread, notices on the dashboard home; only a person's own events and waiting tasks. Down or behind, it blocks nothing and catches up. `needs-triage`
+- [ ] 13.3 P3 **Build the inbox and the `notify.events` consumer.** Read and unread, notices on the dashboard home; only a person's own events and waiting tasks. Down or behind, it blocks nothing and catches up. `needs-triage`
 - [ ] 13.4 P3 **Let staff send a personal notice.** One member, a required access topic, attached to the record when sent with an action; no reply, no edit; audit of sender, time and topic; text untrusted everywhere. `needs-triage`
 - [ ] 13.5 P3 **Send email through one `Sender` port.** No detail in the email; rate limits; each kind can be turned off except safety and legal; channel choices live in the member module. `needs-triage`

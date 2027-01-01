@@ -187,7 +187,7 @@ Owner accepted, 2 Jan 2027. The vouch system stays in the backend process, behin
 
 - **Process.** Package `backend/internal/vouch`. No background goroutines, so the per-request panic recovery covers it. Reached only by `member` and `mentor` route-family handlers.
 - **Data.** Schema `vouch` (stamps, offers, co-signs, act log) in the same cluster. No foreign keys cross the schema; people are Zitadel user ids as text.
-- **Role and pool.** Role `syndra_vouch` has `USAGE` on `vouch` only, nothing on `public`, so vouch code cannot write grants, the ledger or the outbox (NIST 800-53 AC-6). Its own small pool, with `CONNECTION LIMIT`, `statement_timeout` and `lock_timeout` on the role, plus the existing rate limiter on vouch routes.
+- **Role and pool.** Role `syndra_vouch` has `USAGE` on `vouch`, nothing on `public`, and one insert-only crossing to `notify.events` ("Notify module"), so vouch code cannot write grants, the ledger or the outbox (NIST 800-53 AC-6). Its own small pool, with `CONNECTION LIMIT`, `statement_timeout` and `lock_timeout` on the role, plus the existing rate limiter on vouch routes.
 - **Records.** Stamps and the act log are `INSERT` and `SELECT` only (AU-9). Column privileges leave out `given_at`, so the database clock is the only possible date. Voucher, co-signer and subject distinct is a `CHECK`. The quota is counted under `pg_advisory_xact_lock`.
 - **Interface.** Four calls: Offer, CoSign, Withdraw, Standing. Two ports: `RoleObserver` (Syndra's Zitadel reader) and `TierRaiser`. No second credential: the route family's verified token.
 - **Role read.** `RoleObserver` is asked live at Offer and at CoSign. If Zitadel is unreachable, both are refused with "try later" (fail closed). Standing still answers from vouch tables.
@@ -207,7 +207,7 @@ Accepted risks: a compromised backend process owns both. Until the backend is no
 
 Owner, 2 Jan 2027: keep the data and logic for members' cosmetic things apart from the core, as for vouch ([ADR-009](../../../docs/adr/009-what-syndra-is.md)). Nothing here is built yet; tasks 10.
 
-- Package `backend/internal/member`, schema `member`, role `syndra_member` with no rights on `public` or `vouch`, own pool and timeouts.
+- Package `backend/internal/member`, schema `member`, role `syndra_member` with no rights on `public` or `vouch`, own pool and timeouts. One insert-only crossing to `notify.events` ("Notify module").
 - Reached only from `member` route-family handlers.
 - Holds profile, preferences and cosmetic extras. Reads name and email from the core's identity read, read-only.
 - Never imports access code. A failure shows only its own sections.
@@ -217,12 +217,13 @@ Owner, 2 Jan 2027: keep the data and logic for members' cosmetic things apart fr
 Owner, 2 Jan 2027 ([ADR-009](../../../docs/adr/009-what-syndra-is.md)). Nothing here is built yet; tasks 13.
 
 - Package `backend/internal/notify`, schema `notify`, role `syndra_notify` with no rights on `public`, `vouch` or `member`, own pool and timeouts.
-- One way. The core, vouch and member modules only add events to the existing outbox. Notify consumes them on its own. If notify is down, nothing else waits, and it catches up.
+- One way, a transactional outbox. Notify owns `notify.events`. The core's role, `syndra_vouch` and `syndra_member` each write their event there in the same transaction as their own change. Notify consumes it on its own. If notify is down, nothing else waits, and it catches up.
+- The crossing is insert-only: those three roles get `USAGE` on schema `notify` and `INSERT` on `notify.events`, with no `SELECT`, `UPDATE` or `DELETE` there and nothing else in the schema. Notify reads only its own schema.
+- The existing outbox in `public` stays for Zitadel and add-on work. Notify never reads it.
+- The core's grant binds only once the backend is not a superuser (`backend-invariants-guarded` 4.4).
 - Scope: a person's own access events (a clearance ending, a hold placed and why, a request answered, a training slot), tasks waiting on them (a vouch that needs their co-sign), and personal notices.
 - Channels. First the in-app inbox (read and unread) and notices on the dashboard home. Email later, behind one `Sender` port (for example the Google Workspace relay). The member module stores each person's channel choices.
 - Rules. An email carries no detail, only "you have something new, open your dashboard". Sends are rate limited. A person can turn off each kind except safety and legal.
-
-**Open, settle before building.** `syndra_notify` has no rights on `public`, and `syndra_vouch` and `syndra_member` cannot write there. The existing outbox is in `public`. So how vouch and member add events, and how notify reads them, needs one narrow crossing (for example an events table in `notify` that the others may only insert into). It is not decided.
 
 ### Personal notices
 
