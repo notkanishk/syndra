@@ -405,7 +405,7 @@ function DebugSheet({
   const nameOf = (id: string) => (id === selfId ? "you" : personOr(people.find((u) => u.id === id)?.name));
   const needle = query.trim().toLowerCase();
   const matches = needle
-    ? sortAccounts(people.filter((u) => u.id !== selfId && (u.name.toLowerCase().includes(needle) || u.email.toLowerCase().includes(needle)))).slice(0, 5)
+    ? sortAccounts(people.filter((u) => u.id !== selfId && (u.name.toLowerCase().includes(needle) || u.email?.toLowerCase().includes(needle)))).slice(0, 5)
     : [];
   const ends = session?.ends_at ?? new Date(Date.now() + MINUTES * 60_000).toISOString();
   const chosenName = chosen ? nameOf(chosen) : "";

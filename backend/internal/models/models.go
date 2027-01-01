@@ -539,8 +539,18 @@ type ProjectSummary struct {
 	SampleMembers       []string         `json:"sample_members"`
 }
 
+// CatalogName is an account as a member's catalog carries it: enough to put a
+// name to an id, and nothing else of the directory.
+type CatalogName struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
 type CatalogResponse struct {
-	Users        []UserProfile        `json:"users"`
+	// Users is []UserProfile for an operator and []CatalogName for a member;
+	// services.Catalog alone decides which.
+	Users        any                  `json:"users"`
 	Projects     []ProjectCatalog     `json:"projects"`
 	Applications []ApplicationCatalog `json:"applications"`
 }

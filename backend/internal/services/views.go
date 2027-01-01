@@ -450,7 +450,12 @@ func hasObservedProject(observed map[string]bool, projectID string) bool {
 	return false
 }
 
-func Catalog(ctx context.Context) (models.CatalogResponse, error) {
+// Catalog answers GET /catalog, which turns ids into names for every
+// signed-in reader. It is the one place that decides what a reader sees of the
+// directory: an operator gets each full profile (less Joined, the People
+// list's business); a member gets each account's name and kind, and a field
+// added to UserProfile later stays off a member's catalog.
+func Catalog(ctx context.Context, operator bool) (models.CatalogResponse, error) {
 	users, err := directory.Default.Users(ctx)
 	if err != nil {
 		return models.CatalogResponse{}, err
@@ -463,21 +468,25 @@ func Catalog(ctx context.Context) (models.CatalogResponse, error) {
 	if err != nil {
 		return models.CatalogResponse{}, err
 	}
+	catalog := models.CatalogResponse{Projects: projects, Applications: apps}
+	if !operator {
+		names := make([]models.CatalogName, len(users))
+		for i, u := range users {
+			names[i] = models.CatalogName{ID: u.ID, Name: u.Name, Kind: u.Kind}
+		}
+		catalog.Users = names
+		return catalog, nil
+	}
 	marks, err := serviceAccountMarks(ctx)
 	if err != nil {
 		return models.CatalogResponse{}, fmt.Errorf("read service accounts: %w", err)
 	}
 	users = flagServiceAccounts(users, marks)
-	// The catalog resolves names for every signed-in reader; when someone
-	// joined is the People list's business, not theirs.
 	for i := range users {
 		users[i].Joined = nil
 	}
-	return models.CatalogResponse{
-		Users:        users,
-		Projects:     projects,
-		Applications: apps,
-	}, nil
+	catalog.Users = users
+	return catalog, nil
 }
 
 func ListUsers(ctx context.Context, query string) ([]models.UserListItem, error) {

@@ -1123,3 +1123,45 @@ func TestNoBundleHintIsSaidOnlyOfSomebodyWhoHoldsDirectRoles(t *testing.T) {
 		t.Fatalf("a person with direct roles and no bundle should still get the hint: %q", got)
 	}
 }
+
+// A member's catalog names people and tells nothing else of the directory; an
+// operator's keeps the full profile (backend-invariants-guarded 4.3).
+func TestCatalog_MembersGetNamesOnly(t *testing.T) {
+	origDir := directory.Default
+	t.Cleanup(func() { directory.Default = origDir })
+	directory.Default = &snapshotFixtureDirectory{users: []models.UserProfile{{
+		ID: "u-taker", Name: "The Undertaker", Username: "deadman", Email: "taker@example.test",
+		Title: "Phenom", Team: "Ministry", Status: "active", Kind: models.UserKindHuman,
+	}}}
+	stubServiceMarks(t)
+
+	keysOf := func(operator bool) map[string]any {
+		t.Helper()
+		got, err := Catalog(context.Background(), operator)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(got)
+		var reply struct {
+			Users []map[string]any `json:"users"`
+		}
+		if err := json.Unmarshal(raw, &reply); err != nil || len(reply.Users) != 1 {
+			t.Fatalf("users: %s (%v)", raw, err)
+		}
+		return reply.Users[0]
+	}
+
+	member := keysOf(false)
+	if len(member) != 3 || member["id"] != "u-taker" || member["name"] != "The Undertaker" || member["kind"] != models.UserKindHuman {
+		t.Errorf("a member gets id, name and kind only, got %v", member)
+	}
+	operator := keysOf(true)
+	for _, k := range []string{"email", "username", "title", "team", "status"} {
+		if operator[k] == nil || operator[k] == "" {
+			t.Errorf("an operator keeps %s, got %v", k, operator)
+		}
+	}
+	if _, ok := operator["joined"]; ok {
+		t.Errorf("joined is the People list's, got %v", operator)
+	}
+}

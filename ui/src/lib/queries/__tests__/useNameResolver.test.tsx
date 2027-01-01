@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NAME_CATALOG_KEY } from "@/lib/queries/useNameCatalog";
 import { NameResolverProvider, useNameResolver } from "@/lib/queries/useNameResolver";
+import type { CatalogAccount } from "@/lib/types";
 import { makeProxyFetch, respondWith } from "@/test-utils/proxyFetch";
 
 const USER_ID = "u1";
@@ -15,7 +16,7 @@ const BUNDLE_ID = "b1";
 // Fixture stand-ins for GET /catalog and GET /bundles. `catalog` is a `let` so
 // the invalidation test can mutate it between fetches.
 let catalog: {
-  users: Array<{ id: string; name: string; email: string }>;
+  users: CatalogAccount[];
   projects: Array<{ id: string; name: string; roles: Array<{ key: string; label: string }> }>;
   applications: unknown[];
 };
@@ -111,6 +112,15 @@ describe("useNameResolver (full-catalog)", () => {
     await waitFor(() => expect(screen.getByTestId("user").textContent).toBe("Jacqueline Moore"));
     expect(screen.getByTestId("project").textContent).toBe("Lab Ops");
     expect(screen.getByTestId("role").textContent).toBe("Mentor");
+  });
+
+  it("names a member from a catalog that carries only id, name and kind", async () => {
+    // A member's GET /catalog is names, never the directory (backend-invariants-guarded 4.3).
+    catalog.users = [{ id: USER_ID, name: "Jacqueline Moore", kind: "human" }];
+    renderProbe();
+    await waitFor(() => expect(screen.getByTestId("user").textContent).toBe("Jacqueline Moore"));
+    await waitFor(() => expect(lookupCalls.length).toBeGreaterThan(0));
+    expect(lookupCalls.flat()).not.toContain(USER_ID);
   });
 
   it("settles on MISS only after the backend lookup also fails to place the id", async () => {

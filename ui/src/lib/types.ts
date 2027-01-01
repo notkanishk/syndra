@@ -66,8 +66,14 @@ export interface ServiceAccount {
   marked_at: string | null;
 }
 
+/**
+ * An account in GET /catalog. A member's reply carries only `id`, `name` and
+ * `kind` (names, never the directory); an operator's carries the full profile.
+ */
+export type CatalogAccount = Pick<UserProfile, "id" | "name" | "kind"> & Partial<UserProfile>;
+
 export interface CatalogResponse {
-  users: UserProfile[];
+  users: CatalogAccount[];
   projects: ProjectCatalog[];
   applications: ApplicationCatalog[];
 }

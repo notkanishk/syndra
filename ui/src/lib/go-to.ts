@@ -1,7 +1,7 @@
 import { recallPaths, remember } from "@/lib/memory";
 import type { NavEntry } from "@/lib/nav";
 import { sortAccounts, sortByName } from "@/lib/sort";
-import type { ApplicationCatalog, Bundle, ProjectCatalog, UserProfile } from "@/lib/types";
+import type { ApplicationCatalog, Bundle, CatalogAccount, ProjectCatalog } from "@/lib/types";
 
 /**
  * Go to (A-19 P4; as chosen, A-26 §0): one way to reach anything by typing its name.
@@ -41,7 +41,7 @@ export interface GoToSource {
   names?: boolean;
   /** Bundles are Advanced's: Basic has no Bundles page to land on. */
   bundles?: boolean;
-  people?: UserProfile[];
+  people?: CatalogAccount[];
   projects?: ProjectCatalog[];
   apps?: ApplicationCatalog[];
   bundleList?: Bundle[];
@@ -107,7 +107,7 @@ function catalogue(source: GoToSource): GoToResult[] {
     sortAccounts(source.people ?? []).map((user) => ({
       key: `person:${user.id}`,
       name: user.name,
-      descriptor: [user.title, user.team].filter(Boolean).join(" · ") || user.email,
+      descriptor: [user.title, user.team].filter(Boolean).join(" · ") || user.email || "",
       kind: user.service_account ? "Service account" : "Person",
       href: `/users/${encodeURIComponent(user.id)}`,
     })),
