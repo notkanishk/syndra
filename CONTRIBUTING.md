@@ -12,6 +12,9 @@ Requires Docker, Go 1.26+, and [Bun](https://bun.sh). Versions are pinned in
 
 ```bash
 cp .env.example .env
+# Fill the two secrets; neither has a default, so compose refuses to start without them:
+sed -i.bak -e "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" \
+  -e "s/^SYNDRA_API_KEY=$/SYNDRA_API_KEY=$(openssl rand -hex 32)/" .env && rm .env.bak
 docker compose up -d postgres redis
 make dev
 ```
