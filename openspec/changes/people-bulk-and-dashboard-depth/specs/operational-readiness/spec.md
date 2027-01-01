@@ -12,6 +12,8 @@ The contract is replaced with two zones in a fixed order.
 
 **The work zone comes first and never moves.** Open requests and expiring access in Basic; pending changes and unexplained access appended in Advanced. Nothing may be inserted above this zone, and nothing below it may displace it. When the queue is empty it MUST collapse to a single line rather than a full-height empty state, because the page continues underneath and a hero-sized empty state reads as the end of it.
 
+> **2 Jan 2027 (owner): the Basic view is retired** (BIA-43). The split above between Basic and Advanced is history: every operator’s work zone holds open requests, expiring access, pending changes and unexplained access. The rest of this requirement still holds.
+
 **The second zone is always present**, including when the queue is empty. It MUST carry: the two lifecycle gaps (people with no access at all; departed accounts still holding roles), the health of the machine (identity provider reachability, queued writes, unexplained access, expiring grants), where access actually lives (roles by headcount, plus catalogue entries nobody holds), and recent activity with names resolved.
 
 The surviving half of the original rule is binding on this zone: **every number MUST be a link into the thing it counts.** No charts, no trends, and nothing that can only be looked at. A count with no destination is prohibited here exactly as it was before.

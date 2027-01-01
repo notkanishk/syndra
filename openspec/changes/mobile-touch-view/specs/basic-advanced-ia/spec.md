@@ -43,6 +43,8 @@ the benign control nearer the screen edge.
 
 #### Scenario: The view switch is reachable
 
+> **2 Jan 2027 (owner): the Basic view is retired** (BIA-43). This scenario is history: there is no view switch to reach. The 44px floor above still holds.
+
 - **WHEN** an operator taps the Basic/Advanced pill on a phone
 - **THEN** the control presents at least 44px of hit area, though the board
   draws it at 34px
