@@ -3,7 +3,7 @@
 One entry per major or feature: what it is, the schema files it touches, and the
 fixture that changed. This file lives above both majors because it spans them.
 
-## No storage words in the core (addon-contract 11.3, 2 Jan 2027)
+## No storage words in the core (addon-contract 11.4, 2 Jan 2027)
 
 Two leaks of kind `storage` into the core, fixed before major 2 ships.
 `health`'s `unaudited_shares` and `shares_readable` are now

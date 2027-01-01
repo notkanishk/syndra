@@ -9,7 +9,7 @@ import { ActionOutcome } from "@/components/ui/ActionOutcome";
 import { ArrowLink } from "@/components/ui/ArrowLink";
 import { StatusDot } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { MEMBER } from "@/components/results/copy";
+import { MEMBER, administersLine } from "@/components/results/copy";
 import { ReadFreshness, useReadAgainPress } from "@/components/ui/ReadFreshness";
 import { Reads, saysAge } from "@/components/results/ReadResult";
 import { UsageUnread } from "@/components/results/StatusMeters";
@@ -39,7 +39,7 @@ import {
   type StoragePlace,
 } from "@/lib/queries/useMyStorage";
 import { Meter } from "@/components/ui/Meter";
-import { administersLine, PLACE_NOT_COUNTED, roomLine } from "@/components/kinds/storage/captions";
+import { PLACE_NOT_COUNTED, roomLine } from "@/components/kinds/storage/captions";
 import { HomeMonth } from "@/components/usage/UsageCard";
 import { oneShot } from "@/lib/secret";
 import dynamic from "next/dynamic";

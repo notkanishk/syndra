@@ -15,7 +15,7 @@ import {
   UNCONFIRMED_WORD,
   unconfirmedOutcome,
 } from "@/lib/outcome";
-import { checkAgainNext, cooldownLine, FIRST_PART_READ, READING, retryingLine, OPERATOR, whyLine } from "@/components/results/copy";
+import { checkAgainNext, cooldownLine, FIRST_PART_READ, READING, retryingLine, OPERATOR, UNAUDITED_TITLE, unauditedLine, whyLine } from "@/components/results/copy";
 import { ApiError } from "@/lib/api-client";
 import { dataOf, notRead as isNotRead, notReadOf, ofRead, readOfQuery, REASON, type Why } from "@/lib/queries/read";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -264,6 +264,7 @@ export function TargetOverview({ target }: { target: string }) {
               <CardGrid>
                 <ReachCard
                   target={target}
+                  kind={registered?.kind}
                   health={health.data}
                   isLoading={health.isLoading}
                   transportError={
@@ -927,12 +928,14 @@ function HealthTryAgain({ again, name, serverSaid = false }: { again: HealthAgai
  */
 function ReachCard({
   target,
+  kind,
   health,
   isLoading,
   transportError,
   busySince,
 }: {
   target: string;
+  kind: string | undefined;
   health: TargetHealthReply | undefined;
   isLoading: boolean;
   transportError?: string;
@@ -1018,7 +1021,7 @@ function ReachCard({
       >
         {detail}
       </Reading>
-      <ConnectionNotices target={target} health={said} busySince={busySince} />
+      <ConnectionNotices target={target} kind={kind} health={said} busySince={busySince} />
     </Card>
   );
 }
@@ -1031,10 +1034,13 @@ function ReachCard({
  */
 function ConnectionNotices({
   target,
+  kind,
   health,
   busySince,
 }: {
   target: string;
+  /** The registered kind: only storage has shares and SMB to name. */
+  kind: string | undefined;
   health: TargetHealth | undefined;
   /** Set when the send stopped because the system has been busy for over half an hour (backend propagation busyHaltAfter). */
   busySince?: string;
@@ -1095,9 +1101,15 @@ function ConnectionNotices({
   // learned before somebody depends on it.
   if (health.resources_readable && (health.unaudited_resources?.length ?? 0) > 0) {
     notices.push(
-      <Reading key="unaudited" tone="warn" label={UNAUDITED_LABEL}>
-        <UnauditedShares shares={health.unaudited_resources!} name={name} />
-      </Reading>,
+      kind === "storage" ? (
+        <Reading key="unaudited" tone="warn" label={UNAUDITED_LABEL}>
+          <UnauditedShares shares={health.unaudited_resources!} name={name} />
+        </Reading>
+      ) : (
+        <Reading key="unaudited" tone="warn" label={UNAUDITED_TITLE}>
+          {unauditedLine(health.unaudited_resources!, name)}
+        </Reading>
+      ),
     );
   }
 
