@@ -4,15 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 
 import { request } from "@/lib/api-client";
 import { sortAccounts, sortByName } from "@/lib/sort";
-import type { CatalogResponse, ProjectCatalog } from "@/lib/types";
+import type { CatalogAccount, CatalogResponse, ProjectCatalog } from "@/lib/types";
 
-export interface CatalogUser {
-  id: string;
-  name: string;
-  title: string;
-  email: string;
-  service_account?: boolean;
-}
+/** A catalog account: the full profile for an operator, a name for a member. */
+export type CatalogUser = CatalogAccount;
 
 /**
  * `/catalog` is the one path a member is allowed to read for "what exists

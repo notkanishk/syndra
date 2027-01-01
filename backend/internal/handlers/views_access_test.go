@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"syndra/internal/auth"
 	"syndra/internal/directory"
 	"syndra/internal/models"
 )
@@ -44,5 +45,35 @@ func TestHandleGetUserAccess_AFailedReadIsNot404(t *testing.T) {
 	rr := getUserAccess(t, &failingDirectory{}, "u1")
 	if rr.Code != http.StatusInternalServerError {
 		t.Fatalf("a failed read: want 500, got %d (%s)", rr.Code, rr.Body.String())
+	}
+}
+
+// The catalog handler tells the service who is reading, so a member's reply is
+// shaped for a member (backend-invariants-guarded 4.3). The shape itself is the
+// service test's.
+func TestGetCatalog_TellsTheServiceWhoIsReading(t *testing.T) {
+	t.Setenv("ZITADEL_DOMAIN", "example.zitadel.cloud")
+	orig := svcCatalog
+	t.Cleanup(func() { svcCatalog = orig })
+	var asked []bool
+	svcCatalog = func(_ context.Context, operator bool) (models.CatalogResponse, error) {
+		asked = append(asked, operator)
+		return models.CatalogResponse{}, nil
+	}
+	member := memberContext(httptest.NewRequest(http.MethodGet, "/api/v1/catalog", nil), "rey_student")
+	operator := httptest.NewRequest(http.MethodGet, "/api/v1/catalog", nil)
+	operator = operator.WithContext(withPrincipal(operator.Context(), &auth.Principal{
+		Subject:      "becky_lynch",
+		ProjectRoles: map[string]struct{}{"admin": {}},
+	}))
+	for _, r := range []*http.Request{member, operator} {
+		rr := httptest.NewRecorder()
+		handleGetCatalog(rr, r)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", rr.Code, rr.Body.String())
+		}
+	}
+	if len(asked) != 2 || asked[0] || !asked[1] {
+		t.Fatalf("want the service asked for a member then an operator ([false true]), got %v", asked)
 	}
 }

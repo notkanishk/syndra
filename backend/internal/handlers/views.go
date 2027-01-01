@@ -21,7 +21,7 @@ func viewError(w http.ResponseWriter, err error, status int, code string) {
 }
 
 func handleGetCatalog(w http.ResponseWriter, r *http.Request) {
-	catalog, err := services.Catalog(r.Context())
+	catalog, err := svcCatalog(r.Context(), isOperator(r))
 	if err != nil {
 		viewError(w, err, http.StatusInternalServerError, "VIEW_ERROR")
 		return

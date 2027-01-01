@@ -66,7 +66,7 @@ function buildCatalogMaps(data: CatalogResponse | undefined): CatalogMaps {
   const roles = new Map<string, ResolvedRole>();
   if (!data) return { users, projects, roles };
   for (const u of data.users ?? []) {
-    users.set(u.id, { display_name: u.name, email: u.email });
+    users.set(u.id, { display_name: u.name, email: u.email ?? "" });
   }
   for (const p of data.projects ?? []) {
     projects.set(p.id, { name: p.name });

@@ -8,7 +8,7 @@ import { PART_KEYS, sentence, sentenceText, suggest, toParams, type Entity, type
 import { useAnswer } from "@/components/insights/useAnswer";
 import { UNKNOWN_ACCOUNT } from "@/components/names/Unresolved";
 import { useTopology } from "@/lib/queries/useTopology";
-import type { UserProfile } from "@/lib/types";
+import type { CatalogAccount } from "@/lib/types";
 
 /** What reads as a question, not a name: its first word (A-26 §0, the board's own grammar). */
 export const QUESTION_START = /^(who|what|path|compare|how|why|when|where|which)\b/i;
@@ -31,7 +31,7 @@ export function insightsHref(q: Question): string {
 /** A read an answer is made from: the map (`topology`), Insights' own, or a person's access (a path, a comparison). */
 const answerRead = (key: readonly unknown[]) => key[0] === "topology" || key[0] === "insights" || (key[0] === "users" && key[1] === "access");
 
-export function useGoToAsk(text: string, users: UserProfile[] | undefined) {
+export function useGoToAsk(text: string, users: CatalogAccount[] | undefined) {
   const on = text.trim() !== "";
   const topology = useTopology(on);
   const model = useMemo(() => (on && topology.data ? buildModel(topology.data) : null), [on, topology.data]);
