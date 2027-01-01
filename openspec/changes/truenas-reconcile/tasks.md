@@ -161,7 +161,7 @@ TrueNAS gives a new account the next free uid, and gives its personal group the 
 - [x] 9.2 Creating or lifting a hold queues a convergence for its subject. Test
 - [x] 9.3 `user_deactivated` queues a convergence that disables the account. Test
 
-## Found in production, 14 Oct 2026 (read-only audit of drive.makerspace.tools)
+## Found in production, 14 Oct 2026 (read-only audit of `<nas-host>`)
 
 The only Syndra writes in 60 days were prod's 3 `user.create` and 1 `user.update`, all on 14 Oct. No group was stripped and no account was locked. Dev made no writes.
 

@@ -86,7 +86,7 @@ Cross-route:
 ## Zitadel
 - [med] dev (not connected) banner shows environment variable names (ZITADEL_DOMAIN, ZITADEL_MACHINE_KEY_PATH) and "check backend startup logs"; jargon for an operator-facing page, board has no such state.
 - [low] "Not connected" is stated three times (status line, banner title, banner body).
-- [low] board header "auth.makerspace.tools · 5 projects · 212 people" / dev "6 projects, last known" (degraded).
+- [low] board header "`<auth-host>` · 5 projects · 212 people" / dev "6 projects, last known" (degraded).
 - [low] board status line "Answering ... Show checks" / dev "Not connected" line, no checks (degraded).
 - [low] "Look inside Zitadel" rows lose their arrows and go muted with "Unavailable while Zitadel isn't answering"; reasonable.
 - [low] board signing key "Within its limit: 41 days old; replace by 24 Nov" / dev "Not set up" amber state with How to set it up (primary-filled button); matches intent.

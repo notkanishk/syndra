@@ -32,7 +32,7 @@ all exist; this is one adapter.
   - status on 5043;
   - an updater on 46146.
 - **The PC must be on**, with the tray app running, for any of it to work.
-- **Reverse proxy:** as of today, `laser.makerspace.tools` is reverse-proxied by
+- **Reverse proxy:** as of today, `<laser-host>` is reverse-proxied by
   the internal Caddy on all of those ports, LAN only, set up by the network
   session. Ruby's own CA is trusted on the proxy; it is valid to 2036.
 - **Accounts:** Superadmin, Admin and User roles, a "Materials" right, groups,
@@ -107,7 +107,7 @@ reversible.
 ## Optional, separate: a gate in front of the UI
 
 Caddy could require a Zitadel sign-in (forward-auth) before anyone reaches
-`laser.makerspace.tools`. It would not replace Ruby's login, and it has three
+`<laser-host>`. It would not replace Ruby's login, and it has three
 costs:
 - it must cover every port Ruby uses, including the SignalR WebSockets;
 - it protects only the hostname: the PC's own address on the machines VLAN
@@ -178,7 +178,7 @@ into.
      disable instead.
 4. **Reachable.**
    - From the production app host, and from inside the backend container, the
-     API answers on 5001, both through `laser.makerspace.tools` and at the
+     API answers on 5001, both through `<laser-host>` and at the
      PC's own address. Authenticated routes return `401`.
    - `GET /api/Info/GetApiInformationalVersion` needs no auth and returns the
      WebApi build (`20251105.4 live 02a201f …`). That is the add-on's version
