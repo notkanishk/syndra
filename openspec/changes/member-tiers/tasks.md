@@ -15,7 +15,7 @@ Order: 2.0, 2.7 (its staging part), 2.8 and 2.9 come before 2.2 to 2.6.
 
 - [ ] 2.0 **Record what each client's token carries.** Decode a staging token from the member client and the console client; record `aud`, `client_id` and `typ`. Both apps must issue JWT access tokens. `ready-for-human`
 - [ ] 2.2 **Run one image as `ui-member` and `ui-console`.** `SYNDRA_SURFACE` picks the side; each has its own client id and session secret. `SESSION_SECRET` has no fallback to the API key (`ui/src/lib/session.ts:174`), and `ui-member` never holds the API key. Every console cookie is `__Host-`, the PKCE cookie too. `ready-for-agent`
-- [ ] 2.3 **Sign in to the console silently.** The member server route answers 303 with `login_hint` only; no `prompt`, no `max_age`, no `id_token_hint`. Identity comes from the console's own token. Origin and return target come from config and a validated relative path. Console mutations require the exact `Origin`. Build with 9.1: one silent authorize path. `ready-for-agent`
+- [ ] 2.3 **Sign in to the console silently.** The member server route answers 303 with `login_hint` only; no `prompt`, no `max_age`, no `id_token_hint`. Identity comes from the console's own token. Origin and return target come from config and a validated relative path. Console mutations require the exact `Origin`; one with no `Origin` is refused (`ui/src/lib/request-url.ts:53-55` passes it today). Build with 9.1: one silent authorize path. `ready-for-agent`
 - [ ] 2.4 **Route admins to the console, with a fixed switch.** Off the network, Caddy redirects to a fixed member URL with a flag and expires the console cookie; the switch reads the flag and says why. No detection code. `ready-for-agent`
 - [ ] 2.5 **Every route family checks the token's client.** `client_id` is on a closed list (`member` and `mentor`: member client; `console`: console client), and a non-access token is refused. Console also needs the admin role. `ready-for-agent`
 - [ ] 2.6 **Sign out of both.** A fixed chain: member logout, console logout, `end_session`, back to the member host. `ready-for-agent`
@@ -45,9 +45,11 @@ Order: 2.0, 2.7 (its staging part), 2.8 and 2.9 come before 2.2 to 2.6.
 
 - [ ] 6.1 **P3 Show Pretty Print status and use on the dashboard.** From its add-on; use changes no access. `needs-triage`
 - [ ] 6.2 **Tell Pretty Print to drop its grant-writing service user.** After 4.2. It reads roles from its sign-in token. A satellite that can write grants breaks D2 today. Their change. `ready-for-human`
-- [ ] 6.3 **P3 Take add-on facts as signed events.** A `machine` route: signature checked, redelivery dropped by the add-on's event id, fact stored with its source and time. Apps write no table. Amend the add-on contract. `needs-triage`
-- [ ] 6.4 **P3 Catch missed events with a scheduled read.** The add-on contract's read, on a schedule, into the same store. `needs-triage`
-- [ ] 6.5 **P3 Test that an add-on fact never widens access.** It fails if any add-on-sourced path grants a role or lifts a hold. A fact may narrow access or open a request for a person. `needs-triage`
+- [ ] 6.3 **P3 Store the add-on facts that rules read.** Only types from the add-on's declared list that a rule or a request reads; only clearances mapped to its target and subjects bound to it; never tiers, Mentor, trainer or admin roles. Unique on (add-on id, fact id); occurred-at from the fact, received-at in server time. `needs-triage`
+- [ ] 6.4 **P3 Add the `facts` contract feature and read it.** A new contract feature: one read of everything since a cursor, committed last, on its own schedule (design.md; `addon-contract/design.md` §9.1). The add-on never calls Syndra. Settle the buffer bound and what a lost window reports. `needs-triage`
+- [ ] 6.5 **P3 Test that an add-on fact never widens access.** The intake's only writes are the fact store, a withdrawal and a request; the test fails if it imports a grant function or lifts a hold. `needs-triage`
+- [ ] 6.6 **P3 Act on facts.** A fault places a hold (a withdrawal through the one path, trace first, the fact as the reason); a finished induction opens a request. Both land in the Mentor section. One fact id places a hold at most once; over the add-on's daily cap, open a request instead. The request carries no authority: the trainer's confirmation passes every 5.1 check. `needs-triage`
+- [ ] 6.7 **P3 Let an add-on ask to be read now.** Add when fact latency matters, and only with the owner's yes (a narrow exception to decision 11). A signal with no data on an internal-only route, never in Caddy; signals merge into one `facts` read with a minimum gap. `needs-triage`
 
 ## 7. UniFi Access add-on
 

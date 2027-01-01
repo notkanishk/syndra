@@ -29,7 +29,7 @@ Decisions: [ADR-008](../../../docs/adr/008-syndra-is-each-members-dashboard.md).
     +-> print add-on    -> Pretty Print   names down; per-person facts up
     +-> machines add-on -> machines app   names down; per-person facts up (future)
 
- add-on ==signed event==> SYNDRA BACKEND (machine family)
+ Facts travel up because Syndra reads them. No add-on calls Syndra.
 ```
 
 ## Add-ons are two-way
@@ -37,26 +37,50 @@ Decisions: [ADR-008](../../../docs/adr/008-syndra-is-each-members-dashboard.md).
 | Direction | What |
 |---|---|
 | Syndra to the app | Names only (`backend-invariants-guarded` 4.3), roles in the sign-in token, clearances |
-| App to Syndra | Per-person facts: use, faults, finished inductions, print history |
+| App to Syndra | Per-person facts: use, faults, finished inductions, print history. Syndra reads them |
 | Syndra acts on them | Holds, reminders, requests for a person to decide, the dashboard |
 
 **Guardrail.** An add-on fact can only narrow access or open a request for a person. Only a person in Syndra widens access, including lifting a hold.
 
 - A reported fault puts a hold on a clearance.
-- "Induction done by trainer X" opens a request. The trainer confirms it in the Mentor section.
+- "Induction done by trainer X" opens a request. The trainer confirms it in the Mentor section. The request carries no authority: the confirmation passes every delegated-act check (Mentor model), whatever the fact claims.
 
 Without this, whoever takes over a satellite can grant clearances. Use never shortens or extends access in this change; a trainer or an operator sets an end date.
 
-**How facts arrive.** The same pattern as the Zitadel webhook:
+### Holds
 
-1. The add-on sends a signed event that carries the fact, with its own event id (`backend/internal/handlers/router.go:445` for the signed route).
-2. Syndra drops a redelivery by that id (precedent: `DedupKey`, `webhook_translate.go:85`, `aggregateID:eventType:sequence`).
-3. Syndra records the fact with which add-on sent it and when. A rule reads this copy.
-4. A scheduled run of the add-on contract's read catches any missed push. The event is the fact; the read only fills gaps, as `enrichGrantPayload` does for the webhook (`webhook_translate_enrich.go:26`).
+- A hold is a role withdrawal through the one existing path, trace first, with the add-on fact as the recorded reason.
+- A lift is an ordinary grant by a trainer or an operator. A "fault cleared" fact never lifts a hold.
+- The fact intake's only writes are the fact store, a withdrawal and a request. It imports no grant function.
+
+### Scope
+
+- An add-on reports facts only about clearances mapped to its own target and subjects bound to that target, as the contract already checks per-person statistics (`addon-contract/design.md:688`, §9.6).
+- Never tiers, Mentor, trainer or admin roles.
+- Each add-on has a daily cap on holds, set in configuration. Over the cap, Syndra opens a request instead.
+- Accepted risk: a taken-over add-on can still deny use up to the cap, then fill the request list.
+
+### How facts arrive
+
+Syndra pulls. Add-on contract decision 11 stands: the add-on never calls Syndra (`addon-contract/design.md` §9.1). The precedent is the statistics collector.
+
+1. The app may push events to its own add-on, which folds them into its buffer, as the contract already allows for UniFi (`addon-contract/design.md:1114`).
+2. A new contract feature, `facts`, is one read of everything since a cursor. Syndra runs it on its own schedule, every few minutes.
+3. Syndra stores the facts, then commits the cursor last, as the statistics collector commits its watermark. A failed read leaves the cursor, and the next run reads again.
+
+Deferred (ADR-008): a data-free "read me now" signal from the add-on that runs this read early. It needs the owner's yes.
+
+Latency is minutes, and that is accepted: a hold or a request does not need seconds. Stopping a machine is the machines app's job.
+
+### What is stored
+
+- Each add-on declares a closed list of fact types in its manifest.
+- Syndra stores only the types a rule or a request reads (a fault, a finished induction). An undeclared or unread type is not stored.
+- Use and print history on the dashboard stay live reads that Syndra never stores (`addon-contract/design.md:1082`).
+- A row records the add-on, its fact id, the fact's occurred-at and Syndra's received-at in server time.
+- (add-on id, fact id) is unique and kept for the life of the row, so one fact id places a hold at most once.
 
 Apps never write into Syndra's tables. Syndra still never calls an app.
-
-This goes beyond the add-on contract as designed. It pushes nothing today, and it reads per-person records live and never copies them (`addon-contract/design.md:1082`). Tasks 6.3 and 6.4 add the event route and the scheduled read, and must amend that contract.
 
 ## Who owns each fact
 
@@ -68,7 +92,7 @@ This goes beyond the add-on contract as designed. It pushes nothing today, and i
 | Who trains what ("trains X") | Syndra (an access fact) | Operator |
 | Vouch and co-sign | Syndra | The voucher offers; a second Mentor or above co-signs |
 | Which role opens which door or machine | Syndra (a mapping) | Operator |
-| Facts an access rule acted on | Syndra's copy, with source and time | The `machine` route, from a signed add-on event |
+| Facts a rule or a request reads | Syndra's copy, with source and time | Syndra, from the add-on's `facts` read |
 | Which machine is in which room | Machines app | Machines app |
 | Door credential and card enrolment | UniFi Access | UniFi add-on, from roles; staff at the reader |
 | Print jobs | Pretty Print | The member |
@@ -87,7 +111,7 @@ Syndra does not hold or edit the room-to-machine map. A door rule that ever need
 | One build | One image, two containers (`ui-member`, `ui-console`), chosen by `SYNDRA_SURFACE` |
 | Two Zitadel applications | Own client id and session secret each; JWT access tokens. No fallback for `SESSION_SECRET` (today `ui/src/lib/session.ts:174` falls back to the API key). `ui-member` never holds the API key |
 | Cookies | The hosts are same-site, so `SameSite` protects nothing between them. Every console cookie is `__Host-`, the PKCE cookie too (today path `/auth/callback`, `ui/src/app/auth/callback/route.ts:66`), or the member host can plant one |
-| Console mutations | Exact-`Origin` check, as `isForeignOrigin` (`ui/src/lib/request-url.ts:53`). It builds the expected origin from request headers (`request-url.ts:36`); the console takes it from config |
+| Console mutations | Exact-`Origin` check; a mutation with no `Origin` is refused. `isForeignOrigin` passes it today (`ui/src/lib/request-url.ts:53-55`) and builds the expected origin from request headers (`request-url.ts:36`); the console takes it from config |
 | Redirects | Console origin and return target come from config and a validated relative path, never from request headers (RFC 9700 §4.11, ASVS 5.1.5) |
 | Edge | Caddy site block for the console answers only the local network or VPN |
 | Route families | One table, below; routes register through it |
@@ -101,7 +125,7 @@ Syndra does not hold or edit the room-to-machine map. A door rule that ever need
 | `member` | Signed-in person | Member client's access token |
 | `mentor` | Mentor and above | Member client's access token, role observed from Zitadel |
 | `console` | Admin | Console client's access token, admin role |
-| `machine` | Signed or keyed calls: `/api/webhooks/zitadel`, `/api/action/inject`, add-on events, the API-key profile route (`router.go:210`) | Signature or key |
+| `machine` | Signed or keyed calls: `/api/webhooks/zitadel`, `/api/action/inject`, the API-key profile route (`router.go:210`) | Signature or key |
 | `public` | `/healthz*` | None |
 
 A route with no family fails the guard test. The family picks the wrapper.
@@ -164,5 +188,5 @@ Stamps are dated records with a giver. The two vouch rules (D24, D25 of the acce
 
 ## Open
 
-- Use-based rules ("unused for six months, re-brief"). The data path is defined above; only the rule is open. Base it on machine or print logs, not door events.
+- Use-based rules ("unused for six months, re-brief"). Use is a live read today, so the rule design also says what it may store. Base it on machine or print logs, not door events.
 - The print queue re-reads roles from Zitadel (userinfo or refresh), never from Syndra. How often is open.

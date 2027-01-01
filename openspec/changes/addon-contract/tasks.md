@@ -4049,3 +4049,7 @@ Source facts: the middleware at tags `TS-25.10.7` and `TS-27.0.1`. Nothing was r
     - `map` with no `FEATURES.md` prints an empty line, where the page says "No map yet".
     - Two sections with one heading in one `tasks.md` merge at the first.
     - Refinements: `page.html`'s second sort by line, the node header's `filter`/`flatMap` and the bar mutated after it, the CLI's per-section `tickets` lambda, `features.mjs`'s `void push` and `&&` one-liners, and "Not yet filed"'s sentence living in the data. A CLI test mirroring the page's ordering case, and a page test for "No map yet".
+
+## 12. After cutover: facts from add-ons
+
+- [ ] 12.1 **P3 Add the `facts` feature to the contract, after cutover.** One read of everything since a cursor; the add-on still never calls Syndra (decision 11). Designed and tracked as `member-tiers` 6.4 (ADR-008). `needs-triage`

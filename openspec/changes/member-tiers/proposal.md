@@ -16,7 +16,7 @@ The shape is decided in [ADR-008](../../../docs/adr/008-syndra-is-each-members-d
 - Tiers become bundles, which become Zitadel roles.
 - Machine clearances become roles with an origin: who trained, when, an optional end date and the training-standard version.
 - A Mentor section with a fixed list of logged, delegated acts.
-- Add-ons become two-way: apps send per-person facts as signed events, with a scheduled read as backstop. A fact can only narrow access or open a request for a person. The dashboard shows them (Pretty Print first).
+- Add-ons become two-way: Syndra reads per-person facts from them through a new contract feature, `facts`. A fact can only narrow access or open a request for a person. The dashboard shows them (Pretty Print first).
 - A UniFi Access add-on.
 - Passport stamps and a vouch with a co-sign.
 
@@ -33,7 +33,7 @@ Separation (ADR-008 D3) lands before Syndra opens to the whole university. The M
 ## Out of scope
 
 - Machine pages, QR codes, "Stop, unsafe" reports, helpers, achievements and public no-login pages. These belong to other apps and are decided later.
-- Running print jobs, machine status or faults. Syndra does not own them; it keeps a copy only of a fact a rule acts on.
+- Running print jobs, machine status or faults. Syndra does not own them; it keeps a copy only of a fact a rule or a request reads.
 - The machines app's floor map: which machine is in which room, the 3D map, and machine pages that link to their spot.
 - Use-based rules. An end date is set by a trainer or an operator.
 - Machine interlocks and minimum occupancy.
