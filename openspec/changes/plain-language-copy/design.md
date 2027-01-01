@@ -625,6 +625,20 @@ those name work they do not do. They do meet the products they use, by name.
   message. Those may sit under a "Technical detail" disclosure for the person
   who runs the server.
 
+**A part that couldn't be shown** (addon-contract, "each system fails alone").
+When one system's part of a page throws while drawing, `SystemBoundary` says so
+in that part's place and the rest of the page stays. The sentences live in
+`components/results/copy.ts`; `resultsCopyGuide.test.ts` fails when this table
+and that file disagree. `{name}` is the system's name as the page calls it.
+
+| When | Says |
+|---|---|
+| One system's card, on a member's page or a person's page | Couldn't show {name}. |
+| One region of a system's own page (its heading names the part) | Couldn't show this part. |
+| Below either | Nothing was changed. |
+| The next step, to a member | Press Try again. If it keeps happening, ask makerspace staff. |
+| The next step, to staff | Press Try again. If it keeps failing, ask whoever runs the Syndra server. |
+
 ## 9. Accessibility copy
 
 - A button's visible text is its accessible name. `aria-label` is used only

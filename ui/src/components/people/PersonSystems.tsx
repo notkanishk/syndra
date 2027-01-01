@@ -2,10 +2,10 @@
 
 import { notRead } from "@/lib/queries/read";
 import { down } from "@/components/kinds/storage/state";
-import { whyLine } from "@/components/results/copy";
+import { OPERATOR, tryAgainNext, whyLine } from "@/components/results/copy";
 import { NotReadLine } from "@/components/ui/ReadFreshness";
 import type { Why } from "@/lib/queries/read";
-import { Fragment, type ReactNode } from "react";
+import { type ReactNode } from "react";
 
 import { UserName } from "@/components/names/UserName";
 import { useShownNames } from "@/components/names/shownNames";
@@ -19,6 +19,7 @@ import { Card, LabelRow } from "@/components/ui/Card";
 import { NextStep } from "@/components/ui/NextStep";
 import { ReadAgainError, ReadAgainProvider } from "@/components/ui/ReadFreshness";
 import { Notice } from "@/components/ui/Notice";
+import { SystemBoundary } from "@/components/SystemBoundary";
 import { ViewUsage } from "@/components/usage/UsageCard";
 import { StandingLine } from "@/components/ui/StandingLine";
 import { Relative } from "@/components/ui/Time";
@@ -84,7 +85,7 @@ export function SystemsSection({
           tone="danger"
           title={`Couldn't load ${name}'s ${noun}${systems.length === 1 ? ` on ${systems[0].name}` : ""}.`}
           action={{ label: "Try again", onClick: () => views.refetch() }}
-          next="Press Try again. If it keeps failing, ask whoever runs the Syndra server."
+          next={tryAgainNext(OPERATOR)}
         >
           Syndra didn&apos;t answer when this page asked. Nothing was changed.
         </Notice>
@@ -92,10 +93,10 @@ export function SystemsSection({
         <ReadAgainProvider value={{ press: again.press }}>
           <ReadAgainError error={again.error} />
           {data.map((view) => (
-            <Fragment key={view.target}>
+            <SystemBoundary key={view.target} name={view.name} who={OPERATOR}>
               {card(view)}
               <ViewUsage view={view} person={name} />
-            </Fragment>
+            </SystemBoundary>
           ))}
         </ReadAgainProvider>
       ) : (

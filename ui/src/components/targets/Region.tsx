@@ -2,7 +2,9 @@
 
 import React from "react";
 
+import { SystemBoundary } from "@/components/SystemBoundary";
 import { CountChip } from "@/components/ui/Badge";
+import { OPERATOR } from "@/components/results/copy";
 
 /**
  * Moves focus to a region's heading (`${id}-heading`) when the control that held it leaves
@@ -59,7 +61,9 @@ export function Region({
           </p>
         )}
       </div>
-      <div className="grid gap-4">{children}</div>
+      <div className="grid gap-4">
+        <SystemBoundary who={OPERATOR}>{children}</SystemBoundary>
+      </div>
     </section>
   );
 }

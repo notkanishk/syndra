@@ -17,7 +17,11 @@ interface ErrorBoundaryState {
  * first question is whether the failure did something.
  */
 export class ErrorBoundary extends React.Component<
-  { children: React.ReactNode },
+  {
+    children: React.ReactNode;
+    /** Drawn in place of the children once they throw; `reset` draws them again. Omitted: the page-wide card. */
+    fallback?: (reset: () => void) => React.ReactNode;
+  },
   ErrorBoundaryState
 > {
   state: ErrorBoundaryState = { error: null };
@@ -36,6 +40,7 @@ export class ErrorBoundary extends React.Component<
 
   render() {
     if (this.state.error) {
+      if (this.props.fallback) return this.props.fallback(this.reset);
       return (
         <div
           role="alert"
