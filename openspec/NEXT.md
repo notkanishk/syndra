@@ -27,6 +27,14 @@ Tasks are in [`changes/addon-contract/tasks.md`](changes/addon-contract/tasks.md
 
 ---
 
+## Member dashboard and tiers (1 Jan 2027)
+
+Decided: [ADR-008](../docs/adr/008-syndra-is-each-members-dashboard.md); work in [`changes/member-tiers/tasks.md`](changes/member-tiers/tasks.md). Before opening to the university: `backend-invariants-guarded` 4.3, then member-tiers sections 1 and 2.
+
+Waits on the owner: emptying the welcome bundle (production data), the second DNS name, Zitadel application and Caddy block, which login UI production runs, the staging test of the silent hop, and the Zitadel upgrade with PR 13264. Open questions (finding a person, names on public pages, anonymous stops, print clearance) are listed in the ADR.
+
+---
+
 ## Tracker sweep, 27 Dec 2026
 
 For the owner to decide. Nothing here has been closed or merged. `ready-for-human`
